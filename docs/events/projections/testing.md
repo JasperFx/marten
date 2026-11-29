@@ -508,6 +508,14 @@ Host = await AlbaHost.For<Program>(b =>
 This configures the async daemon in Solo mode regardless of the production configuration,
 eliminating lock contention when tests rapidly start and stop the host.
 
+If the application registered its own daemon with `AddAsyncDaemon()`, that daemon keeps running at host
+start, now in Solo mode, so an `AddAsyncDaemon(DaemonMode.HotCold)` production setting becomes Solo under
+test. If the application never called `AddAsyncDaemon()`, nothing starts on its own: the helper registers
+an explicit coordinator, and the test drives the daemon by hand through
+`IProjectionCoordinator.DaemonForMainDatabase()` or `DaemonForDatabase()`.
+
+<!-- JEREMY: #6200 fixed in 10.0. Before it, calling MartenDaemonModeIsSolo() after AddAsyncDaemon() left the host with no running daemon. Reword or drop this paragraph as you see fit. -->
+
 ### Resetting State Between Tests
 
 For test suites that share a database, use `ResetAllMartenDataAsync()` to cleanly reset
