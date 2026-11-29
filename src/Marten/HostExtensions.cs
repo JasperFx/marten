@@ -116,16 +116,31 @@ public static class HostExtensions
 
     /// <summary>
     /// Override the main Marten DocumentStore and any registered "ancillary" stores that are using the
-    /// Async Daemon to run in "Solo" mode for faster and probably more reliable automated testing
+    /// Async Daemon to run in "Solo" mode for faster and probably more reliable automated testing.
+    /// A store whose application already called AddAsyncDaemon() keeps the coordinator that call registered,
+    /// and the hosted service that starts it, so its daemon still runs at host start, now in Solo mode.
+    /// A store that never called AddAsyncDaemon() gets an ExplicitProjectionCoordinator instead: nothing
+    /// starts on its own, and the caller drives the daemon through IProjectionCoordinator.DaemonForMainDatabase()
+    /// or DaemonForDatabase().
     /// </summary>
     /// <param name="services"></param>
     /// <returns></returns>
     public static IServiceCollection MartenDaemonModeIsSolo(this IServiceCollection services)
     {
         services.AddSingleton<IConfigureMarten, OverrideDaemonModeToSolo>();
-        services.AddSingleton<IProjectionCoordinator, ExplicitProjectionCoordinator>();
-        // jasperfx#430 — resolve the JasperFx.Events base interface from the Solo coordinator too.
-        services.AddSingleton<JasperFx.Events.Daemon.IProjectionCoordinator>(s => s.GetRequiredService<IProjectionCoordinator>());
+
+        // #6200: AddAsyncDaemon(Solo | HotCold) registers ProjectionCoordinator plus an IHostedService that
+        // resolves IProjectionCoordinator at host start. Registering ExplicitProjectionCoordinator on top of
+        // that made the hosted service start the explicit coordinator instead, whose StartAsync only starts the
+        // daemons already in its lazily filled cache -- so a host with AddAsyncDaemon() and this helper ran no
+        // daemon at all: no high water mark, no async projections. Leave that coordinator alone;
+        // OverrideDaemonModeToSolo above is what makes it run in Solo mode.
+        if (!hasCoordinator(services, typeof(IProjectionCoordinator), typeof(ProjectionCoordinator)))
+        {
+            services.AddSingleton<IProjectionCoordinator, ExplicitProjectionCoordinator>();
+            // jasperfx#430 — resolve the JasperFx.Events base interface from the Solo coordinator too.
+            services.AddSingleton<JasperFx.Events.Daemon.IProjectionCoordinator>(s => s.GetRequiredService<IProjectionCoordinator>());
+        }
 
         foreach (var descriptor in services.ToArray())
         {
@@ -133,12 +148,24 @@ public static class HostExtensions
                 descriptor.ServiceType != typeof(IDocumentStore))
             {
                 var storeType = descriptor.ServiceType;
-                services.AddSingleton(typeof(IProjectionCoordinator<>).MakeGenericType(storeType),
-                    typeof(ExplicitProjectionCoordinator<>).MakeGenericType(storeType));
+                var coordinatorType = typeof(IProjectionCoordinator<>).MakeGenericType(storeType);
+                if (hasCoordinator(services, coordinatorType, typeof(ProjectionCoordinator<>).MakeGenericType(storeType)))
+                {
+                    continue;
+                }
+
+                services.AddSingleton(coordinatorType, typeof(ExplicitProjectionCoordinator<>).MakeGenericType(storeType));
             }
         }
 
         return services;
+    }
+
+    // The same test AddAsyncDaemon() uses to keep itself idempotent (marten#5056)
+    private static bool hasCoordinator(IServiceCollection services, Type serviceType, Type implementationType)
+    {
+        return services.Any(x =>
+            !x.IsKeyedService && x.ServiceType == serviceType && x.ImplementationType == implementationType);
     }
 
     internal class OverrideDaemonModeToSolo: IGlobalConfigureMarten
