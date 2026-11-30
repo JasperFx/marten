@@ -74,6 +74,12 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     public override bool SupportsPendingEventAges => true;
 
     /// <summary>
+    /// jasperfx#1312 (marten#6206). <c>MartenDatabase.CountEventsInRangesAsync</c> answers every range in one
+    /// batched round trip, each a <c>count(*)</c> over a seq_id range of <c>mt_events</c>.
+    /// </summary>
+    public override bool SupportsEventRangeCounts => true;
+
+    /// <summary>
     /// jasperfx#1282 (marten#6152). <c>RegisteredAggregateTypes()</c> answers from <c>ProjectionGraph.AllAggregateTypes()</c>,
     /// and <c>MartenDatabase.FetchAggregateStreamStatsAsync</c> groups <c>mt_streams</c> by its <c>type</c> column in one
     /// round trip, never reading <c>mt_events</c>.

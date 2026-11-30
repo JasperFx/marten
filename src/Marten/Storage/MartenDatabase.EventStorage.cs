@@ -504,6 +504,112 @@ public partial class MartenDatabase : IEventDatabase
     }
 
     /// <summary>
+    ///     jasperfx#1312 (marten#6206): for each range, how many non-archived events this database holds with
+    ///     <c>After &lt; seq_id &lt;= UpTo</c>, so monitoring can report pending work and events processed in
+    ///     events rather than in sequence distance. Answers come back one per range, in the order asked,
+    ///     echoing each range, duplicates included.
+    ///     <para>
+    ///     One round trip: every distinct non-empty range becomes its own <c>count(*)</c> over a seq_id range
+    ///     in a single <see cref="NpgsqlBatch" />, an index range scan on the seq_id primary key whose cost is
+    ///     the number of rows in the range, never a scan of the table. Separate statements for the same reason
+    ///     as <see cref="FetchFirstEventTimestampsAfterAsync" />: a tenant-filtered count gets a plan with the
+    ///     tenant fixed, which lets Postgres prune <c>mt_events</c> to that tenant's partition under
+    ///     <c>UseTenantPartitionedEvents</c>, and <c>is_archived = false</c> prunes the archived partition when
+    ///     archived-stream partitioning is on.
+    ///     </para>
+    ///     <para>
+    ///     The tenant rule is <see cref="FetchFirstEventTimestampsAfterAsync" />'s: a tenant narrows the count
+    ///     only when events are conjoined (which includes per-tenant partitioning, where each tenant draws its
+    ///     own sequence); otherwise the database is the scope and the tenant is ignored. Archived events never
+    ///     count, as the daemon's <c>EventLoader</c> skips them. A zero-width or inverted range counts 0 without
+    ///     a statement.
+    ///     </para>
+    /// </summary>
+    public async Task<IReadOnlyList<EventRangeCount>> CountEventsInRangesAsync(
+        IReadOnlyList<(string? TenantId, long After, long UpTo)> ranges, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(ranges);
+
+        if (ranges.Count == 0)
+        {
+            return [];
+        }
+
+        var filterByTenant = Options.Events.TenancyStyle == TenancyStyle.Conjoined ||
+                             Options.Events.UseTenantPartitionedEvents;
+
+        // The tenant that actually narrows each count, so two ranges that differ only by an ignored tenant
+        // share one statement
+        (string? TenantId, long After, long UpTo) lookupFor((string? TenantId, long After, long UpTo) range) =>
+            (filterByTenant ? range.TenantId : null, range.After, range.UpTo);
+
+        // An empty or inverted range holds nothing, so it never reaches the database
+        var lookups = ranges.Where(r => r.UpTo > r.After).Select(lookupFor).Distinct().ToArray();
+        var counts = new Dictionary<(string? TenantId, long After, long UpTo), long>(lookups.Length);
+
+        if (lookups.Length > 0)
+        {
+            var table = $"{Options.Events.DatabaseSchemaName}.mt_events";
+
+            await EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
+
+            await using var conn = CreateConnection();
+            try
+            {
+                await conn.OpenAsync(token).ConfigureAwait(false);
+
+                await using var batch = new NpgsqlBatch(conn);
+                foreach (var (tenantId, after, upTo) in lookups)
+                {
+                    var command = new NpgsqlBatchCommand(CountEventsInRangeSql(table, tenantId != null));
+
+                    command.Parameters.Add(new NpgsqlParameter { Value = after, NpgsqlDbType = NpgsqlDbType.Bigint });
+                    command.Parameters.Add(new NpgsqlParameter { Value = upTo, NpgsqlDbType = NpgsqlDbType.Bigint });
+                    if (tenantId != null)
+                    {
+                        command.Parameters.Add(new NpgsqlParameter { Value = tenantId, NpgsqlDbType = NpgsqlDbType.Varchar });
+                    }
+
+                    batch.BatchCommands.Add(command);
+                }
+
+                await using var reader = await batch.ExecuteReaderAsync(token).ConfigureAwait(false);
+                foreach (var lookup in lookups)
+                {
+                    await reader.ReadAsync(token).ConfigureAwait(false);
+                    counts[lookup] = reader.GetInt64(0);
+
+                    await reader.NextResultAsync(token).ConfigureAwait(false);
+                }
+            }
+            catch (Exception e) when (isMissingEventStorage(e))
+            {
+                // No event storage means no events, so every range counts 0
+                logMissingEventStorage(e, nameof(CountEventsInRangesAsync));
+                counts.Clear();
+            }
+            finally
+            {
+                await conn.CloseAsync().ConfigureAwait(false);
+            }
+        }
+
+        return ranges
+            .Select(r => new EventRangeCount(r.TenantId, r.After, r.UpTo,
+                counts.TryGetValue(lookupFor(r), out var count) ? count : 0))
+            .ToList();
+    }
+
+    /// <summary>
+    ///     One range count of <see cref="CountEventsInRangesAsync" />: <c>$1</c> is the exclusive lower bound,
+    ///     <c>$2</c> the inclusive upper bound and, when <paramref name="byTenant" />, <c>$3</c> the tenant.
+    ///     Internal so a test can EXPLAIN the exact statement.
+    /// </summary>
+    internal static string CountEventsInRangeSql(string table, bool byTenant) => byTenant
+        ? $"select count(*) from {table} where seq_id > $1 and seq_id <= $2 and is_archived = false and tenant_id = $3"
+        : $"select count(*) from {table} where seq_id > $1 and seq_id <= $2 and is_archived = false";
+
+    /// <summary>
     ///     jasperfx#1282 (marten#6152): this database's streams counted by aggregate type, read from <c>mt_streams</c>
     ///     alone in one round trip: a grouped count with a conditional count per length threshold, and, unless
     ///     <see cref="AggregateStreamStatsRequest.LongestStreams" /> is zero, one ranking per type for the longest
