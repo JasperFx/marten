@@ -247,10 +247,11 @@ var lastKnown = await session.Events.AggregateStreamToLastKnownAsync<ApiDocsTick
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/EventStoreApiDocsSamples.cs#L189-L197' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_aggregate_stream_to_last_known' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-It aggregates the stream and, while the result is `null`, drops the last event and aggregates again from the start, so
-a long stream that ends in several deleting events costs one full aggregation per event it walks back. It takes the same
-`version` and `timestamp` limits as `AggregateStreamAsync<T>()`, with `Guid` and `string` stream identity overloads, and
-returns `null` for a stream with no events.
+It folds the stream's events forward once to find the last state that was not `null`, then builds that state once, so
+a long stream that ends in several deleting events costs two passes over its events, not one full aggregation per event
+it walks back. It takes the same `version` and `timestamp` limits as `AggregateStreamAsync<T>()`, with `Guid` and
+`string` stream identity overloads, and returns `null` for a stream with no events, or for a `version` past the end of
+the stream.
 
 ## Aggregating Events into Existing State
 
