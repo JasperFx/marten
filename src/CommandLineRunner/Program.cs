@@ -62,8 +62,6 @@ public static class Program
                     opts.DatabaseSchemaName = "cli";
                     opts.DisableNpgsqlLogging = true;
 
-                    opts.Events.UseOptimizedProjectionRebuilds = true;
-
                     opts.MultiTenantedWithSingleServer(
                         ConnectionSource.ConnectionString,
                         t => t.WithTenants("tenant1", "tenant2", "tenant3")

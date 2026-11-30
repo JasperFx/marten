@@ -49,7 +49,7 @@ public async Task RunRebuildAsync()
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/RebuildRunner.cs#L30-L44' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuild-single-projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-## Capping Rebuild Concurrency <Badge type="tip" text="9.13" />
+## Capping Rebuild Concurrency <Badge type="tip" text="9.13" /> {#capping-rebuild-concurrency}
 
 Rebuilding fans out one rebuild "cell" per (projection × tenant/shard). On a wide store — many projections, or
 `UseTenantPartitionedEvents` with many tenants — an unbounded fan-out can exhaust the database connection pool and
@@ -121,7 +121,7 @@ this contract:
 
 This is what makes it safe for operational tooling to expose a "cancel" affordance on long-running rebuilds.
 
-## Bulk Copy Rebuild Writes <Badge type="tip" text="experimental" />
+## Bulk Copy Rebuild Writes <Badge type="tip" text="experimental" /> {#bulk-copy-rebuild-writes}
 
 A projection rebuild has a property that continuous catch-up does not: after the projection's
 existing rows are torn down, the entire rebuild write path is **insert-only** — the rebuild is
@@ -170,39 +170,31 @@ The dispatch degrades gracefully and is safe to leave on:
 
 The flag defaults to `false`.
 
-## Optimized Projection Rebuilds <Badge type="tip" text="7.30" />
-
-::: tip
-This optimization must be explicitly opted into via `opts.Events.UseOptimizedProjectionRebuilds = true`. It is not enabled by default because it is only correct when exactly one single stream projection uses any given event stream (see the warning below). Turning it on needs no schema migration: since [#5309](https://github.com/JasperFx/marten/issues/5309) the `mode`, `rebuild_threshold` and `assigned_node` columns it uses are always part of `mt_event_progression`, whatever this setting is.
-:::
+## Optimized Projection Rebuilds {#optimized-projection-rebuilds}
 
 ::: warning
-Sorry, but this feature is pretty limited right now. This optimization is only today usable if there is exactly *one*
-single stream projection using any given event stream. If you have two or more single stream projection views for the same
-events -- which is a perfectly valid use case and not uncommon -- the optimized rebuilds will not result in correct behavior.
+`opts.Events.UseOptimizedProjectionRebuilds` is obsolete and does nothing
+([#6211](https://github.com/JasperFx/marten/issues/6211)). It hasn't done anything since Marten 8.0. You can delete it
+from your configuration.
 :::
 
-Marten can optimize the projection rebuilds of single stream projections by opting into this flag in your configuration:
+Marten 7.30 added an opt-in rebuild that rebuilt a single stream projection one stream at a time, newest stream first.
+Marten 8.0 removed it. It was only correct when exactly one single stream projection read any given stream, and it
+found its streams through `mt_streams.type`, which is often null. Setting `UseOptimizedProjectionRebuilds` has changed
+nothing since then, and in Marten 10 the flag is marked `[Obsolete]`.
 
-<!-- snippet: sample_turn_on_optimizations_for_rebuilding -->
-<a id='snippet-sample_turn_on_optimizations_for_rebuilding'></a>
-```cs
-builder.Services.AddMarten(opts =>
-{
-    opts.Connection("some connection string");
+Every rebuild in Marten 10 is the full rebuild described at the top of this page: the projection's data is cleared and
+its events are replayed from the start. To make a rebuild cheaper today:
 
-    // Opts into a mode where Marten is able to rebuild single
-    // stream projections faster by building one stream at a time
-    opts.Events.UseOptimizedProjectionRebuilds = true;
-});
-```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/Optimizations.cs#L50-L61' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_turn_on_optimizations_for_rebuilding' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
+- [Cap rebuild concurrency](#capping-rebuild-concurrency) so a rebuild doesn't starve the rest of the daemon.
+- Turn on [bulk copy rebuild writes](#bulk-copy-rebuild-writes) for event-to-document projections.
+- Use [projection versioning](#blue-green-deployments-with-projection-versioning) to build a new version beside the old
+  one, so nothing waits for the rebuild.
+- Rebuild [one stream](#rebuilding-a-single-stream) or one identity when only a few documents are wrong.
 
-In this mode, Marten will rebuild single stream projection documents stream by stream in the reverse order that the 
-streams were last modified. This was conceived of as being combined with the [`FetchForWriting()`](/scenarios/command_handler_workflow.html#fetchforwriting) usage with asynchronous
-single stream projections for zero downtime deployments while trying to create less load on the database than the original
-"left fold" / "from zero" rebuild would be. 
+A rebuild that works through a projection one identity at a time, can resume, and reports its progress in identities is
+planned for a later release under a new opt-in ([jasperfx#1321](https://github.com/JasperFx/jasperfx/issues/1321)). It
+will not be switched on by the old flag, so a store that still sets it gets no silent change in behavior.
 
 ## Blue/Green Deployments with Projection Versioning {#blue-green-deployments-with-projection-versioning}
 
@@ -400,6 +392,23 @@ Any other multi-stream projection is refused with `IdentityRebuildRefusal.Identi
 as expensive as it sounds. Both are described in
 [Rebuilding one identity](https://shared-libs.jasperfx.net/events/parked-identities#rebuilding-one-identity) in the
 JasperFx documentation.
+
+Code that only knows the document type as a `Type`, or only has the projection's name, can reach the same rebuild through
+JasperFx's store-agnostic `IEventStore`, which `DocumentStore` implements
+([#6214](https://github.com/JasperFx/marten/issues/6214)):
+
+```cs
+var events = (IEventStore)store;
+
+await events.RebuildSingleStreamAsync(typeof(Trip), tripId, tenantId: null);
+await events.RebuildSingleStreamAsync("Trip", tripId, tenantId: "tenant-a");
+```
+
+They take the same three paths as `RebuildSingleStreamAsync<T>()`. A null tenant is the default tenant, and the
+projection name is the one without a version suffix. A type no projection produces, or an unknown name, throws
+`ArgumentException`; a projection that isn't a single-stream aggregation throws `InvalidOperationException`; and a
+stream identity of the wrong type (a `string` on a Guid-keyed store) throws `ArgumentOutOfRangeException`.
+`IEventStore.SupportsSingleStreamRebuild` is true for Marten.
 
 A projection whose documents are kept in custom projection storage, like an EF Core entity from
 `Marten.EntityFrameworkCore`, can't be rebuilt one identity at a time. Use `RebuildProjectionAsync()` for those.

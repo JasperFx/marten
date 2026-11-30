@@ -93,11 +93,10 @@ public interface IReadOnlyEventStoreOptions
     IMessageOutbox MessageOutbox { get; }
 
     /// <summary>
-    /// Opt into some performance optimizations for projection rebuilds for both single stream and
-    /// multi-stream projections. Needs no schema migration: the mt_event_progression columns it uses
-    /// are always created (#5309). Opt-in: the per-stream rebuild mode only suits
-    /// projections that are the sole single stream projection over their events.
+    /// Obsolete and a no-op (#6211). It has done nothing since Marten 8.0, see
+    /// <see cref="IEventStoreOptions.UseOptimizedProjectionRebuilds"/>.
     /// </summary>
+    [System.Obsolete("UseOptimizedProjectionRebuilds has done nothing since Marten 8.0 removed the stream-by-stream rebuild, and setting it changes nothing. A real identity-by-identity rebuild is planned under a new opt-in, see https://github.com/JasperFx/jasperfx/issues/1321.")]
     bool UseOptimizedProjectionRebuilds { get; }
 
     /// <summary>

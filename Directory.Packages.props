@@ -945,15 +945,23 @@
          checks. The rest needs no Marten change: the Event Model round two descriptors (jasperfx#1297 to #1300) and slice rules and questions (jasperfx#1307, #1308),
          thread-safe ProjectionExceptions and GeneratedParserRegistry (jasperfx#1303, #1305), and the rebuild
          failure written to the console (jasperfx#1310). No compliance suite changed apart from the new one. -->
-    <PackageVersion Include="JasperFx" Version="3.19.0" />
-    <PackageVersion Include="JasperFx.Events" Version="3.19.0" />
+    <!-- JasperFx 3.20.0 (from 3.19.0, through 3.19.1): the CritterWatch 2.0 diagnostics (jasperfx#1323, #1324), each
+         implemented here and enrolled in its suite. jasperfx#1316 DcbConcurrencyException.ConflictingSequence /
+         ConflictingTags / ConflictingEventType (marten#6209, SupportsDcbConflictDetails). jasperfx#1317
+         IEventDatabase.FetchTagValuesAsync (marten#6213, TagValueListingCompliance). jasperfx#1318 EventQuery.IncludeTags,
+         QueryByTagsAsync(query, includeTags) and IEvent.ReplaceTags (marten#6210, EventTagReadCompliance). jasperfx#1319
+         IDocumentStoreDiagnostics.DescribeIndexUsageAsync (marten#6208, DocumentIndexUsageCompliance). jasperfx#1322
+         IEventStore.RebuildSingleStreamAsync (marten#6214, SingleStreamRebuildCompliance). 3.19.1 (jasperfx#1315, #1314)
+         needs no Marten change. -->
+    <PackageVersion Include="JasperFx" Version="3.20.0" />
+    <PackageVersion Include="JasperFx.Events" Version="3.20.0" />
     <!--
       The shared cross-store event sourcing compliance suites (#5116). Source-only package: the
       suites compile inside EventSourcingTests so JasperFx's aggregate source generator can bind
       Marten's own session types. Marten.Testing needs it too because MartenComplianceFixture,
       which closes the seam, lives beside the rest of the harness.
     -->
-    <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.19.0" />
+    <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.20.0" />
     <!--
       No longer ahead of the rest of the JasperFx line. As of the 2.59.0 bump (marten#5305) the
       whole family moves together, and this note is kept for the history below. This package is
@@ -972,11 +980,11 @@
       which does not care how the instance was constructed. The generator is otherwise byte-identical
       from 2.38.0 through 2.42.0, so this is an isolated swap of that one fix.
     -->
-    <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.19.0">
+    <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.20.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageVersion>
-    <PackageVersion Include="JasperFx.SourceGenerator" Version="3.19.0" />
+    <PackageVersion Include="JasperFx.SourceGenerator" Version="3.20.0" />
     <PackageVersion Include="Jil" Version="3.0.0-alpha2" />
     <PackageVersion Include="Lamar" Version="7.1.1" />
     <PackageVersion Include="Lamar.Microsoft.DependencyInjection" Version="15.0.0" />

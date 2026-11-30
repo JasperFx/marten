@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using JasperFx.Core.Reflection;
 using JasperFx.Events;
 using JasperFx.Events.Tags;
+using Marten.Events.Daemon.Internals;
 using Marten.Events.Dcb;
 using Marten.Events.Querying;
 using Marten.Linq.MatchesSql;
@@ -417,6 +418,14 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
             .Take(query.PageSize)
             .ToListAsync(token)
             .ConfigureAwait(false);
+
+        // marten#6210 / jasperfx#1318: every tag of every event on the page, in one more query by the page's
+        // sequences, only when asked
+        if (query.IncludeTags)
+        {
+            await EventTagHydrator.HydrateAsync(_store.Events, _session, events, replace: true, token)
+                .ConfigureAwait(false);
+        }
 
         return new PagedEvents
         {

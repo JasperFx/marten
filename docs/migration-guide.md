@@ -33,10 +33,15 @@ list of what you get.
   returns an aggregate with the version, timestamp and metadata its pending events get at commit, so a document or
   response you build before `SaveChangesAsync()` matches what a read after the commit returns. If the stream's
   expected version changes after the call, `SaveChangesAsync()` throws `InvalidStreamOperationException`.
+- One stream's single-stream projection document can be [rebuilt through the store-agnostic `IEventStore`](/events/projections/rebuilding#rebuilding-a-single-stream),
+  by document type or projection name, so tools written against JasperFx can offer it.
 - [Shrinking mt_events](/events/shrinking) compares archiving and stream compaction.
 - [Hot/cold partitioning of archived streams](#archived-stream-partitioning-is-opt-in) stays opt-in, and its cost on
   appends and bulk loading is now measured. Turn it on if your system archives whole streams.
 - DCB conflicts are scoped by event type, as the DCB specification does.
+- A `DcbConcurrencyException` [names the tags that moved and the event that moved them](/events/dcb#handling-concurrency-violations),
+  events read by a tag or event query can [carry all of their tags](/events/dcb#reading-each-events-tags), and a tag's
+  values can be [listed a page at a time](/events/dcb#listing-a-tags-values) with their event counts.
 - The aggregate write cache covers `Live` aggregates and every fetch for writing, and batched fetches of `Async`
   aggregates no longer have ordering rules.
 - [Natural keys](/events/natural-keys) work almost everywhere a stream id does: mapped keys shared between
@@ -55,6 +60,8 @@ list of what you get.
 - `opts.Storage.PartitionPerTenant(table)` partitions your own tables by tenant, the same way Marten-managed tenant
   partitioning does for document tables ([details](/documents/multi-tenancy#partitioning-your-own-tables-by-tenant)).
 - New Guid ids sort the way PostgreSQL compares a `uuid`, so inserts go to the end of the index.
+- `DescribeIndexUsageAsync()` reports [which of a document type's indexes are used](/documents/indexing/#which-indexes-are-used),
+  with their size, scans and writes.
 
 ### Operations
 
@@ -125,7 +132,7 @@ can change.
 
 ### JasperFx 3.12 and 3.13: natural keys are checked at startup, and a failed composite rebuild throws <Badge type="warning" text="behavior change" />
 
-Marten 10.0 is built on JasperFx 3.19. Between 3.10 and 3.14.0, these change what you see
+Marten 10.0 is built on JasperFx 3.20. Between 3.10 and 3.14.0, these change what you see
 ([3.12.1](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-12-1),
 [3.13.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-13-0)). JasperFx 3.14.0's change to null
 natural keys is described under [natural keys](#natural-keys-in-10-0-0):
@@ -1152,6 +1159,57 @@ far it got, so a rewrite run as a Wolverine job can resume after a crash without
 created, whatever the configuration, and `RestoreV9Defaults()` doesn't remove it. Rebuilds and the `Clean` methods
 leave its rows alone; removing a tenant deletes that tenant's rows. Under `AutoCreate.None`, apply the migration before
 deploying.
+
+### New `mt_rebuild_plan` and `mt_rebuild_queue` tables <Badge type="warning" text="schema change" /> {#new-rebuild-plan-and-queue-tables}
+
+The event store schema has two new tables, `mt_rebuild_plan` and `mt_rebuild_queue`
+([#6212](https://github.com/JasperFx/marten/issues/6212)). They're the storage for a rebuild that works through a
+projection one stream identity at a time and can resume after a crash
+([jasperfx#1321](https://github.com/JasperFx/jasperfx/issues/1321)). That rebuild comes in a later release. Nothing
+writes the tables yet, and they stay empty on a store that never uses it.
+
+They ship now so the schema change lands with the major rather than a minor. Both are always created, whatever the
+configuration, and `RestoreV9Defaults()` doesn't remove them. The first schema apply after upgrading adds them; under
+`AutoCreate.None`, apply the migration before deploying. `mt_rebuild_plan` holds one row per shard and tenant being
+rebuilt (its ceiling and progress in identities), and `mt_rebuild_queue` one row per stream identity to rebuild, keyed
+by shard, tenant and ordinal. Polecat 6 and Fisher 2 get the same tables.
+
+### `DcbConcurrencyException` says where the boundary moved <Badge type="warning" text="behavior change" /> {#dcb-concurrency-exception-says-where-the-boundary-moved}
+
+A DCB boundary that loses now throws a `DcbConcurrencyException` with `ConflictingTags`, `ConflictingSequence` and
+`ConflictingEventType` filled in ([#6209](https://github.com/JasperFx/marten/issues/6209), JasperFx 3.20), and its
+`Message` names them:
+
+```text
+DCB consistency violation: an event matching CourseId { Value = 7f3c... } (course_capacity_changed, sequence 48211) was appended after sequence 48190
+```
+
+instead of `DCB consistency violation: new events matching the tag query were appended after sequence 48190`. If you
+match DCB failures in logs or alerts by that text, match on `DCB consistency violation` or the exception type. The old
+message is still used when Marten can't say more, for a boundary that failed because a tombstone erased events it had
+read.
+
+The details cost one query, and only a save that lost runs it, after its transaction has rolled back. A successful save
+is unchanged.
+
+### `UseOptimizedProjectionRebuilds` is obsolete, and two progression columns are `bigint` <Badge type="warning" text="schema change" /> {#use-optimized-projection-rebuilds-is-obsolete}
+
+`opts.Events.UseOptimizedProjectionRebuilds` is marked `[Obsolete]` and does nothing
+([#6211](https://github.com/JasperFx/marten/issues/6211)). It hasn't done anything since Marten 8.0, which removed the
+Marten 7 stream-by-stream rebuild it switched on, so a store that sets it rebuilds exactly as it did on Marten 9. You
+can delete the line. A rebuild that works through a projection one identity at a time is planned for later, under a new
+opt-in ([jasperfx#1321](https://github.com/JasperFx/jasperfx/issues/1321)), so a store that kept the old flag won't
+silently pick up the new behavior.
+
+The `rebuild_threshold` and `assigned_node` columns of `mt_event_progression` are now `bigint` instead of `integer`,
+since a rebuild threshold is an event sequence and can pass 2^31. The first schema apply after upgrading widens both
+columns in place (`alter table ... alter column ... type bigint`). `mt_event_progression` is a small table, but the
+change rewrites it under an `ACCESS EXCLUSIVE` lock, so apply it before the daemon starts. Under `AutoCreate.None`, apply
+the migration before deploying. Marten 10 reads the columns either way, so a process that starts before the migration
+has been applied still works.
+
+`ShardState.Mode`, `RebuildThreshold` and `AssignedNodeNumber` are now read from the progression table on every store,
+not only on stores that set the flag.
 
 ### DCB tag versions come from a sequence, and a tombstone erases tag values <Badge type="warning" text="schema change" />
 

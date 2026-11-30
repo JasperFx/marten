@@ -26,13 +26,9 @@ builder.Services.AddMarten(opts =>
     // Turn on the PostgreSQL table partitioning for
     // hot/cold storage on archived events
     opts.Events.UseArchivedStreamPartitioning = true;
-
-    // Opts into a mode where Marten is able to rebuild single
-    // stream projections faster by building one stream at a time
-    opts.Events.UseOptimizedProjectionRebuilds = true;
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/Optimizations.cs#L32-L48' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_turn_on_optimizations_for_event_sourcing' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/Optimizations.cs#L32-L44' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_turn_on_optimizations_for_event_sourcing' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The archived stream option is off by default. It is further described, along with what it costs, in the section on
@@ -55,7 +51,8 @@ applicability and drawbacks of the "Quick" event appending.
 See [Optimizing FetchForWriting with Inline Aggregates](/scenarios/command_handler_workflow.html#optimizing-fetchforwriting-with-inline-aggregates) for more information
 about the `UseIdentityMapForAggregates` option.
 
-Lastly, check out [Optimized Projection Rebuilds](/events/projections/rebuilding.html#optimized-projection-rebuilds) for information about `UseOptimizedProjectionRebuilds`
+`UseOptimizedProjectionRebuilds` is obsolete and does nothing. See
+[Optimized Projection Rebuilds](/events/projections/rebuilding.html#optimized-projection-rebuilds) for what to use instead.
 
 ## Caching for Asynchronous Projections
 

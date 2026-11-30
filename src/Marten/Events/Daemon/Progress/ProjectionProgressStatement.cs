@@ -50,21 +50,18 @@ internal class ProjectionProgressStatement: Statement
         // so putting it behind a flag would make ShardState.LastUpdated null on the default store — which
         // is every store that has not opted into extended tracking, and the case CritterWatch#1359 was
         // actually looking at.
-        if (_events.UseOptimizedProjectionRebuilds && _events.EnableExtendedProgressionTracking)
+        // #6211: mode, rebuild_threshold and assigned_node are read on EVERY store. They used to ride only
+        // behind UseOptimizedProjectionRebuilds, a flag that has done nothing since 8.0 (it is [Obsolete]
+        // and a no-op in 10.0), so a monitor saw mode only on stores that had set a dead flag. The columns
+        // are always on the table (#5309) and cost nothing to read.
+        const string head = "select name, last_seq_id, last_updated, mode, rebuild_threshold, assigned_node";
+        if (_events.EnableExtendedProgressionTracking)
         {
-            builder.Append($"select name, last_seq_id, last_updated, mode, rebuild_threshold, assigned_node, {extendedColumns} from {_events.DatabaseSchemaName}.mt_event_progression");
-        }
-        else if (_events.UseOptimizedProjectionRebuilds)
-        {
-            builder.Append($"select name, last_seq_id, last_updated, mode, rebuild_threshold, assigned_node from {_events.DatabaseSchemaName}.mt_event_progression");
-        }
-        else if (_events.EnableExtendedProgressionTracking)
-        {
-            builder.Append($"select name, last_seq_id, last_updated, {extendedColumns} from {_events.DatabaseSchemaName}.mt_event_progression");
+            builder.Append($"{head}, {extendedColumns} from {_events.DatabaseSchemaName}.mt_event_progression");
         }
         else
         {
-            builder.Append($"select name, last_seq_id, last_updated from {_events.DatabaseSchemaName}.mt_event_progression");
+            builder.Append($"{head} from {_events.DatabaseSchemaName}.mt_event_progression");
         }
 
 

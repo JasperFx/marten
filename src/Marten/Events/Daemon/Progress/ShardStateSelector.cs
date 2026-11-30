@@ -55,17 +55,31 @@ internal class ShardStateSelector: ISelector<ShardState>
 
         var nextIndex = 3;
 
-        if (_events.UseOptimizedProjectionRebuilds)
+        // #6211: always read, whatever UseOptimizedProjectionRebuilds says (it is a no-op). Both numeric
+        // columns are bigint from 10.0; read as long so a database still on the 9.x integer columns, before
+        // its migration is applied, reads the same way (Npgsql widens int4 to long).
+        if (!await reader.IsDBNullAsync(nextIndex, token).ConfigureAwait(false))
         {
-            var modeString = await reader.GetFieldValueAsync<string>(nextIndex++, token).ConfigureAwait(false);
+            var modeString = await reader.GetFieldValueAsync<string>(nextIndex, token).ConfigureAwait(false);
             if (Enum.TryParse<ShardMode>(modeString, out var mode))
             {
                 state.Mode = mode;
             }
-
-            state.RebuildThreshold = await reader.GetFieldValueAsync<long>(nextIndex++, token).ConfigureAwait(false);
-            state.AssignedNodeNumber = await reader.GetFieldValueAsync<int>(nextIndex++, token).ConfigureAwait(false);
         }
+        nextIndex++;
+
+        if (!await reader.IsDBNullAsync(nextIndex, token).ConfigureAwait(false))
+        {
+            state.RebuildThreshold = await reader.GetFieldValueAsync<long>(nextIndex, token).ConfigureAwait(false);
+        }
+        nextIndex++;
+
+        if (!await reader.IsDBNullAsync(nextIndex, token).ConfigureAwait(false))
+        {
+            // ShardState.AssignedNodeNumber is an int; a node number never approaches 2^31
+            state.AssignedNodeNumber = checked((int)await reader.GetFieldValueAsync<long>(nextIndex, token).ConfigureAwait(false));
+        }
+        nextIndex++;
 
         if (_events.EnableExtendedProgressionTracking)
         {

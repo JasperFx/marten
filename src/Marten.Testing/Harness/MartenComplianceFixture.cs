@@ -80,6 +80,30 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     public override bool SupportsEventRangeCounts => true;
 
     /// <summary>
+    /// jasperfx#1316 (marten#6209). A lost boundary's <c>DcbConcurrencyException</c> names the tags of the query whose
+    /// <c>mt_dcb_tag_version</c> rows moved, and, read after the save rolls back, the first event that moved them.
+    /// </summary>
+    public override bool SupportsDcbConflictDetails => true;
+
+    /// <summary>
+    /// jasperfx#1318 (marten#6210). <c>EventQuery.IncludeTags</c> and <c>QueryByTagsAsync(query, includeTags: true)</c>
+    /// read every tag of the returned events through <c>EventTagHydrator</c>, one query per page.
+    /// </summary>
+    public override bool SupportsReadingEventTags => true;
+
+    /// <summary>
+    /// jasperfx#1317. <c>MartenDatabase.FetchTagValuesAsync</c>: a keyset range of the tag table's primary key, or the
+    /// tag's key in the hstore column.
+    /// </summary>
+    public override bool SupportsTagValueListing => true;
+
+    /// <summary>
+    /// jasperfx#1322 (marten#6214). <c>IEventStore.RebuildSingleStreamAsync</c> forwards to
+    /// <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c>, after checking the contract's refusals.
+    /// </summary>
+    public override bool SupportsSingleStreamRebuild => true;
+
+    /// <summary>
     /// jasperfx#1282 (marten#6152). <c>RegisteredAggregateTypes()</c> answers from <c>ProjectionGraph.AllAggregateTypes()</c>,
     /// and <c>MartenDatabase.FetchAggregateStreamStatsAsync</c> groups <c>mt_streams</c> by its <c>type</c> column in one
     /// round trip, never reading <c>mt_events</c>.
