@@ -125,7 +125,7 @@ can change.
 
 ### JasperFx 3.12 and 3.13: natural keys are checked at startup, and a failed composite rebuild throws <Badge type="warning" text="behavior change" />
 
-Marten 10.0 is built on JasperFx 3.18. Between 3.10 and 3.14.0, these change what you see
+Marten 10.0 is built on JasperFx 3.19.0. Between 3.10 and 3.14.0, these change what you see
 ([3.12.1](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-12-1),
 [3.13.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-13-0)). JasperFx 3.14.0's change to null
 natural keys is described under [natural keys](#natural-keys-in-10-0-0):
