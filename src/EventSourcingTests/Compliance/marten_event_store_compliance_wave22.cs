@@ -23,3 +23,10 @@ public class event_tag_read_compliance
 /// </summary>
 public class tag_value_listing_compliance
     : TagValueListingCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
+
+/// <summary>
+///     marten#6214 / jasperfx#1322. The store-agnostic <c>IEventStore.RebuildSingleStreamAsync</c> by document type
+///     or projection name, forwarded to <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c> and its three paths.
+/// </summary>
+public class single_stream_rebuild_compliance
+    : SingleStreamRebuildCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;

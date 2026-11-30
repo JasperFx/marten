@@ -98,6 +98,12 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     public override bool SupportsTagValueListing => true;
 
     /// <summary>
+    /// jasperfx#1322 (marten#6214). <c>IEventStore.RebuildSingleStreamAsync</c> forwards to
+    /// <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c>, after checking the contract's refusals.
+    /// </summary>
+    public override bool SupportsSingleStreamRebuild => true;
+
+    /// <summary>
     /// jasperfx#1282 (marten#6152). <c>RegisteredAggregateTypes()</c> answers from <c>ProjectionGraph.AllAggregateTypes()</c>,
     /// and <c>MartenDatabase.FetchAggregateStreamStatsAsync</c> groups <c>mt_streams</c> by its <c>type</c> column in one
     /// round trip, never reading <c>mt_events</c>.

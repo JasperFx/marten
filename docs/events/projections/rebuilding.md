@@ -393,5 +393,22 @@ as expensive as it sounds. Both are described in
 [Rebuilding one identity](https://shared-libs.jasperfx.net/events/parked-identities#rebuilding-one-identity) in the
 JasperFx documentation.
 
+Code that only knows the document type as a `Type`, or only has the projection's name, can reach the same rebuild through
+JasperFx's store-agnostic `IEventStore`, which `DocumentStore` implements
+([#6214](https://github.com/JasperFx/marten/issues/6214)):
+
+```cs
+var events = (IEventStore)store;
+
+await events.RebuildSingleStreamAsync(typeof(Trip), tripId, tenantId: null);
+await events.RebuildSingleStreamAsync("Trip", tripId, tenantId: "tenant-a");
+```
+
+They take the same three paths as `RebuildSingleStreamAsync<T>()`. A null tenant is the default tenant, and the
+projection name is the one without a version suffix. A type no projection produces, or an unknown name, throws
+`ArgumentException`; a projection that isn't a single-stream aggregation throws `InvalidOperationException`; and a
+stream identity of the wrong type (a `string` on a Guid-keyed store) throws `ArgumentOutOfRangeException`.
+`IEventStore.SupportsSingleStreamRebuild` is true for Marten.
+
 A projection whose documents are kept in custom projection storage, like an EF Core entity from
 `Marten.EntityFrameworkCore`, can't be rebuilt one identity at a time. Use `RebuildProjectionAsync()` for those.

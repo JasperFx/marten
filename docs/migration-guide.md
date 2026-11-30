@@ -33,6 +33,8 @@ list of what you get.
   returns an aggregate with the version, timestamp and metadata its pending events get at commit, so a document or
   response you build before `SaveChangesAsync()` matches what a read after the commit returns. If the stream's
   expected version changes after the call, `SaveChangesAsync()` throws `InvalidStreamOperationException`.
+- One stream's single-stream projection document can be [rebuilt through the store-agnostic `IEventStore`](/events/projections/rebuilding#rebuilding-a-single-stream),
+  by document type or projection name, so tools written against JasperFx can offer it.
 - [Shrinking mt_events](/events/shrinking) compares archiving and stream compaction.
 - [Hot/cold partitioning of archived streams](#archived-stream-partitioning-is-opt-in) stays opt-in, and its cost on
   appends and bulk loading is now measured. Turn it on if your system archives whole streams.
