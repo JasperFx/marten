@@ -39,23 +39,6 @@ public class Optimizations
             // Turn on the PostgreSQL table partitioning for
             // hot/cold storage on archived events
             opts.Events.UseArchivedStreamPartitioning = true;
-
-            // Opts into a mode where Marten is able to rebuild single
-            // stream projections faster by building one stream at a time
-            opts.Events.UseOptimizedProjectionRebuilds = true;
-        });
-
-        #endregion
-
-        #region sample_turn_on_optimizations_for_rebuilding
-
-        builder.Services.AddMarten(opts =>
-        {
-            opts.Connection("some connection string");
-
-            // Opts into a mode where Marten is able to rebuild single
-            // stream projections faster by building one stream at a time
-            opts.Events.UseOptimizedProjectionRebuilds = true;
         });
 
         #endregion

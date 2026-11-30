@@ -292,6 +292,10 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
 
     }
 
+    /// <summary>
+    /// Obsolete and a no-op (#6211). It has done nothing since Marten 8.0.
+    /// </summary>
+    [Obsolete("UseOptimizedProjectionRebuilds has done nothing since Marten 8.0 removed the stream-by-stream rebuild, and setting it changes nothing. A real identity-by-identity rebuild is planned under a new opt-in, see https://github.com/JasperFx/jasperfx/issues/1321.")]
     public bool UseOptimizedProjectionRebuilds { get; set; }
     public bool UseMandatoryStreamTypeDeclaration { get; set; }
     public bool UseMonitoredAdvisoryLock { get; set; } = true;

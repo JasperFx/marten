@@ -1153,6 +1153,25 @@ created, whatever the configuration, and `RestoreV9Defaults()` doesn't remove it
 leave its rows alone; removing a tenant deletes that tenant's rows. Under `AutoCreate.None`, apply the migration before
 deploying.
 
+### `UseOptimizedProjectionRebuilds` is obsolete, and two progression columns are `bigint` <Badge type="warning" text="schema change" /> {#use-optimized-projection-rebuilds-is-obsolete}
+
+`opts.Events.UseOptimizedProjectionRebuilds` is marked `[Obsolete]` and does nothing
+([#6211](https://github.com/JasperFx/marten/issues/6211)). It hasn't done anything since Marten 8.0, which removed the
+Marten 7 stream-by-stream rebuild it switched on, so a store that sets it rebuilds exactly as it did on Marten 9. You
+can delete the line. A rebuild that works through a projection one identity at a time is planned for later, under a new
+opt-in ([jasperfx#1321](https://github.com/JasperFx/jasperfx/issues/1321)), so a store that kept the old flag won't
+silently pick up the new behavior.
+
+The `rebuild_threshold` and `assigned_node` columns of `mt_event_progression` are now `bigint` instead of `integer`,
+since a rebuild threshold is an event sequence and can pass 2^31. The first schema apply after upgrading widens both
+columns in place (`alter table ... alter column ... type bigint`). `mt_event_progression` is a small table, but the
+change rewrites it under an `ACCESS EXCLUSIVE` lock, so apply it before the daemon starts. Under `AutoCreate.None`, apply
+the migration before deploying. Marten 10 reads the columns either way, so a process that starts before the migration
+has been applied still works.
+
+`ShardState.Mode`, `RebuildThreshold` and `AssignedNodeNumber` are now read from the progression table on every store,
+not only on stores that set the flag.
+
 ### DCB tag versions come from a sequence, and a tombstone erases tag values <Badge type="warning" text="schema change" />
 
 If you register a DCB tag type, the schema gains a sequence, `mt_dcb_tag_version_sequence`, and every new

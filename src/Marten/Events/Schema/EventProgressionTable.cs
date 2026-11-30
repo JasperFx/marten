@@ -59,8 +59,11 @@ internal class EventProgressionTable: Table
         // never the column, it is the schema CHANGE, and a shape that depends on configuration means
         // some pair of stores will disagree about it.
         AddColumn<string>("mode").DefaultValueByString(ShardMode.none.ToString());
-        AddColumn<int>("rebuild_threshold").DefaultValueByExpression("0");
-        AddColumn<int>("assigned_node").DefaultValueByExpression("0");
+        // #6211: bigint from 10.0 (integer through 9.x). ShardState.RebuildThreshold is a long sequence
+        // number, so an integer column could not hold a threshold past 2^31. Weasel's table delta sees the
+        // type change on an existing 9.x database and alters both columns in place.
+        AddColumn<long>("rebuild_threshold").DefaultValueByExpression("0");
+        AddColumn<long>("assigned_node").DefaultValueByExpression("0");
 
         AddColumn("heartbeat", "timestamp with time zone").AllowNulls();
         AddColumn("agent_status", "varchar(20)").AllowNulls();
