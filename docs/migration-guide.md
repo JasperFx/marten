@@ -125,7 +125,7 @@ can change.
 
 ### JasperFx 3.12 and 3.13: natural keys are checked at startup, and a failed composite rebuild throws <Badge type="warning" text="behavior change" />
 
-Marten 10.0 is built on JasperFx 3.16.0. Between 3.10 and 3.14.0, these change what you see
+Marten 10.0 is built on JasperFx 3.18. Between 3.10 and 3.14.0, these change what you see
 ([3.12.1](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-12-1),
 [3.13.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-13-0)). JasperFx 3.14.0's change to null
 natural keys is described under [natural keys](#natural-keys-in-10-0-0):
@@ -424,7 +424,10 @@ assemblies compiled against Marten 9 must be recompiled. What the shared event s
 - `MartenActivator` derives from JasperFx's `StoreActivator`. Behavior changes: databases are built only when apply or
   assert is opted in (Marten's activator still builds them at startup for master-table tenancy); under
   `ContinueOnFailures`, a database that failed to migrate skips its seeders and rolling-partition pass; a cancelled
-  startup is no longer logged as a failed migration; each seeder checks the startup token before it runs.
+  startup is no longer logged as a failed migration; each seeder checks the startup token before it runs. A replica
+  that loses the migration lock to another node during a rolling deploy now counts as a failed migration, so under
+  `ContinueOnFailures` it starts up without running its seeders. In Marten 9 the lost lock read as a finished
+  migration, and the seeders ran against a schema the other node was still migrating.
 - `MasterTableTenancy` derives from Weasel's `MasterTableTenancyBase<MartenDatabase, NpgsqlDataSource>`, the
   control-table runtime Polecat and Fisher share. The control table, its SQL and the exceptions are unchanged.
   Behavior changes:
@@ -730,6 +733,15 @@ migration.
   `Select(x => x.Inner)`, it was applied to the documents. Order before the `Select()` instead. A key that has no
   exact SQL translation, such as a `Math` call, is refused the same way.
 
+### `StreamJsonSingle()` throws when more than one document matches <Badge type="warning" text="behavior change" />
+
+- A bug fix ([#6177](https://github.com/JasperFx/marten/issues/6177)). The `IQueryable<T>` extension
+  `StreamJsonSingle()` ran as `StreamJsonFirst()`, so it wrote the first of several matches to the stream. It now
+  throws `InvalidOperationException` when more than one document matches, as `ToJsonSingle()` does. Its signature is
+  unchanged. Also fixed in 9.64.0.
+- New: `TryStreamJsonSingle()` returns `true` when it wrote a document and `false` when nothing matched, which
+  `StreamJsonSingleOrDefault()` cannot tell you. See [Streaming Raw JSON](/documents/querying/query-json#streaming-raw-json).
+
 ### `UseStickyConnectionLifetimes` is gone <Badge type="warning" text="breaking" />
 
 `StoreOptions.UseStickyConnectionLifetimes`, which brought back the Marten 6 behavior of holding one connection open for
@@ -739,6 +751,21 @@ When one session needs to keep one connection, ask for it on that session: `awai
 `await session.GetConnectionAsync()` pins the session to a connection until it is disposed, and the serializable
 sessions (`OpenSerializableSessionAsync()`, `QuerySerializableSessionAsync()`) and a caller-supplied connection or
 transaction (`SessionOptions.ForConnection()`, `SessionOptions.ForTransaction()`) do the same.
+
+### Custom data source builders and factories keep Marten's configuration <Badge type="warning" text="behavior change" />
+
+- A builder function passed to `UseNpgsqlDataSource(builderFactory)` or to
+  `opts.Connection(builderFactory, dataSource)` now only replaces `new NpgsqlDataSourceBuilder(connectionString)`.
+  Marten applies everything added with `ConfigureNpgsqlDataSourceBuilder()` (the pgvector, PostGIS and NodaTime type
+  mappings, for example) and its Npgsql logging on top of the builder your function returns, whether they were added
+  before or after it. In Marten 9 your function replaced Marten's Npgsql logging and anything added with
+  `ConfigureNpgsqlDataSourceBuilder()` before it, which with `UseNpgsqlDataSource(builderFactory)` was everything in
+  your `AddMarten()` configuration, so you had to configure it again on your own builder
+  ([#6191](https://github.com/JasperFx/marten/issues/6191)).
+- A factory set with `opts.DataSourceFactory()` is no longer replaced by a later `ConfigureNpgsqlDataSourceBuilder()`
+  call ([#6188](https://github.com/JasperFx/marten/issues/6188)). Marten now keeps your factory, so configuration from
+  `ConfigureNpgsqlDataSourceBuilder()` only reaches the data sources it builds if the factory configures its own
+  `NpgsqlDataSourceBuilder`s the same way. See [NpgsqlDataSource](/configuration/hostbuilder#npgsqldatasource).
 
 ### `AllDocumentsAreMultiTenantedWithPartitioning(configure)` uses `(tenant_id, id)` primary keys <Badge type="warning" text="schema change" />
 
@@ -783,6 +810,15 @@ Declaring `GinIndexJsonData()` after `GinIndexJsonDataMember()` on one document 
 with a whole-document index that kept the member index's name. Now you get both indexes, as declared
 ([#6017](https://github.com/JasperFx/marten/issues/6017)). If you declared both, the next migration creates the
 whole-document index and rebuilds the member-named index over the member.
+
+### `AutoRegister()` no longer scans compiled queries, and `RegisterCompiledQueryType()` is obsolete
+
+`AutoRegister()` used to register every public compiled query type it found, and threw an
+`ArgumentOutOfRangeException` for one without a parameterless constructor. Nothing has read that list since Marten 9
+removed runtime code generation, so the scan is gone and such an application can use `AutoRegister()`
+([#6192](https://github.com/JasperFx/marten/issues/6192)). `opts.RegisterCompiledQueryType()` has no effect and is marked
+`[Obsolete]`, so a build with warnings as errors fails until you delete the call. Compiled queries need no
+registration.
 
 ### Stream compaction waits for async projections and subscriptions <Badge type="warning" text="behavior change" />
 
@@ -899,6 +935,15 @@ the stream, which reads the whole stream each time. Folding no longer leaves the
 so a later `SaveChangesAsync()` doesn't write what the fold added (that caused duplicate rows or a `23505`)
 ([#6033](https://github.com/JasperFx/marten/issues/6033)).
 
+### `AggregateStreamToLastKnownAsync()` returns null for a version past the end of the stream <Badge type="warning" text="behavior change" />
+
+`AggregateStreamToLastKnownAsync<T>(id, version)` with a `version` above the stream's last version now returns `null`,
+as `AggregateStreamAsync<T>()` does. In Marten 9 it returned the aggregate at the stream's last version. It also no
+longer aggregates the stream again from the start for every trailing event it walks back past: it folds the events
+forward once to find the last state that was not `null`, then builds that state once
+([#6194](https://github.com/JasperFx/marten/issues/6194),
+[the last known state](/events/projections/live-aggregates#the-last-known-state-of-a-deleted-aggregate)).
+
 ### `RebuildSingleStreamAsync()` goes through the daemon, and refuses when another node runs the projection <Badge type="warning" text="behavior change" />
 
 For a document written by an asynchronous single-stream projection, every `Advanced.RebuildSingleStreamAsync()`
@@ -916,6 +961,20 @@ overload now picks one of three paths ([#6071](https://github.com/JasperFx/marte
 Inline and live projections always take the third path. A stream that folds to nothing now deletes the document; in
 9.x that threw `ArgumentNullException` from `Store(null)`. The call also commits on its own; the old doc comment
 saying you had to call `SaveChangesAsync()` was wrong. See [rebuilding a single stream](/events/projections/rebuilding#rebuilding-a-single-stream).
+
+### `SubscribeFromPriorVersionMark()` is refused on a new version of an aggregate projection
+
+`Options.SubscribeFromPriorVersionMark()` is new in Marten 10, so this only matters if you used it with a 10.0 alpha
+or with 10.0.0-rc.1 or rc.2. Building the `DocumentStore` now throws `InvalidProjectionException` when an async
+single-stream or multi-stream projection with a `Version` above 1 calls it, and when a composite projection at such a
+version calls it and projects an aggregate, directly or through a nested composite
+([#6186](https://github.com/JasperFx/marten/issues/6186)). A new version of an aggregate projection writes to a new,
+empty table, and Marten doesn't run projection backfills, so started from the prior version's mark it built every
+document from the events after the mark only. The earlier 10.0 releases accepted this without a word.
+
+Remove the call so the new version catches up over the whole event history, the default. `SubscribeFromPriorVersionMark()`
+is still accepted at `Version` 1, on an `Inline` projection, and on an event projection, which is what it is for. See
+[starting a new version where the prior version left off](/events/projections/rebuilding#starting-a-new-version-where-the-prior-version-left-off).
 
 ### New Guid ids sort after existing ones, and do not carry a readable timestamp <Badge type="warning" text="behavior change" />
 
@@ -962,6 +1021,39 @@ The pipeline is per store and can be replaced with `opts.ConfigureDaemonPolly(..
 and add to it, or pass `_ => { }` to pause on the first transient failure. `ConfigurePolly()` and
 `ConfigureWritePolly()` are unchanged. See
 [the async daemon builds a failed batch again](/configuration/retries#the-async-daemon-builds-a-failed-batch-again).
+
+### `TryCorrectProgressInDatabaseAsync()` leaves a lagging shard where it is <Badge type="warning" text="behavior change" />
+
+When the high water mark is above the highest assigned event sequence, `store.Advanced.TryCorrectProgressInDatabaseAsync()`
+(and `marten --correct`) pulls the mark back to that sequence, and now only pulls back the projections and
+subscriptions that are also above it. Before, it set every progression to that sequence, so a shard that was behind it
+moved forward and never processed the events in between
+([#6185](https://github.com/JasperFx/marten/issues/6185)). Also fixed in 9.64.0. See [diagnostics](/events/projections/async-daemon#diagnostics).
+
+### `MartenDaemonModeIsSolo()` keeps the daemon `AddAsyncDaemon()` registered <Badge type="warning" text="behavior change" />
+
+When an application called `AddAsyncDaemon()` and a test host then called `services.MartenDaemonModeIsSolo()`, the
+helper replaced the daemon's coordinator with an explicit one, so the host started no daemon at all: no high water
+mark, no async projections, and every wait for a projection timed out. The helper now leaves that daemon in place and
+only switches it to `Solo`, so it runs at host start
+([#6200](https://github.com/JasperFx/marten/issues/6200)). Also fixed in 9.64.0. When the application never calls `AddAsyncDaemon()`, the
+helper still registers the explicit coordinator, and nothing runs until the test starts a daemon through
+`IProjectionCoordinator.DaemonForMainDatabase()` or `DaemonForDatabase()`. See [testing projections](/events/projections/testing).
+
+### The async daemon health check covers more shards and honours `maxSameLagTime` <Badge type="warning" text="behavior change" />
+
+`AddMartenAsyncDaemonHealthCheck()` (in `Marten.AspNetCore`) can now report Unhealthy where it reported Healthy
+([#6189](https://github.com/JasperFx/marten/issues/6189)):
+
+- it checks every shard of every async projection at its registered version, so a versioned shard such as
+  `Trip:V2:All` and each per-tenant shard under `UseTenantPartitionedEvents` are checked. In Marten 9 only the plain
+  `{Name}:All` shards were;
+- with `maxSameLagTime`, the time a shard has been lagging at one sequence is counted from the first check that found
+  it there. In Marten 9 every check reset it, so with checks more frequent than `maxSameLagTime` it never turned
+  Unhealthy.
+
+There is also a new `AddMartenAsyncDaemonHealthCheck<TStore>()` for a store added with `AddMartenStore<TStore>()`. See
+[Async Daemon HealthChecks](/events/projections/healthchecks).
 
 ### Default changes in 10.0 and how to restore Marten 9 behavior
 
