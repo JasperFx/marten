@@ -21,7 +21,13 @@ public record PlannedBeaconLit(string Hill);
 /// </summary>
 public class event_range_counts_query_plan: OneOffConfigurationsContext
 {
-    private const int EventCount = 100_000;
+    // 20k is enough for the planner to cost a 1% range as an index range scan, and cheap to seed: every row pays a
+    // foreign key lookup into mt_streams, which under archived-stream partitioning is a partitioned table. 100k rows
+    // took 2.5 s locally on PG 15 and ran past Npgsql's 30 s default command timeout on a shared CI runner.
+    private const int EventCount = 20_000;
+
+    // Explicit, so a slow runner fails on the plan rather than on the seed
+    private const int SeedTimeoutSeconds = 120;
 
     private readonly ITestOutputHelper _output;
 
@@ -70,20 +76,20 @@ public class event_range_counts_query_plan: OneOffConfigurationsContext
                          $"insert into {table} (seq_id, id, stream_id, version, data, type, timestamp, tenant_id, mt_dotnet_type, is_archived) " +
                          $"select nextval('{SchemaName}.mt_events_sequence'), gen_random_uuid(), e.stream_id, 1000 + g, e.data, e.type, e.timestamp, e.tenant_id, e.mt_dotnet_type, e.is_archived " +
                          $"from (select *, row_number() over (order by seq_id) - 1 as idx, count(*) over () as n from {table}) e, generate_series(1, {EventCount}) g " +
-                         "where g % e.n = e.idx", conn))
+                         "where g % e.n = e.idx", conn) { CommandTimeout = SeedTimeoutSeconds })
         {
             (await fill.ExecuteNonQueryAsync()).ShouldBe(EventCount);
         }
 
-        await using (var analyze = new NpgsqlCommand($"analyze {table}", conn))
+        await using (var analyze = new NpgsqlCommand($"analyze {table}", conn) { CommandTimeout = SeedTimeoutSeconds })
         {
             await analyze.ExecuteNonQueryAsync();
         }
 
         await using var explain = new NpgsqlCommand(
             "explain " + MartenDatabase.CountEventsInRangeSql(table, conjoined), conn);
-        explain.Parameters.Add(new NpgsqlParameter { Value = 50_000L, NpgsqlDbType = NpgsqlDbType.Bigint });
-        explain.Parameters.Add(new NpgsqlParameter { Value = 51_000L, NpgsqlDbType = NpgsqlDbType.Bigint });
+        explain.Parameters.Add(new NpgsqlParameter { Value = 10_000L, NpgsqlDbType = NpgsqlDbType.Bigint });
+        explain.Parameters.Add(new NpgsqlParameter { Value = 10_200L, NpgsqlDbType = NpgsqlDbType.Bigint });
         if (conjoined)
         {
             explain.Parameters.Add(new NpgsqlParameter { Value = "acme", NpgsqlDbType = NpgsqlDbType.Varchar });
