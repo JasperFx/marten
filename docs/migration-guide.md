@@ -1158,6 +1158,20 @@ created, whatever the configuration, and `RestoreV9Defaults()` doesn't remove it
 leave its rows alone; removing a tenant deletes that tenant's rows. Under `AutoCreate.None`, apply the migration before
 deploying.
 
+### New `mt_rebuild_plan` and `mt_rebuild_queue` tables <Badge type="warning" text="schema change" /> {#new-rebuild-plan-and-queue-tables}
+
+The event store schema has two new tables, `mt_rebuild_plan` and `mt_rebuild_queue`
+([#6212](https://github.com/JasperFx/marten/issues/6212)). They're the storage for a rebuild that works through a
+projection one stream identity at a time and can resume after a crash
+([jasperfx#1321](https://github.com/JasperFx/jasperfx/issues/1321)). That rebuild comes in a later release. Nothing
+writes the tables yet, and they stay empty on a store that never uses it.
+
+They ship now so the schema change lands with the major rather than a minor. Both are always created, whatever the
+configuration, and `RestoreV9Defaults()` doesn't remove them. The first schema apply after upgrading adds them; under
+`AutoCreate.None`, apply the migration before deploying. `mt_rebuild_plan` holds one row per shard and tenant being
+rebuilt (its ceiling and progress in identities), and `mt_rebuild_queue` one row per stream identity to rebuild, keyed
+by shard, tenant and ordinal. Polecat 6 and Fisher 2 get the same tables.
+
 ### `DcbConcurrencyException` says where the boundary moved <Badge type="warning" text="behavior change" /> {#dcb-concurrency-exception-says-where-the-boundary-moved}
 
 A DCB boundary that loses now throws a `DcbConcurrencyException` with `ConflictingTags`, `ConflictingSequence` and

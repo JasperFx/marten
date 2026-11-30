@@ -1,0 +1,43 @@
+using Weasel.Core;
+using Weasel.Postgresql;
+using Weasel.Postgresql.Tables;
+
+namespace Marten.Events.Schema;
+
+/// <summary>
+/// marten#6212 / jasperfx#1321: the work queue of a rebuild by identity, one row per stream identity to rebuild, keyed
+/// for paging by (shard, tenant, ordinal). The ordinal is the identity's place in the seeded order, newest latest
+/// event first.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Storage only, for now.</b> Nothing writes this table until jasperfx#1321's rebuild is built; see
+/// <see cref="RebuildPlanTable" />.
+/// </para>
+/// <para>
+/// <c>stream_id</c> is <c>varchar</c> for Guid and string stream identity alike, as Fisher's queue and Marten's own
+/// <c>mt_parked_identities.identity</c> store it, so the table's shape never depends on configuration (#5309). The
+/// same shape as Polecat's (polecat#1167) and Fisher's (fisher#708).
+/// </para>
+/// </remarks>
+internal class RebuildQueueTable: Table
+{
+    public const string Name = "mt_rebuild_queue";
+
+    public RebuildQueueTable(EventGraph eventGraph): base(new PostgresqlObjectName(eventGraph.DatabaseSchemaName, Name))
+    {
+        foreach (var index in eventGraph.IgnoredIndexes)
+            IgnoredIndexes.Add(index);
+
+        AddColumn("shard_name", "varchar").NotNull().AsPrimaryKey();
+        AddColumn("tenant_id", "varchar").NotNull().AsPrimaryKey();
+        AddColumn("ordinal", "bigint").NotNull().AsPrimaryKey();
+
+        AddColumn("stream_id", "varchar").NotNull();
+        AddColumn("status", "varchar(20)").NotNull().DefaultValueByString("pending");
+        AddColumn("attempts", "integer").NotNull().DefaultValueByExpression("0");
+        AddColumn("last_error", "text").AllowNulls();
+
+        PrimaryKeyName = "pk_mt_rebuild_queue";
+    }
+}

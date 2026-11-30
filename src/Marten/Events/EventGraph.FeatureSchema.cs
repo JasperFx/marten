@@ -122,6 +122,11 @@ public partial class EventGraph: IFeatureSchema
         // rebuild teardown and data resets like the floors
         yield return new EventRangeMarkTable(this);
 
+        // marten#6212 / jasperfx#1321: the plan and queue of a rebuild by identity. Storage only until that rebuild
+        // is built; always created (#5309), and empty on a store that never rebuilds by identity
+        yield return new RebuildPlanTable(this);
+        yield return new RebuildQueueTable(this);
+
         // marten#6003: the parked identities of async projections. Always created (#5309), so two stores over one
         // schema never disagree about it
         yield return new ParkedIdentitiesTable(this);
