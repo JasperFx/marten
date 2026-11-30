@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using JasperFx.Events;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Tags;
+using Marten.Events.Daemon.Internals;
 using Marten.Events.Dcb;
 using Marten.Internal.Sessions;
 using Marten.Storage;
@@ -30,6 +31,25 @@ internal partial class QueryEventStore
         CancellationToken cancellation = default)
     {
         return await QueryByTagsAsync(query, null, cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// marten#6210 / jasperfx#1318: <see cref="QueryByTagsAsync(EventTagQuery, CancellationToken)"/>, and with
+    /// <paramref name="includeTags"/> every returned event carries all of its tags (never null; empty for none), read
+    /// in one more query by the events' sequences.
+    /// </summary>
+    public async Task<IReadOnlyList<IEvent>> QueryByTagsAsync(EventTagQuery query, bool includeTags,
+        CancellationToken cancellation = default)
+    {
+        var events = await QueryByTagsAsync(query, null, cancellation).ConfigureAwait(false);
+
+        if (includeTags)
+        {
+            await EventTagHydrator.HydrateAsync(_store.Events, _session, events, replace: true, cancellation)
+                .ConfigureAwait(false);
+        }
+
+        return events;
     }
 
     private async Task<IReadOnlyList<IEvent>> QueryByTagsAsync(EventTagQuery query,

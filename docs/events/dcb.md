@@ -298,6 +298,34 @@ The read-only tag queries, `QueryByTagsAsync`, `AggregateByTagsAsync` and `Event
 through a query session. `FetchForWritingByTags` needs a document session.
 :::
 
+### Reading Each Event's Tags <Badge type="tip" text="10.0" /> {#reading-each-events-tags}
+
+An event read back from the store has a null `IEvent.Tags` by default, even one a tag query selected. Ask for the tags
+and every returned event carries **all** of its tags, not only the one that selected it
+([#6210](https://github.com/JasperFx/marten/issues/6210)):
+
+```cs
+// Every event tagged with the course, each with its student and course tags
+var events = await session.Events.QueryByTagsAsync(
+    new EventTagQuery().Or<CourseId>(courseId), includeTags: true);
+
+// The same flag on the general event query, with or without a tag filter
+var page = await ((IReadOnlyEventStore)session.Events).QueryEventsAsync(new EventQuery
+{
+    TagConditions = spec,
+    IncludeTags = true
+});
+```
+
+`Tags` is then never null: an event with no tags carries an empty list. A null `Tags` means the tags weren't asked for.
+Marten reads them in one more query per page, by the page's sequences, through the same reader the async daemon uses
+for [projections grouped by tags](/events/projections/grouping-by-tags): the `tags` column in `HStore` mode, or one
+statement probing every tag table's `seq_id` index in `TagTables` mode. It stays inside the event's tenant under
+conjoined tenancy and per-tenant partitioning. A read that doesn't ask pays nothing.
+
+The `includeTags` overload of `QueryByTagsAsync` is on `IDocumentSession.Events`. `EventQuery.IncludeTags` works through
+any session.
+
 ## Aggregating by Tags
 
 Build an aggregate from tagged events, similar to `AggregateStreamAsync` but across streams. First define an aggregate that applies the tagged events:
@@ -422,10 +450,29 @@ catch (DcbConcurrencyException ex)
     // Reload and retry -- the boundary's tag query had new matching events
     // ex.Query -- the original tag query
     // ex.LastSeenSequence -- the sequence at time of read
+    // ex.ConflictingTags -- the tag values of the query that moved
+    // ex.ConflictingSequence, ex.ConflictingEventType -- the first event that moved them
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/dcb_documentation_samples.cs#L281-L292' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_dcb_handling_concurrency' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/dcb_documentation_samples.cs#L281-L294' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_dcb_handling_concurrency' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+Since Marten 10, the exception says where the boundary moved, not only that it did
+([#6209](https://github.com/JasperFx/marten/issues/6209)). A boundary is usually the OR of several tag values, a course
+and a student say, and the question on a failed command is which of them moved:
+
+- `ConflictingTags` lists the tag values of your query that a later append carried, so "the course moved, the student
+  didn't" reads as a single `CourseId` here. Marten knows this from the side-table rows that failed the check, so it
+  costs nothing.
+- `ConflictingSequence` is the lowest sequence after `LastSeenSequence` of an event carrying one of those tag values, and
+  `ConflictingEventType` is that event's type name.
+- `Message` carries all three, for example
+  `DCB consistency violation: an event matching CourseId { Value = 7f3c... } (course_capacity_changed, sequence 48211) was appended after sequence 48190`,
+  because a dead letter or a log line keeps only the exception's type and message.
+
+Only a save that lost pays for this. Marten looks the event up after the save's transaction has rolled back, on a
+connection of its own, and a successful save runs exactly the statements it did before. If the lookup fails, you get
+the exception without the details rather than a different error.
 
 ::: tip
 The consistency check only detects events appended **after the read that carry a tag value the query reads**. Events appended to unrelated tags or streams never cause a violation, and neither does another boundary's save that appends nothing carrying one of those tag values. Since Marten 10 the check also honours the event types a condition names with `AndEventsOfType`: an event of a type the query does not select does not conflict. See [scoping conflicts by event type](#scoping-conflicts-by-event-type).
@@ -568,6 +615,35 @@ an existing deployment will report a pending `ALTER TABLE … SET (fillfactor = 
 **not** rewrite existing pages — the benefit arrives gradually as pages are rewritten, and fully only after
 a `VACUUM FULL` or `CLUSTER` that you run yourself.
 :::
+
+## Listing a Tag's Values <Badge type="tip" text="10.0" /> {#listing-a-tags-values}
+
+A tag query answers "the events for this course". To answer "which courses are there", list the tag's values from the
+event database, a page at a time, each with how many events carry it and the first and last of their sequences
+([jasperfx#1317](https://github.com/JasperFx/jasperfx/issues/1317)):
+
+```cs
+var database = (IEventDatabase)store.Storage.Database;
+
+TagValuePage page = await database.FetchTagValuesAsync(new TagValueQuery("course") { PageSize = 100 });
+foreach (var value in page.Values)
+{
+    // value.Value, value.EventCount, value.FirstSequence, value.LastSequence
+}
+
+// The next page starts after this one's last value
+page = await database.FetchTagValuesAsync(new TagValueQuery("course") { After = page.NextAfter });
+```
+
+- The tag is named by its CLR type name (`"CourseId"`) or its registered table suffix (`"course"`), in any case. An
+  unknown name throws `ArgumentException`.
+- Pages are keyset pages by value, never offsets. `NextAfter` is null when no value follows. `Prefix` narrows the listing
+  to values whose text starts with it, ignoring case.
+- Values are in the store's native order: in `TagTables` mode the tag table's primary key order (a `uuid`, a number or
+  text), so a page is one index range scan; in `HStore` mode the text order of the value, and a page reads every event
+  carrying the tag.
+- Archived events don't count. Under conjoined tenancy and per-tenant partitioning, `TenantId` lists one tenant's values
+  and counts; a null `TenantId` counts every tenant's events together.
 
 ## Checking Event Existence
 

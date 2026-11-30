@@ -188,6 +188,12 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     public override bool SupportsDocumentQueryExplain => true;
 
     /// <summary>
+    /// jasperfx#1319 (marten#6208). <c>DescribeIndexUsageAsync</c> reads <c>pg_stat_all_indexes</c>, <c>pg_index</c>
+    /// and <c>pg_stat_database.stats_reset</c>.
+    /// </summary>
+    public override bool SupportsDocumentIndexUsage => true;
+
+    /// <summary>
     /// One <c>Where()</c>, through Marten's own marker methods, and no filtering of our own: the parser is the
     /// thing under test, including its refusal of an operator against a type that is not soft-deleted.
     /// </summary>
@@ -337,6 +343,19 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
         foreach (var declaration in config.SubClasses)
         {
             options.Storage.MappingFor(declaration.Root).SubClasses.Add(declaration.SubClass);
+        }
+
+        // jasperfx#1319 (marten#6208). A computed index on one member, as Schema.For<T>().Index(x => x.Member) or
+        // UniqueIndex(x => x.Member) declares it: DocumentIndexUsageCompliance looks for it in the report.
+        foreach (var declaration in config.Indexes)
+        {
+            var mapping = options.Storage.MappingFor(declaration.DocumentType);
+            var member = (System.Reflection.MemberInfo?)declaration.DocumentType.GetProperty(declaration.MemberName)
+                         ?? declaration.DocumentType.GetField(declaration.MemberName)
+                         ?? throw new ArgumentOutOfRangeException(nameof(config),
+                             $"{declaration.DocumentType.Name} has no member {declaration.MemberName}");
+
+            mapping.Indexes.Add(new ComputedIndex(mapping, [member]) { IsUnique = declaration.IsUnique });
         }
 
         // jasperfx#672 (#5249). The suite states the stream identity it needs and the fixture

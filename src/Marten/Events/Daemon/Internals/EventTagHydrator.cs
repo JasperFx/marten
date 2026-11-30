@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Core.Reflection;
@@ -23,8 +24,9 @@ namespace Marten.Events.Daemon.Internals;
 /// append and never read back by the daemon otherwise, so without this an async tag-grouped projection groups nothing.
 /// </summary>
 /// <remarks>
-/// One extra query per page, by the page's sequences: the <c>tags</c> column in HStore mode, or one probe per
-/// registered tag table through its <c>seq_id</c> index. Under conjoined tenancy a row matches its event by sequence
+/// One extra query per page, by the page's sequences: the <c>tags</c> column in HStore mode, or one statement probing
+/// every registered tag table through its <c>seq_id</c> index. Also the read behind <c>EventQuery.IncludeTags</c> and
+/// <c>QueryByTagsAsync(query, includeTags: true)</c> (marten#6210). Under conjoined tenancy a row matches its event by sequence
 /// and tenant, because under per-tenant event partitioning a sequence is only unique within its tenant.
 /// </remarks>
 [UnconditionalSuppressMessage("Trimming", "IL2067",
@@ -37,10 +39,49 @@ internal static class EventTagHydrator
 {
     private static readonly ConcurrentDictionary<Type, Func<object, object>> _wrappers = new();
 
-    public static async Task HydrateAsync(EventGraph events, QuerySession session, IReadOnlyList<IEvent> loaded,
+    public static Task HydrateAsync(EventGraph events, QuerySession session, IReadOnlyList<IEvent> loaded,
         CancellationToken token)
+        => HydrateAsync(events, session, loaded, replace: false, token);
+
+    /// <summary>
+    /// marten#6210 / jasperfx#1318: the same read for <c>EventQuery.IncludeTags</c> and
+    /// <c>QueryByTagsAsync(query, includeTags: true)</c>. With <paramref name="replace"/>, every event's tags are set to
+    /// exactly what is stored, and an event that carries none gets an empty list, never null: null means "not read".
+    /// </summary>
+    public static async Task HydrateAsync(EventGraph events, QuerySession session, IReadOnlyList<IEvent> loaded,
+        bool replace, CancellationToken token)
     {
-        if (loaded.Count == 0 || events.TagTypes.Count == 0) return;
+        if (loaded.Count == 0) return;
+
+        if (events.TagTypes.Count == 0)
+        {
+            if (replace)
+            {
+                foreach (var @event in loaded) @event.ReplaceTags([]);
+            }
+
+            return;
+        }
+
+        // With replace, the stored tags are collected first and then set, so a tag the event already carried in
+        // memory (one a filter selected it by, or one from an earlier read) is not kept twice or kept stale
+        Dictionary<IEvent, List<EventTag>>? collected = replace
+            ? new Dictionary<IEvent, List<EventTag>>(loaded.Count, ReferenceEqualityComparer.Instance)
+            : null;
+
+        await readTagsAsync(events, session, loaded, collected, token).ConfigureAwait(false);
+
+        if (collected == null) return;
+
+        foreach (var @event in loaded)
+        {
+            @event.ReplaceTags(collected.TryGetValue(@event, out var tags) ? tags : []);
+        }
+    }
+
+    private static async Task readTagsAsync(EventGraph events, QuerySession session, IReadOnlyList<IEvent> loaded,
+        Dictionary<IEvent, List<EventTag>>? collected, CancellationToken token)
+    {
 
         var conjoined = events.TenancyStyle == TenancyStyle.Conjoined;
         var bySequence = new Dictionary<(long, string?), IEvent>(loaded.Count);
@@ -74,34 +115,64 @@ internal static class EventTagHydrator
                     var registration = events.TagTypes.FirstOrDefault(x => x.TableSuffix == suffix);
                     if (registration == null) continue;
 
-                    addTag(@event, registration, parse(text, registration.SimpleType));
+                    addTag(@event, registration, parse(text, registration.SimpleType), collected);
                 }
             }
 
             return;
         }
 
-        foreach (var registration in events.TagTypes)
+        // marten#6210: one statement for every tag table, so a page costs one extra round trip whatever the
+        // number of registered tag types. Each probe is the tag table's seq_id index; the value comes back as text,
+        // the form the HStore path above already parses, and the ordinal says which tag type it belongs to.
+        var registrations = events.TagTypes.ToArray();
+        var sql = new StringBuilder();
+        for (var i = 0; i < registrations.Length; i++)
         {
-            var command = new NpgsqlCommand(
-                $"select seq_id, {(conjoined ? "tenant_id" : "null")}, value from {schema}.mt_event_tag_{registration.TableSuffix} where seq_id = any(:seqs)");
-            command.Parameters.AddWithValue("seqs", NpgsqlDbType.Array | NpgsqlDbType.Bigint, sequences);
+            if (i > 0) sql.Append(" union all ");
+            sql.Append("select seq_id, ");
+            sql.Append(conjoined ? "tenant_id" : "null::text");
+            sql.Append(", ");
+            sql.Append(i.ToString(CultureInfo.InvariantCulture));
+            sql.Append(", value::text from ");
+            sql.Append(schema);
+            sql.Append(".mt_event_tag_");
+            sql.Append(registrations[i].TableSuffix);
+            sql.Append(" where seq_id = any(:seqs)");
+        }
 
-            await using var reader = await session.ExecuteReaderAsync(command, token).ConfigureAwait(false);
-            while (await reader.ReadAsync(token).ConfigureAwait(false))
-            {
-                var sequence = reader.GetInt64(0);
-                var tenantId = conjoined ? reader.GetString(1) : null;
-                if (!bySequence.TryGetValue((sequence, tenantId), out var @event)) continue;
+        var probe = new NpgsqlCommand(sql.ToString());
+        probe.Parameters.AddWithValue("seqs", NpgsqlDbType.Array | NpgsqlDbType.Bigint, sequences);
 
-                addTag(@event, registration, reader.GetValue(2));
-            }
+        await using var rows = await session.ExecuteReaderAsync(probe, token).ConfigureAwait(false);
+        while (await rows.ReadAsync(token).ConfigureAwait(false))
+        {
+            var sequence = rows.GetInt64(0);
+            var tenantId = conjoined ? rows.GetString(1) : null;
+            if (!bySequence.TryGetValue((sequence, tenantId), out var @event)) continue;
+
+            var registration = registrations[rows.GetInt32(2)];
+            addTag(@event, registration, parse(rows.GetString(3), registration.SimpleType), collected);
         }
     }
 
-    private static void addTag(IEvent @event, ITagTypeRegistration registration, object value)
+    private static void addTag(IEvent @event, ITagTypeRegistration registration, object value,
+        Dictionary<IEvent, List<EventTag>>? collected)
     {
         var tag = wrap(registration, value);
+
+        if (collected != null)
+        {
+            if (!collected.TryGetValue(@event, out var list))
+            {
+                list = new List<EventTag>();
+                collected[@event] = list;
+            }
+
+            var eventTag = new EventTag(registration.TagType, tag);
+            if (!list.Contains(eventTag)) list.Add(eventTag);
+            return;
+        }
 
         if (@event.Tags != null)
         {

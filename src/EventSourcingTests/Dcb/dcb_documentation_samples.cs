@@ -288,6 +288,8 @@ public class dcb_documentation_samples: OneOffConfigurationsContext, IAsyncLifet
             // Reload and retry -- the boundary's tag query had new matching events
             // ex.Query -- the original tag query
             // ex.LastSeenSequence -- the sequence at time of read
+            // ex.ConflictingTags -- the tag values of the query that moved
+            // ex.ConflictingSequence, ex.ConflictingEventType -- the first event that moved them
         }
         #endregion
     }

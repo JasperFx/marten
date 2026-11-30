@@ -10,6 +10,7 @@ using JasperFx;
 using JasperFx.Core.Exceptions;
 using JasperFx.Events;
 using Marten.Events.Aggregation;
+using Marten.Events.Dcb;
 using Marten.Exceptions;
 using Npgsql;
 using Weasel.Core;
@@ -236,6 +237,19 @@ public abstract partial class DocumentSessionBase
         return types;
     }
 
+    private static DcbTagVersionAssertion? findLostDcbBoundary(IReadOnlyList<OperationPage> pages)
+    {
+        foreach (var page in pages)
+        {
+            foreach (var operation in page.Operations)
+            {
+                if (operation is DcbTagVersionAssertion { Conflict: not null } assertion) return assertion;
+            }
+        }
+
+        return null;
+    }
+
     internal record PagesExecution(IReadOnlyList<OperationPage> Pages, IConnectionLifetime Connection,
         IReadOnlyList<ITransactionParticipant>? Participants)
     {
@@ -359,6 +373,15 @@ public abstract partial class DocumentSessionBase
                 }
 
                 await executeAfterCommitListeners(batch).ConfigureAwait(false);
+            }
+            catch (DcbConcurrencyException e) when (findLostDcbBoundary(pages) is { } assertion)
+            {
+                // jasperfx#1316: say where the boundary moved. Only a lost boundary pays for the read, and only
+                // after the save's transaction is gone.
+                var described = await assertion.DescribeConflictAsync(Database, TenantId, token).ConfigureAwait(false);
+                if (described != null) throw described;
+
+                ExceptionDispatchInfo.Throw(e);
             }
             catch (Exception e)
             {

@@ -37,6 +37,9 @@ list of what you get.
 - [Hot/cold partitioning of archived streams](#archived-stream-partitioning-is-opt-in) stays opt-in, and its cost on
   appends and bulk loading is now measured. Turn it on if your system archives whole streams.
 - DCB conflicts are scoped by event type, as the DCB specification does.
+- A `DcbConcurrencyException` [names the tags that moved and the event that moved them](/events/dcb#handling-concurrency-violations),
+  events read by a tag or event query can [carry all of their tags](/events/dcb#reading-each-events-tags), and a tag's
+  values can be [listed a page at a time](/events/dcb#listing-a-tags-values) with their event counts.
 - The aggregate write cache covers `Live` aggregates and every fetch for writing, and batched fetches of `Async`
   aggregates no longer have ordering rules.
 - [Natural keys](/events/natural-keys) work almost everywhere a stream id does: mapped keys shared between
@@ -55,6 +58,8 @@ list of what you get.
 - `opts.Storage.PartitionPerTenant(table)` partitions your own tables by tenant, the same way Marten-managed tenant
   partitioning does for document tables ([details](/documents/multi-tenancy#partitioning-your-own-tables-by-tenant)).
 - New Guid ids sort the way PostgreSQL compares a `uuid`, so inserts go to the end of the index.
+- `DescribeIndexUsageAsync()` reports [which of a document type's indexes are used](/documents/indexing/#which-indexes-are-used),
+  with their size, scans and writes.
 
 ### Operations
 
@@ -125,7 +130,7 @@ can change.
 
 ### JasperFx 3.12 and 3.13: natural keys are checked at startup, and a failed composite rebuild throws <Badge type="warning" text="behavior change" />
 
-Marten 10.0 is built on JasperFx 3.19. Between 3.10 and 3.14.0, these change what you see
+Marten 10.0 is built on JasperFx 3.20. Between 3.10 and 3.14.0, these change what you see
 ([3.12.1](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-12-1),
 [3.13.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-13-0)). JasperFx 3.14.0's change to null
 natural keys is described under [natural keys](#natural-keys-in-10-0-0):
@@ -1152,6 +1157,24 @@ far it got, so a rewrite run as a Wolverine job can resume after a crash without
 created, whatever the configuration, and `RestoreV9Defaults()` doesn't remove it. Rebuilds and the `Clean` methods
 leave its rows alone; removing a tenant deletes that tenant's rows. Under `AutoCreate.None`, apply the migration before
 deploying.
+
+### `DcbConcurrencyException` says where the boundary moved <Badge type="warning" text="behavior change" /> {#dcb-concurrency-exception-says-where-the-boundary-moved}
+
+A DCB boundary that loses now throws a `DcbConcurrencyException` with `ConflictingTags`, `ConflictingSequence` and
+`ConflictingEventType` filled in ([#6209](https://github.com/JasperFx/marten/issues/6209), JasperFx 3.20), and its
+`Message` names them:
+
+```text
+DCB consistency violation: an event matching CourseId { Value = 7f3c... } (course_capacity_changed, sequence 48211) was appended after sequence 48190
+```
+
+instead of `DCB consistency violation: new events matching the tag query were appended after sequence 48190`. If you
+match DCB failures in logs or alerts by that text, match on `DCB consistency violation` or the exception type. The old
+message is still used when Marten can't say more, for a boundary that failed because a tombstone erased events it had
+read.
+
+The details cost one query, and only a save that lost runs it, after its transaction has rolled back. A successful save
+is unchanged.
 
 ### `UseOptimizedProjectionRebuilds` is obsolete, and two progression columns are `bigint` <Badge type="warning" text="schema change" /> {#use-optimized-projection-rebuilds-is-obsolete}
 

@@ -180,3 +180,11 @@ public static class DocumentComplianceCollection
 {
     public const string Name = "document storage compliance";
 }
+
+/*
+ * jasperfx#1319 (marten#6208). DescribeIndexUsageAsync: every index on a document type's table, flagged and
+ * ordered, with numbers that are absent or plausible. Pins its own schema (compliance_doc_index_usage).
+ */
+[Collection(DocumentComplianceCollection.Name)]
+public class document_index_usage_compliance
+    : DocumentIndexUsageCompliance<MartenDocumentComplianceFixture>;

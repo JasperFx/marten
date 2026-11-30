@@ -4,11 +4,13 @@ using System.Collections.Generic;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Transactions;
 using JasperFx.Events;
 using JasperFx.Events.Tags;
 using Marten.Events.Schema;
 using Marten.Internal;
 using Marten.Internal.Operations;
+using Marten.Storage;
 using Weasel.Postgresql;
 
 namespace Marten.Events.Dcb;
@@ -266,9 +268,119 @@ internal class DcbTagVersionAssertion: IStorageOperation
 
     public Type DocumentType => typeof(IEvent);
 
+    /// <summary>
+    /// jasperfx#1316: the tags of the losing boundary's query whose rows moved, each once, with the value the query
+    /// gave. The rows say exactly which tag values an append moved, so this needs no read.
+    /// </summary>
+    internal IReadOnlyList<EventTagQueryCondition> MovedConditions()
+    {
+        if (Conflict is not { } conflict) return [];
+
+        var moved = new HashSet<(string, string)>(_movedRows);
+        var scopeByEventType = _events.DcbConflictScope == DcbConflictScope.TagValueAndEventType;
+        var conditions = new List<EventTagQueryCondition>();
+
+        foreach (var condition in conflict.Query.Conditions)
+        {
+            var registration = _events.FindTagType(condition.TagType);
+            if (registration == null) continue;
+
+            var tagValue = TagValueStringifier.Stringify(registration.ExtractValue(condition.TagValue));
+
+            // The same key the fetch captured (FetchForWritingByTagsHandler.AppendVersionCapture)
+            var typed = scopeByEventType && condition.EventType != null;
+            var tagTable = typed
+                ? DcbTagVersionKeys.ForEventType(registration.TableSuffix,
+                    _events.EventMappingFor(condition.EventType!).EventTypeName)
+                : registration.TableSuffix;
+
+            if (!moved.Contains((tagTable, tagValue))) continue;
+
+            // Under the default DcbConflictScope.TagValue, an event of ANY type carrying the value moves its row,
+            // so the event that broke the boundary is looked for without the condition's event type
+            conditions.Add(typed ? condition : condition with { EventType = null });
+        }
+
+        return conditions;
+    }
+
+    /// <summary>
+    /// jasperfx#1316: the lost boundary's exception, filled in with where it moved: the lowest sequence past
+    /// <see cref="DcbTagVersionEntry.LastSeenSequence"/> of an event carrying a tag value that moved, that event's
+    /// type, and the tags of the query that moved. Called by the session after the save's transaction has rolled
+    /// back, on the failure path only, on a connection of its own; the conflicting save has committed by then, so
+    /// its event is visible. Returns null when there is nothing to add, and never throws: a failure here must not
+    /// hide the conflict.
+    /// </summary>
+    internal async Task<DcbConcurrencyException?> DescribeConflictAsync(IMartenDatabase database, string tenantId,
+        CancellationToken token)
+    {
+        if (Conflict is not { } conflict) return null;
+
+        try
+        {
+            var moved = MovedConditions();
+            var tags = new List<EventTag>(moved.Count);
+            foreach (var condition in moved)
+            {
+                var tag = new EventTag(condition.TagType, condition.TagValue);
+                if (!tags.Contains(tag)) tags.Add(tag);
+            }
+
+            long? sequence = null;
+            string? eventType = null;
+
+            if (moved.Count > 0)
+            {
+                var builder = new CommandBuilder();
+                builder.Append("select e.seq_id, e.type from ");
+                builder.Append(_events.DatabaseSchemaName);
+                builder.Append(".mt_events e");
+                DcbBoundaryEventsSql.WriteWhere(builder, _events, EventTagQuery.FromConditions(moved), tenantId, null);
+                builder.Append(" and e.seq_id > ");
+                builder.AppendParameter(conflict.LastSeenSequence);
+                builder.Append(" order by e.seq_id limit 1");
+
+                // A connection of its own, outside any ambient transaction: the session's transaction has rolled
+                // back, and enlisting would promote a TransactionScope for a diagnostic read
+                using var suppress = new TransactionScope(TransactionScopeOption.Suppress,
+                    TransactionScopeAsyncFlowOption.Enabled);
+                await using var conn = database.CreateConnection();
+                await conn.OpenAsync(token).ConfigureAwait(false);
+
+                await using var command = builder.Compile();
+                command.Connection = conn;
+                await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+                if (await reader.ReadAsync(token).ConfigureAwait(false))
+                {
+                    sequence = await reader.GetFieldValueAsync<long>(0, token).ConfigureAwait(false);
+                    eventType = await reader.GetFieldValueAsync<string>(1, token).ConfigureAwait(false);
+                }
+            }
+
+            if (sequence == null && tags.Count == 0) return null;
+
+            return new DcbConcurrencyException(conflict.Query, conflict.LastSeenSequence, sequence, tags, eventType);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// jasperfx#1316: the boundary this save lost, and every row of it that moved, kept so the failure path can
+    /// say where the boundary moved (<see cref="DescribeConflictAsync"/>). Null when the save didn't lose a row.
+    /// </summary>
+    internal DcbTagVersionEntry? Conflict { get; private set; }
+
+    private readonly List<(string TagTable, string TagValue)> _movedRows = new();
+
     public async Task PostprocessAsync(DbDataReader reader, IList<Exception> exceptions, CancellationToken token)
     {
         DcbTagVersionEntry? conflicted = null;
+        _movedRows.Clear();
+        Conflict = null;
 
         for (var i = 0; i < _orderedRows.Count; i++)
         {
@@ -290,6 +402,10 @@ internal class DcbTagVersionAssertion: IStorageOperation
                 // query that captured it, so the message names a query the caller
                 // actually made even when the save spans several boundaries.
                 conflicted ??= _orderedRows[i].Captured;
+
+                // jasperfx#1316: every row that moved, not only the first, so the exception can name each tag of
+                // the boundary that moved ("the course moved, the student did not")
+                _movedRows.Add((_orderedRows[i].TagTable, _orderedRows[i].TagValue));
             }
         }
 
@@ -311,6 +427,9 @@ internal class DcbTagVersionAssertion: IStorageOperation
 
         if (conflicted.HasValue)
         {
+            // The session swaps this for the described exception once the transaction is gone; see
+            // DescribeConflictAsync. Nothing is read here, so the happy path pays nothing.
+            Conflict = conflicted;
             exceptions.Add(new DcbConcurrencyException(conflicted.Value.Query, conflicted.Value.LastSeenSequence));
         }
         else if (staleRead != null)
