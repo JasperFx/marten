@@ -10,7 +10,8 @@ list of what you get.
 ### Platform
 
 - `net10.0` and `net11.0` (no more `net9.0`), on Npgsql 11, JasperFx 3 and Weasel 10.
-- On `net11.0`, Marten is compiled with runtime-async, and C# 15 union types can be document members and events.
+- On `net11.0`, C# 15 union types can be document members and events. Marten's own assemblies are not compiled with
+  runtime-async for now, so that ReadyToRun publishing works (see [below](#runtime-async-on-net11-0)).
 
 ### Event store and projections
 
@@ -230,15 +231,18 @@ Three things to know when you run with parking:
   ([#6127](https://github.com/JasperFx/marten/issues/6127)). Tools that read `mt_event_progression` may now see a row
   at 0 with a failure for a projection that never committed.
 
-### Runtime-async on `net11.0` <Badge type="warning" text="behavior change" />
+### Runtime-async on `net11.0` {#runtime-async-on-net11-0}
 
-The `net11.0` build of Marten is compiled with the C# compiler's runtime-async feature, so its async methods run as
-.NET 11 runtime-async methods instead of compiler-built state machines. That allocates less per call, but stack
-traces, debugger stepping and any APM agent or profiler that hooks async state machines may look or behave
-differently. The `net10.0` build is unchanged.
+The `net11.0` packages of Marten are **not** compiled with the C# compiler's runtime-async feature. The 10.0
+release candidates up to rc.4 were, but crossgen2 11.0.0 cannot compile them: a `net11.0` app that references Marten and
+publishes with `PublishReadyToRun=true` failed with `An item with the same key has already been added` and
+`NETSDK1096` ([#6222](https://github.com/JasperFx/marten/issues/6222)). JasperFx 3.20.3 turned its own runtime-async
+build off for a similar crossgen2 crash ([jasperfx#1338](https://github.com/JasperFx/jasperfx/issues/1338)). Marten's
+async methods therefore run as compiler-built state machines on `net11.0`, as they do on `net10.0`. The default comes
+back once a .NET 11 servicing release fixes crossgen2.
 
-To build Marten from source without it, pass `-p:MartenRuntimeAsync=false`. Code that Marten's source generators
-write into your project is compiled by your project, so your own compiler settings decide there
+To build Marten from source with runtime-async, pass `-p:MartenRuntimeAsync=true`. Code that Marten's source
+generators write into your project is compiled by your project, so your own compiler settings decide there
 ([#5886](https://github.com/JasperFx/marten/issues/5886)).
 
 ### Synchronous data access is gone {#synchronous-data-access-is-gone-in-10-0-0}
