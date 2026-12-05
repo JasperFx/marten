@@ -98,13 +98,8 @@ internal class MartenActivator: StoreActivator<IDocumentStore, IDatabase>, IGlob
 
     protected override async Task CreateDatabasesAsync(CancellationToken token)
     {
-        if (DocumentStore.Options.CreateDatabases != null)
-        {
-            var databaseGenerator = new DatabaseGenerator();
-            await databaseGenerator
-                .CreateDatabasesAsync(DocumentStore.Tenancy, DocumentStore.Options.CreateDatabases, token)
-                .ConfigureAwait(false);
-        }
+        // #6229: shared with the resource setup and db-apply paths, which can run first, and done once per store
+        await DocumentStore.EnsureConfiguredDatabasesCreatedAsync(token).ConfigureAwait(false);
 
         // Always build the databases, as MartenActivator always has, even when neither apply nor assert
         // is opted in. Master-table tenancy migrates its control table and writes its seeded tenants

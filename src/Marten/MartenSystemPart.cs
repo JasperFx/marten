@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.CommandLine;
 using JasperFx.CommandLine.Descriptions;
 using JasperFx.Descriptors;
 using JasperFx.Resources;
+using Spectre.Console;
+using Spectre.Console.Rendering;
 using Weasel.Core.CommandLine;
 using System.Diagnostics.CodeAnalysis;
 
@@ -41,8 +44,54 @@ internal class MartenSystemPart : SystemPartBase
     public override async ValueTask<IReadOnlyList<IStatefulResource>> FindResources()
     {
         var databases = await _store.Options.Tenancy.BuildDatabases().ConfigureAwait(false);
-        return databases.Select(x => new DatabaseResource(x, SubjectUri)).ToArray();
+        var resources = databases.Select(x => (IStatefulResource)new DatabaseResource(x, SubjectUri)).ToList();
+
+        // #6229: JasperFx runs every IResourceCreator's EnsureCreatedAsync() before any resource's Setup(), so the
+        // databases CreateDatabasesForTenants() creates exist before Marten's (or anyone else's, such as Wolverine's
+        // message storage) resources set them up, under AddResourceSetupOnStartup() and `resources setup` alike
+        if (_store is DocumentStore { Options.CreateDatabases: not null } documentStore)
+        {
+            resources.Insert(0, new MartenDatabaseCreation(documentStore, SubjectUri));
+        }
+
+        return resources;
     }
+}
+
+/// <summary>
+///     #6229. The <see cref="StoreOptions.CreateDatabasesForTenants" /> rules as a stateful resource, so that resource
+///     setup creates the databases before it sets any of them up.
+/// </summary>
+internal class MartenDatabaseCreation: IResourceCreator
+{
+    private readonly DocumentStore _store;
+
+    public MartenDatabaseCreation(DocumentStore store, Uri subjectUri)
+    {
+        _store = store;
+        SubjectUri = subjectUri;
+        ResourceUri = new Uri(subjectUri.ToString().TrimEnd('/') + "/database-creation");
+    }
+
+    public string Type => "MartenDatabaseCreation";
+    public string Name => "Database creation";
+    public Uri SubjectUri { get; }
+    public Uri ResourceUri { get; }
+
+    public Task EnsureCreatedAsync(CancellationToken cancellationToken)
+        => _store.EnsureConfiguredDatabasesCreatedAsync(cancellationToken);
+
+    public Task Setup(CancellationToken token) => _store.EnsureConfiguredDatabasesCreatedAsync(token);
+
+    public Task Check(CancellationToken token) => Task.CompletedTask;
+
+    public Task ClearState(CancellationToken token) => Task.CompletedTask;
+
+    // Never drops a database: tearing down the databases' contents is the database resources' business
+    public Task Teardown(CancellationToken token) => Task.CompletedTask;
+
+    public Task<IRenderable> DetermineStatus(CancellationToken token)
+        => Task.FromResult<IRenderable>(new Markup("Creates the databases configured by CreateDatabasesForTenants()"));
 }
 
 internal class MartenSystemPart<T>: MartenSystemPart where T : IDocumentStore
