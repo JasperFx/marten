@@ -521,13 +521,13 @@ await daemon.RebuildProjectionAsync<MemberActivityProjection>(TestContext.Curren
 
 A few things to know:
 
-* Register the tag type with `RegisterTagType()`. Marten only stores tags of a registered type, and the async daemon
+- Register the tag type with `RegisterTagType()`. Marten only stores tags of a registered type, and the async daemon
   and rebuilds can only group by what was stored.
-* The projection's identity is either the value the tag wraps (`Guid` here) or the tag type itself. The tag type can only
+- The projection's identity is either the value the tag wraps (`Guid` here) or the tag type itself. The tag type can only
   be the identity if it's a valid [strong-typed identifier](/documents/identity#strong-typed-identifiers) for a
   document, which means a `struct`. In that case Marten registers the tag type for you from the projection.
-* An event tagged with two values of the tag type goes to both documents.
-* An event with no tag of that type isn't applied to any document, even if the projection has an `Apply()` method for it.
+- An event tagged with two values of the tag type goes to both documents.
+- An event with no tag of that type isn't applied to any document, even if the projection has an `Apply()` method for it.
 
 Grouping by a tag also lets the daemon park, replay and rebuild one document at a time. See
 [Grouping Multi-Stream Projections by Tags](/events/projections/grouping-by-tags).
