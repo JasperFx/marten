@@ -11,6 +11,7 @@ using JasperFx.Events.Projections.ContainerScoped;
 using Marten.Events.Aggregation;
 using Marten.Exceptions;
 using Marten.Schema;
+using Marten.Schema.Identity;
 using Marten.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -43,7 +44,14 @@ public abstract class MultiStreamProjection<TDoc, TId>: JasperFxMultiStreamProje
     {
         var mapping = options.Storage.FindMapping(typeof(TDoc)).Root.As<DocumentMapping>();
 
-        if (mapping.IdType != typeof(TId))
+        if (mapping.IdType == null)
+        {
+            // #6227: no usable id at all, e.g. a record class tag type used as the identity. The mismatch message
+            // below only threw an ArgumentNullException formatting the missing type
+            yield return
+                $"The projection identity type is {typeof(TId).FullNameInCode()}, but Marten can't use the aggregate document's id. {UnusableIdentity.Explain(typeof(TDoc))}";
+        }
+        else if (mapping.IdType != typeof(TId))
         {
             yield return
                 $"Id type mismatch. The projection identity type is {typeof(TId).FullNameInCode()}, but the aggregate document {typeof(TDoc).FullNameInCode()} id type is {mapping.IdType.NameInCode()}";

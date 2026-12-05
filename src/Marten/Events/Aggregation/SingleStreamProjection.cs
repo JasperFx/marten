@@ -10,6 +10,7 @@ using JasperFx.Events.Projections.ContainerScoped;
 using Marten.Events.Projections;
 using Marten.Internal.Sessions;
 using Marten.Schema;
+using Marten.Schema.Identity;
 using Marten.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics.CodeAnalysis;
@@ -196,6 +197,16 @@ public class SingleStreamProjection<TDoc, TId>:
         // Skip ID type validation for aggregates that use natural keys —
         // they intentionally have an ID type that differs from the stream identity
         if (NaturalKeyDefinition != null) yield break;
+
+        if (mapping.IdType == null)
+        {
+            // #6227: no usable id at all, e.g. a record class strong-typed id. The mismatch message below would only
+            // throw an ArgumentNullException formatting the missing type
+            var streamIdentity = options.Events.StreamIdentity == StreamIdentity.AsGuid ? typeof(Guid) : typeof(string);
+            yield return
+                $"The stream identity type is {streamIdentity.NameInCode()}, but Marten can't use the aggregate document's id. {UnusableIdentity.Explain(typeof(TDoc))}";
+            yield break;
+        }
 
         var matches = IsIdTypeValidForStream(mapping.IdType, options, out var expectedType, out var valueTypeInfo);
         if (!matches)
