@@ -46,7 +46,8 @@ internal class RevisionColumn: MetadataColumn<long>, ISelectableColumn
 
     public bool ShouldSelect(DocumentMapping mapping, StorageStyle storageStyle)
     {
-        if (Member != null)
+        // #6230: an aggregate's version member gets mt_version on every read, QueryOnly included
+        if (Member != null || mapping.StreamVersionMember != null)
         {
             return true;
         }
@@ -116,7 +117,8 @@ internal class RevisionColumnInt32: MetadataColumn<int>, ISelectableColumn
 
     public bool ShouldSelect(DocumentMapping mapping, StorageStyle storageStyle)
     {
-        if (Member != null)
+        // #6230: an aggregate's version member gets mt_version on every read, QueryOnly included
+        if (Member != null || mapping.StreamVersionMember != null)
         {
             return true;
         }
