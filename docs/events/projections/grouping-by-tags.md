@@ -44,7 +44,8 @@ opts.Projections.Add<AccountBalanceProjection>(ProjectionLifecycle.Async);
 <!-- endSnippet -->
 
 The projection groups every event carrying a `BillingAccountId` tag by the tag's value. The projection's identity can be
-the tag type itself or the value it wraps, `Guid` here:
+the value the tag wraps, `Guid` here, or the tag type itself if it's a `struct` Marten can use as a
+[strong-typed identifier](/documents/identity#strong-typed-identifiers):
 
 <!-- snippet: sample_tag_grouped_projection -->
 <a id='snippet-sample_tag_grouped_projection'></a>

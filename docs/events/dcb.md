@@ -225,7 +225,8 @@ assigned after the event is built, so it is not available here.
 ## Projections Grouped by Tags
 
 A multi-stream projection can group its events by a tag type with `IdentityFromTag<TTag>()`. See
-[Grouping Multi-Stream Projections by Tags](/events/projections/grouping-by-tags).
+[A Projected Document per Tag Value](#projecting-by-tag) below for an example, and
+[Grouping Multi-Stream Projections by Tags](/events/projections/grouping-by-tags) for the rest.
 
 ## Querying Events by Tags
 
@@ -377,6 +378,159 @@ var aggregate = await theSession.Events.AggregateByTagsAsync<StudentCourseEnroll
 <!-- endSnippet -->
 
 Returns `null` if no matching events are found.
+
+### A Projected Document per Tag Value <Badge type="tip" text="10.0" /> {#projecting-by-tag}
+
+`AggregateByTagsAsync()` builds the aggregate from scratch every time you ask for it. If you'd rather keep that view
+around as a stored document, write a multi-stream projection and group it by the tag with `IdentityFromTag<TTag>()`.
+Every event that carries a `TTag` tag goes to the document whose identity is that tag's value, whatever stream the event
+was appended to.
+
+Here's a little library. Every loan and every fine is its own stream, and every event says which member it's about:
+
+<!-- snippet: sample_identity_from_tag_events -->
+<a id='snippet-sample_identity_from_tag_events'></a>
+```cs
+// The tag type: a strong-typed identifier wrapping one value
+public record MemberId(Guid Value);
+
+// Every event that's about a library member says which one
+public interface IMemberEvent
+{
+    Guid Member { get; }
+}
+
+// Each loan is its own stream
+public record BookBorrowed(Guid Member, string Title): IMemberEvent;
+public record BookReturned(Guid Member, string Title): IMemberEvent;
+
+// And so is each fine
+public record FineIssued(Guid Member, decimal Amount): IMemberEvent;
+public record FinePaid(Guid Member, decimal Amount): IMemberEvent;
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/identity_from_tag_documentation_samples.cs#L17-L36' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_identity_from_tag_events' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Register the tag type, and add a [tag rule](#tag-rules) so that every member event gets tagged with its member when it's
+built. Nobody has to remember to call `WithTag()`:
+
+<!-- snippet: sample_identity_from_tag_with_a_tag_rule -->
+<a id='snippet-sample_identity_from_tag_with_a_tag_rule'></a>
+```cs
+// One tag table, mt_event_tag_member
+opts.Events.RegisterTagType<MemberId>("member");
+
+// Tag every member event with its member when the event is built,
+// whatever stream it goes to
+opts.Events.TagWith<IMemberEvent>(e => new MemberId(e.Member));
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/identity_from_tag_documentation_samples.cs#L85-L94' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_identity_from_tag_with_a_tag_rule' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The projection only has to say which tag type it groups by:
+
+<!-- snippet: sample_identity_from_tag_projection -->
+<a id='snippet-sample_identity_from_tag_projection'></a>
+```cs
+public class MemberActivity
+{
+    public Guid Id { get; set; }
+    public int BooksBorrowed { get; set; }
+    public int BooksOut { get; set; }
+    public decimal FinesOwed { get; set; }
+}
+
+public class MemberActivityProjection: MultiStreamProjection<MemberActivity, Guid>
+{
+    public MemberActivityProjection()
+    {
+        // Every event tagged with a MemberId goes to the member the tag names,
+        // whichever stream it was appended to
+        IdentityFromTag<MemberId>();
+    }
+
+    public void Apply(BookBorrowed e, MemberActivity activity)
+    {
+        activity.BooksBorrowed++;
+        activity.BooksOut++;
+    }
+
+    public void Apply(BookReturned e, MemberActivity activity) => activity.BooksOut--;
+
+    public void Apply(FineIssued e, MemberActivity activity) => activity.FinesOwed += e.Amount;
+
+    public void Apply(FinePaid e, MemberActivity activity) => activity.FinesOwed -= e.Amount;
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/identity_from_tag_documentation_samples.cs#L38-L70' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Now append events to as many streams as you like. The tag rule does the tagging, and the projection collects each
+member's events into one `MemberActivity` document:
+
+<!-- snippet: sample_identity_from_tag_appending_across_streams -->
+<a id='snippet-sample_identity_from_tag_appending_across_streams'></a>
+```cs
+await using var session = theStore.LightweightSession();
+
+// Alice borrows two books and returns one. Every loan is a separate stream
+var dune = session.Events.StartStream(new BookBorrowed(alice, "Dune")).Id;
+session.Events.StartStream(new BookBorrowed(alice, "Emma"));
+session.Events.Append(dune, new BookReturned(alice, "Dune"));
+
+// Bob borrows one book, and runs up a fine that he pays half of
+session.Events.StartStream(new BookBorrowed(bob, "Ulysses"));
+var fine = session.Events.StartStream(new FineIssued(bob, 4m)).Id;
+session.Events.Append(fine, new FinePaid(bob, 2m));
+
+// No explicit WithTag() anywhere: the tag rule tagged every event
+await session.SaveChangesAsync();
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/identity_from_tag_documentation_samples.cs#L115-L132' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_identity_from_tag_appending_across_streams' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+A `TagEventsBy()` rule feeds the projection just the same:
+
+<!-- snippet: sample_identity_from_tag_with_tag_events_by -->
+<a id='snippet-sample_identity_from_tag_with_tag_events_by'></a>
+```cs
+opts.Events.RegisterTagType<MemberId>("member");
+
+// The same tags, from one place that knows what every event is about
+opts.Events.TagEventsBy(data => data switch
+{
+    IMemberEvent e => [new MemberId(e.Member)],
+    _ => Array.Empty<object>()
+});
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/identity_from_tag_documentation_samples.cs#L99-L110' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_identity_from_tag_with_tag_events_by' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The projection can run `Inline` or `Async`. Marten stores the tags with the events, and `IdentityFromTag()` tells the
+async daemon to read them back, so the daemon and a rebuild group the events exactly the way the inline projection did:
+
+<!-- snippet: sample_rebuilding_an_identity_from_tag_projection -->
+<a id='snippet-sample_rebuilding_an_identity_from_tag_projection'></a>
+```cs
+// The daemon reads each event's stored tags back from the tag tables,
+// and groups the events again by member
+await daemon.RebuildProjectionAsync<MemberActivityProjection>(TestContext.Current.CancellationToken);
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/identity_from_tag_documentation_samples.cs#L203-L209' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_an_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+A few things to know:
+
+- Register the tag type with `RegisterTagType()`. Marten only stores tags of a registered type, and the async daemon
+  and rebuilds can only group by what was stored.
+- The projection's identity is either the value the tag wraps (`Guid` here) or the tag type itself. The tag type can only
+  be the identity if it's a valid [strong-typed identifier](/documents/identity#strong-typed-identifiers) for a
+  document, which means a `struct`. In that case Marten registers the tag type for you from the projection.
+- An event tagged with two values of the tag type goes to both documents.
+- An event with no tag of that type isn't applied to any document, even if the projection has an `Apply()` method for it.
+
+Grouping by a tag also lets the daemon park, replay and rebuild one document at a time. See
+[Grouping Multi-Stream Projections by Tags](/events/projections/grouping-by-tags).
 
 ### Identity-less Boundary Aggregates
 

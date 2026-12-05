@@ -19,7 +19,7 @@ For simple event to aggregate groupings, you can use the:
   with common base classes or common interfaces so you don't have to specify this for every single event type
 - `Identities<TEvent>(Func<TEvent, IReadOnlyList<TId>> identitiesFunc)` method to assign an incoming event to multiple aggregates
 - `IdentityFromStream<TEvent>()` to group an event by the stream it was appended to. Prefer it to `Identity<TEvent>(e => e.StreamId)`, for the reason below
-- `IdentityFromTag<TTag>()` to group events by a stored [DCB tag](/events/dcb). We recommend it over `Identity()` delegates where it fits, for the same reason. See [Grouping by Tags](/events/projections/grouping-by-tags)
+- `IdentityFromTag<TTag>()` to group events by a stored [DCB tag](/events/dcb). We recommend it over `Identity()` delegates where it fits, for the same reason. See [Grouping by DCB Tags](#grouping-by-dcb-tags) below and [Grouping by Tags](/events/projections/grouping-by-tags)
 - For grouping rules that fall outside those methods, `CustomGrouping()`, either with a custom `IAggregateGrouper<TId>` or with a
   `Func<IQuerySession, IReadOnlyList<IEvent>, IEventGrouping<TId>, Task>`, sorts events into aggregate groups of events by aggregate id.
   See [Custom Grouper](#custom-grouper)
@@ -320,6 +320,94 @@ public partial class UserGroupsAssignmentProjection: MultiStreamProjection<UserG
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/MultiStreamProjections/simple_multi_stream_projection_wih_one_to_many.cs#L14-L37' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_view-projection-simple-with-one-to-many' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+## Grouping by DCB Tags <Badge type="tip" text="10.0" /> {#grouping-by-dcb-tags}
+
+If your events are tagged with [DCB tags](/events/dcb), a multi-stream projection can group them by a tag type with
+`IdentityFromTag<TTag>()`. Every event carrying a `TTag` tag goes to the document whose identity is the tag's value, no
+matter which stream it was appended to:
+
+<!-- snippet: sample_identity_from_tag_projection -->
+<a id='snippet-sample_identity_from_tag_projection'></a>
+```cs
+public class MemberActivity
+{
+    public Guid Id { get; set; }
+    public int BooksBorrowed { get; set; }
+    public int BooksOut { get; set; }
+    public decimal FinesOwed { get; set; }
+}
+
+public class MemberActivityProjection: MultiStreamProjection<MemberActivity, Guid>
+{
+    public MemberActivityProjection()
+    {
+        // Every event tagged with a MemberId goes to the member the tag names,
+        // whichever stream it was appended to
+        IdentityFromTag<MemberId>();
+    }
+
+    public void Apply(BookBorrowed e, MemberActivity activity)
+    {
+        activity.BooksBorrowed++;
+        activity.BooksOut++;
+    }
+
+    public void Apply(BookReturned e, MemberActivity activity) => activity.BooksOut--;
+
+    public void Apply(FineIssued e, MemberActivity activity) => activity.FinesOwed += e.Amount;
+
+    public void Apply(FinePaid e, MemberActivity activity) => activity.FinesOwed -= e.Amount;
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/identity_from_tag_documentation_samples.cs#L38-L70' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The events get their tags from a [tag rule](/events/dcb#tag-rules), so there's no `Identity()` delegate to write for each
+event type, and no call site that can forget to tag an event:
+
+<!-- snippet: sample_identity_from_tag_with_a_tag_rule -->
+<a id='snippet-sample_identity_from_tag_with_a_tag_rule'></a>
+```cs
+// One tag table, mt_event_tag_member
+opts.Events.RegisterTagType<MemberId>("member");
+
+// Tag every member event with its member when the event is built,
+// whatever stream it goes to
+opts.Events.TagWith<IMemberEvent>(e => new MemberId(e.Member));
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/identity_from_tag_documentation_samples.cs#L85-L94' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_identity_from_tag_with_a_tag_rule' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Register the projection like any other. This one runs inline:
+
+<!-- snippet: sample_registering_an_inline_identity_from_tag_projection -->
+<a id='snippet-sample_registering_an_inline_identity_from_tag_projection'></a>
+```cs
+// Updated in the same transaction as the events
+opts.Projections.Add<MemberActivityProjection>(ProjectionLifecycle.Inline);
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/identity_from_tag_documentation_samples.cs#L162-L167' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_registering_an_inline_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The tags are stored with the events, and `IdentityFromTag()` makes the async daemon read them back. An async projection,
+or a rebuild of this one, groups the events the same way:
+
+<!-- snippet: sample_rebuilding_an_identity_from_tag_projection -->
+<a id='snippet-sample_rebuilding_an_identity_from_tag_projection'></a>
+```cs
+// The daemon reads each event's stored tags back from the tag tables,
+// and groups the events again by member
+await daemon.RebuildProjectionAsync<MemberActivityProjection>(TestContext.Current.CancellationToken);
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/identity_from_tag_documentation_samples.cs#L203-L209' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_an_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The projection's identity can be the value the tag wraps, like `Guid` here, or the tag type itself if that's a `struct`
+Marten can use as a [strong-typed identifier](/documents/identity#strong-typed-identifiers). The whole example, with the
+events and the appends, is in [A Projected Document per Tag Value](/events/dcb#projecting-by-tag). Grouping by a tag is
+also exact, so the daemon can park, replay or rebuild one document at a time. See
+[Grouping Multi-Stream Projections by Tags](/events/projections/grouping-by-tags).
 
 ## Custom Grouper
 
