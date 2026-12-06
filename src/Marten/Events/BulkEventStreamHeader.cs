@@ -30,4 +30,22 @@ public sealed class BulkEventStreamHeader
     /// <c>mt_streams.is_archived</c> flag through so archived streams stay archived in the target.
     /// </summary>
     public bool IsArchived { get; init; }
+
+    /// <summary>
+    /// Optional <c>mt_streams.created</c>. A migration read should carry the source's value through; when null, the
+    /// stream is stamped with the import's time, like a newly started stream.
+    /// </summary>
+    public DateTimeOffset? Created { get; init; }
+
+    /// <summary>
+    /// Optional <c>mt_streams.timestamp</c>, the time of the stream's last append. A migration read should carry the
+    /// source's value through; when null, the stream is stamped with the import's time.
+    /// </summary>
+    public DateTimeOffset? Timestamp { get; init; }
+
+    /// <summary>
+    /// Optional <c>mt_streams.compacted_version</c>, the version a compaction folded the stream up to. A migration read
+    /// should carry the source's value through so a compacted stream stays compacted; when null, 0 (never compacted).
+    /// </summary>
+    public long? CompactedVersion { get; init; }
 }

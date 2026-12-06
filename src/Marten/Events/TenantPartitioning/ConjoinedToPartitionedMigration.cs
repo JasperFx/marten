@@ -11,9 +11,11 @@ using JasperFx.Events;
 using Marten.Events.Archiving;
 using Marten.Events.Daemon.HighWater;
 using Marten.Events.Daemon.Internals;
+using Marten.Events.Schema;
 using Marten.Internal.Sessions;
 using Marten.Storage;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace Marten.Events.TenantPartitioning;
 
@@ -198,11 +200,11 @@ public class ConjoinedToPartitionedMigration
 
             // #6234: the LINQ read does not load stored tags, and the import only re-derives the ones that come
             // from [DcbTag] members and tag rules, so a tag an event got from WithTag(...) would never reach the
-            // target. Each page gets its stored tags first, on a session of its own because the read above
-            // holds its connection open while it streams.
-            var withTags = withStoredTagsAsync(orderedEvents, (QuerySession)tagSession, token);
+            // target. #6240: nor does it load is_skipped. Each page gets its stored tags and skipped flags first,
+            // on a session of its own because the read above holds its connection open while it streams.
+            var withState = withStoredStateAsync(orderedEvents, (QuerySession)tagSession, token);
 
-            await _target.BulkInsertEventStreamAsync(item.TenantId, headers, withTags,
+            await _target.BulkInsertEventStreamAsync(item.TenantId, headers, withState,
                 BulkEventSequenceMode.PreserveSourceSequence, BatchSize, token).ConfigureAwait(false);
         }
 
@@ -211,13 +213,13 @@ public class ConjoinedToPartitionedMigration
     }
 
     /// <summary>
-    ///     #6234: pass the source's events through a page at a time, each page with exactly the tags stored for it
-    ///     in the source (its tag tables, or the <c>tags</c> column in HStore mode), so the import writes them all.
+    ///     Pass the source's events through a page at a time, each page with exactly the tags stored for it in the
+    ///     source (its tag tables, or the <c>tags</c> column in HStore mode, #6234) and its stored <c>is_skipped</c>
+    ///     flags (#6240), so the import writes them all.
     /// </summary>
-    private async IAsyncEnumerable<IEvent> withStoredTagsAsync(IAsyncEnumerable<IEvent> events,
-        QuerySession tagSession, [EnumeratorCancellation] CancellationToken token)
+    private async IAsyncEnumerable<IEvent> withStoredStateAsync(IAsyncEnumerable<IEvent> events,
+        QuerySession session, [EnumeratorCancellation] CancellationToken token)
     {
-        var sourceEvents = _source.Options.EventGraph;
         var page = new List<IEvent>(Math.Max(BatchSize, 1));
 
         await foreach (var @event in events.WithCancellation(token).ConfigureAwait(false))
@@ -225,17 +227,44 @@ public class ConjoinedToPartitionedMigration
             page.Add(@event);
             if (page.Count < BatchSize) continue;
 
-            await EventTagHydrator.HydrateAsync(sourceEvents, tagSession, page, replace: true, token)
-                .ConfigureAwait(false);
+            await hydratePageAsync(session, page, token).ConfigureAwait(false);
             foreach (var hydrated in page) yield return hydrated;
             page.Clear();
         }
 
         if (page.Count == 0) yield break;
 
-        await EventTagHydrator.HydrateAsync(sourceEvents, tagSession, page, replace: true, token)
-            .ConfigureAwait(false);
+        await hydratePageAsync(session, page, token).ConfigureAwait(false);
         foreach (var hydrated in page) yield return hydrated;
+    }
+
+    private async Task hydratePageAsync(QuerySession session, List<IEvent> page, CancellationToken token)
+    {
+        await EventTagHydrator.HydrateAsync(_source.Options.EventGraph, session, page, replace: true, token)
+            .ConfigureAwait(false);
+
+        // The target writes is_skipped only when it reads it, and validateStoreConfiguration has refused a target
+        // that would drop a flag the source reads
+        if (!_target.Options.EventGraph.EnableEventSkippingInProjectionsOrSubscriptions) return;
+
+        var command = new NpgsqlCommand(
+            $"select seq_id from {_source.Options.Events.DatabaseSchemaName}.mt_events where seq_id = any(:seqs) and is_skipped = true");
+        command.Parameters.AddWithValue("seqs", NpgsqlDbType.Array | NpgsqlDbType.Bigint,
+            page.Select(x => x.Sequence).ToArray());
+
+        var skipped = new HashSet<long>();
+        await using (var reader = await session.ExecuteReaderAsync(command, token).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                skipped.Add(reader.GetInt64(0));
+            }
+        }
+
+        foreach (var @event in page)
+        {
+            @event.IsSkipped = skipped.Contains(@event.Sequence);
+        }
     }
 
     private async Task<IReadOnlyList<BulkEventStreamHeader>> readStreamHeadersAsync(
@@ -249,7 +278,7 @@ public class ConjoinedToPartitionedMigration
         await conn.OpenAsync(token).ConfigureAwait(false);
 
         await using var cmd = new NpgsqlCommand(
-            $"select id, type, version, is_archived from {sourceSchema}.mt_streams where tenant_id = @tenant",
+            $"select id, type, version, is_archived, created, timestamp, {StreamsTable.CompactedVersionColumn} from {sourceSchema}.mt_streams where tenant_id = @tenant",
             conn);
         cmd.Parameters.AddWithValue("tenant", tenantId);
 
@@ -264,7 +293,12 @@ public class ConjoinedToPartitionedMigration
                     ? null
                     : reader.GetString(1),
                 Version = await reader.IsDBNullAsync(2, token).ConfigureAwait(false) ? 0 : reader.GetInt64(2),
-                IsArchived = !await reader.IsDBNullAsync(3, token).ConfigureAwait(false) && reader.GetBoolean(3)
+                IsArchived = !await reader.IsDBNullAsync(3, token).ConfigureAwait(false) && reader.GetBoolean(3),
+
+                // #6240: the stream's own times and compaction watermark, not the migration's
+                Created = await reader.GetFieldValueAsync<DateTimeOffset>(4, token).ConfigureAwait(false),
+                Timestamp = await reader.GetFieldValueAsync<DateTimeOffset>(5, token).ConfigureAwait(false),
+                CompactedVersion = await reader.IsDBNullAsync(6, token).ConfigureAwait(false) ? 0 : reader.GetInt64(6)
             });
         }
 
@@ -319,6 +353,28 @@ public class ConjoinedToPartitionedMigration
         {
             throw new InvalidOperationException(
                 "The source and target stores must use the same StreamIdentity.");
+        }
+
+        // #6240: the import writes an event column only when the target enables it, so a target that enables less
+        // than the source would drop that column's values from every event, and the tenant would still verify
+        var source = _source.Options.EventGraph;
+        var target = _target.Options.EventGraph;
+        var dropped = new List<string>();
+        if (source.Metadata.CorrelationId.Enabled && !target.Metadata.CorrelationId.Enabled) dropped.Add("correlation_id");
+        if (source.Metadata.CausationId.Enabled && !target.Metadata.CausationId.Enabled) dropped.Add("causation_id");
+        if (source.Metadata.Headers.Enabled && !target.Metadata.Headers.Enabled) dropped.Add("headers");
+        if (source.Metadata.UserName.Enabled && !target.Metadata.UserName.Enabled) dropped.Add("user_name");
+        if (source.EnableEventSkippingInProjectionsOrSubscriptions &&
+            !target.EnableEventSkippingInProjectionsOrSubscriptions)
+        {
+            dropped.Add("is_skipped");
+        }
+
+        if (dropped.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"The target store would not keep the source's event column(s) {string.Join(", ", dropped)}. " +
+                "Enable the same event metadata, and event skipping, on the target as on the source.");
         }
     }
 
