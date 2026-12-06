@@ -150,7 +150,13 @@ The databases are created before anything else sets them up, whichever way that 
 - under JasperFx's `AddResourceSetupOnStartup()`, which starts ahead of Marten's own hosted service. The databases exist
   before any resource is set up, so another tool's storage in the same databases, such as Wolverine's message storage,
   is covered too;
-- from the command line, with `dotnet run -- resources setup` or `dotnet run -- db-apply`, which never start the host.
+- from the command line, which never starts the host: `dotnet run -- resources setup` and every Weasel database
+  command, `db-apply`, `db-assert`, `db-list`, `db-dump` and `db-patch` alike. All of them find their databases through
+  the same discovery, and `--database` only narrows the list after every configured database has been created.
+
+A database is only ever dropped by starting the host. `DropExisting()` applies on `IHost.StartAsync()` (with or without
+`AddResourceSetupOnStartup()`) and on `IHost.SetupResources()` or `IHost.ResetResourceState()` in a test. The command
+line creates a missing database but never drops an existing one, whatever `DropExisting()` says.
 
 Note that database creation requires the `CREATEDB` privilege. See PostgreSQL [CREATE DATABASE](https://www.postgresql.org/docs/current/static/sql-createdatabase.html) documentation for more.
 

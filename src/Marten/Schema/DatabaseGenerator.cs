@@ -69,9 +69,24 @@ public sealed class DatabaseGenerator: IDatabaseCreationExpressions
         return configurator;
     }
 
-    public async Task CreateDatabasesAsync(
+    public Task CreateDatabasesAsync(
         ITenancy tenancy,
         Action<IDatabaseCreationExpressions> configure,
+        CancellationToken ct = default
+    )
+    {
+        return CreateDatabasesAsync(tenancy, configure, applyDropExisting: true, ct);
+    }
+
+    /// <summary>
+    ///     #6229: with <paramref name="applyDropExisting" /> false, a missing database is still created, but an existing
+    ///     one is never dropped, whatever <c>DropExisting()</c> says. The command line (Weasel's <c>db-*</c> commands
+    ///     and <c>resources setup</c>) runs the rules this way: only starting the host may drop a database.
+    /// </summary>
+    internal async Task CreateDatabasesAsync(
+        ITenancy tenancy,
+        Action<IDatabaseCreationExpressions> configure,
+        bool applyDropExisting,
         CancellationToken ct = default
     )
     {
@@ -82,13 +97,14 @@ public sealed class DatabaseGenerator: IDatabaseCreationExpressions
             var tenant = await tenancy.GetTenantAsync(tenantConfig.Key).ConfigureAwait(false);
             var config = tenantConfig.Value;
 
-            await createDbAsync(tenant, config, ct).ConfigureAwait(false);
+            await createDbAsync(tenant, config, applyDropExisting, ct).ConfigureAwait(false);
         }
     }
 
     private async Task createDbAsync(
         Tenant tenant,
         TenantDatabaseCreationExpressions config,
+        bool applyDropExisting,
         CancellationToken ct = default
     )
     {
@@ -122,7 +138,7 @@ public sealed class DatabaseGenerator: IDatabaseCreationExpressions
             }
         }
 
-        if (config.DropExistingDatabase)
+        if (config.DropExistingDatabase && applyDropExisting)
         {
             await CreateDbAsync(catalog, config, true, maintenanceDb, ct).ConfigureAwait(false);
         }
@@ -197,18 +213,22 @@ public sealed class DatabaseGenerator: IDatabaseCreationExpressions
     private async Task dropCurrentDatabaseAsync(string catalog, TenantDatabaseCreationExpressions config,
         string maintenanceDb, CancellationToken ct)
     {
-        var cmdText = string.Empty;
-        if (config.KillConnections)
-        {
-            cmdText =
-                $"SELECT pg_terminate_backend(pg_stat_activity.pid) FROM pg_stat_activity WHERE pg_stat_activity.datname = '{catalog}' AND pid <> pg_backend_pid();";
-        }
-
-        cmdText += $"DROP DATABASE IF EXISTS \"{catalog}\";";
-
         await using var conn = createMaintenanceConnection(maintenanceDb);
         await conn.OpenAsync(ct).ConfigureAwait(false);
-        await using var drop = conn.CreateCommand(cmdText).WithProvisioningTimeout(_provisioningCommandTimeout);
+
+        // Two commands, not one: sent together, PostgreSQL refuses the DROP with
+        // "25001: DROP DATABASE cannot be executed within a pipeline"
+        if (config.KillConnections)
+        {
+            await using var kill = conn.CreateCommand(
+                    "SELECT pg_terminate_backend(pg_stat_activity.pid) FROM pg_stat_activity WHERE pg_stat_activity.datname = @catalog AND pid <> pg_backend_pid()")
+                .WithProvisioningTimeout(_provisioningCommandTimeout);
+            kill.AddNamedParameter("catalog", catalog);
+            await kill.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        await using var drop = conn.CreateCommand($"DROP DATABASE IF EXISTS \"{catalog}\"")
+            .WithProvisioningTimeout(_provisioningCommandTimeout);
         await drop.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         await conn.CloseAsync().ConfigureAwait(false);
     }
