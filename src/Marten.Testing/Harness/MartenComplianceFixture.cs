@@ -11,11 +11,14 @@ using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Tags;
 using Marten.Events;
+using Marten.Events.Daemon;
 using Marten.Services;
 using Marten.Services.BatchQuerying;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Weasel.Postgresql;
 using Weasel.Postgresql.Migrations;
@@ -134,6 +137,27 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     /// <c>QueryEventsFor</c> serve.
     /// </summary>
     public override bool SupportsTagQueriesThroughQuerySession => true;
+
+    /// <summary>
+    /// jasperfx#1359 (marten#6247). <c>AddMartenAsyncDaemonHealthCheck</c> registers the shared
+    /// <see cref="ProjectionLagHealthCheck" />.
+    /// </summary>
+    public override bool SupportsProjectionLagHealthCheck => true;
+
+    /// <summary>
+    /// jasperfx#1359 (marten#6247). The registration <c>AddMartenAsyncDaemonHealthCheck</c> itself adds, read back from
+    /// the health check options, so the suite runs exactly what an application registers. Each call is a new
+    /// registration with its own tracker.
+    /// </summary>
+    public override HealthCheckRegistration ProjectionLagHealthCheckRegistration(
+        ProjectionLagHealthCheckSettings settings)
+    {
+        var services = new ServiceCollection();
+        services.AddHealthChecks().AddMartenAsyncDaemonHealthCheck(settings.MaxEventLag, settings.MaxSameLagTime);
+
+        using var provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations.Single();
+    }
 
     /// <summary>
     /// #5383 part 5 — the database a tenant's data lives in, through Marten's own tenancy rather than
