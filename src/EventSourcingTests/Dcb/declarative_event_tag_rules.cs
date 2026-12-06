@@ -185,6 +185,78 @@ public class declarative_event_tag_rules: OneOffConfigurationsContext
         byLine[0].Data.ShouldBeOfType<LineInvoiced>();
     }
 
+    public record struct InvoiceTermId(Guid Value);
+
+    /// <summary>
+    /// marten#6239 (jasperfx#1356): the typed rules, declared on <c>IEventStoreOptions</c>, so no cast to
+    /// <c>EventRegistry</c> is needed. They tag exactly like the untyped ones, and they also record the tag type
+    /// the rule produces, which is what lets an Event Model report it.
+    /// </summary>
+    [Fact]
+    public async Task a_typed_rule_tags_the_event_and_reports_its_tag_type()
+    {
+        StoreOptions(opts =>
+        {
+            opts.Events.StreamIdentity = StreamIdentity.AsGuid;
+            opts.Events.DcbStorageMode = DcbStorageMode.HStore;
+
+            opts.Events.RegisterTagType<InvoiceId>("invoice");
+            opts.Events.RegisterTagType<LineId>("line");
+            opts.Events.RegisterTagType<InvoiceTermId>("invoice_term");
+
+            #region sample_marten_typed_dcb_tag_rules
+
+            // The second type argument is the tag type the rule produces
+            opts.Events.TagWith<IInvoiceEvent, InvoiceId>(e => new InvoiceId(e.Invoice));
+            opts.Events.TagWith<LineInvoiced, LineId>(e => new LineId(e.Line));
+
+            // A struct tag type works too, and null still leaves the event untagged
+            opts.Events.TagWith<InvoiceRaised, InvoiceTermId>(e =>
+                e.Amount == 0m ? null : new InvoiceTermId(e.Invoice));
+
+            #endregion
+        });
+
+        var free = Guid.NewGuid();
+        var paid = Guid.NewGuid();
+        var line = Guid.NewGuid();
+
+        theSession.Events.StartStream(Guid.NewGuid(), new InvoiceRaised(free, 0m));
+        theSession.Events.StartStream(Guid.NewGuid(), new InvoiceRaised(paid, 7m));
+        theSession.Events.StartStream(Guid.NewGuid(), new LineInvoiced(paid, line));
+        theSession.Events.StartStream(Guid.NewGuid(), new UnrelatedThingHappened("no tags here"));
+        await theSession.SaveChangesAsync();
+
+        (await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new InvoiceId(paid))))
+            .Count.ShouldBe(2);
+
+        var byLine = await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new LineId(line)));
+        byLine.Count.ShouldBe(1);
+        byLine[0].Data.ShouldBeOfType<LineInvoiced>().Line.ShouldBe(line);
+
+        (await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new InvoiceTermId(paid))))
+            .Count.ShouldBe(1);
+        (await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new InvoiceTermId(free))))
+            .Count.ShouldBe(0);
+
+        // The registry reports the tag types the typed rules add, counting the rule on the interface
+        theStore.Events.TagTypesFromRules(typeof(InvoiceRaised))
+            .ShouldBe(new[] { typeof(InvoiceId), typeof(InvoiceTermId) });
+        theStore.Events.TagTypesFromRules(typeof(LineInvoiced))
+            .ShouldBe(new[] { typeof(InvoiceId), typeof(LineId) });
+        theStore.Events.TagTypesFromRules(typeof(UnrelatedThingHappened)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void an_untyped_rule_does_not_report_a_tag_type()
+    {
+        var options = new StoreOptions();
+        options.Events.TagWith<LineInvoiced>(e => new LineId(e.Line));
+        options.Events.TagWith<LineInvoiced, InvoiceId>(e => new InvoiceId(e.Invoice));
+
+        options.EventGraph.TagTypesFromRules(typeof(LineInvoiced)).ShouldBe(new[] { typeof(InvoiceId) });
+    }
+
     [Fact]
     public async Task a_rule_producing_an_unregistered_tag_type_says_so()
     {

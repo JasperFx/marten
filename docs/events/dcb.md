@@ -206,6 +206,31 @@ Rules compose the way you would expect:
 A rule that produces a tag type you never registered throws, rather than writing an event whose tag no
 query can ever match.
 
+#### Typed Tag Rules <Badge type="tip" text="10.0" /> {#typed-tag-rules}
+
+Give `TagWith` a second type argument, the tag type the rule produces, and it tags the event exactly the same
+way:
+
+<!-- snippet: sample_marten_typed_dcb_tag_rules -->
+<a id='snippet-sample_marten_typed_dcb_tag_rules'></a>
+```cs
+// The second type argument is the tag type the rule produces
+opts.Events.TagWith<IInvoiceEvent, InvoiceId>(e => new InvoiceId(e.Invoice));
+opts.Events.TagWith<LineInvoiced, LineId>(e => new LineId(e.Line));
+
+// A struct tag type works too, and null still leaves the event untagged
+opts.Events.TagWith<InvoiceRaised, InvoiceTermId>(e =>
+    e.Amount == 0m ? null : new InvoiceTermId(e.Invoice));
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/declarative_event_tag_rules.cs#L207-L217' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_typed_dcb_tag_rules' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Prefer the typed form. An untyped rule returns `object`, so nothing outside the rule knows which tag it adds
+until it runs. A typed rule declares its tag type, so `EventRegistry.TagTypesFromRules(eventType)` can list it
+(counting rules declared on base types and interfaces), and an Event Model, Wolverine's `describe-event-model`
+for one, can report the tag on the event the same way it reports a `[DcbTag]` member. `TagEventsBy()` below
+can't declare its tag types, so an Event Model won't show the tags it adds.
+
 When an application already owns a single place that knows what an event is about, hand that over whole
 instead of restating it as one registration per tag type:
 

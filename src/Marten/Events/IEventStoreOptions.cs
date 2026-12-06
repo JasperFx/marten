@@ -652,6 +652,31 @@ namespace Marten.Events
         void TagWith<TEvent>(Func<TEvent, object?> rule) where TEvent : notnull;
 
         /// <summary>
+        /// Derive a DCB tag of type <typeparamref name="TTag" /> from an event's own data, for every event
+        /// appended through this store. Prefer it to <see cref="TagWith{TEvent}" />: it tags exactly the same
+        /// way, and it also records the tag type on the rule, so an Event Model can report the tag and
+        /// <c>EventRegistry.TagTypesFromRules</c> can list it without running the rule (jasperfx#1356).
+        /// <para>
+        /// Return <c>null</c> to leave an event untagged. This overload is for a reference-type tag; a
+        /// <see langword="struct" /> tag type binds to its <see cref="Nullable{T}" /> sibling.
+        /// </para>
+        /// </summary>
+        /// <typeparam name="TEvent">The event type, or a base type or interface of it</typeparam>
+        /// <typeparam name="TTag">The registered tag type the rule produces</typeparam>
+        /// <param name="rule">Returns the tag value for an event, or null to leave it untagged</param>
+        void TagWith<TEvent, TTag>(Func<TEvent, TTag?> rule) where TEvent : notnull where TTag : class;
+
+        /// <summary>
+        /// Derive a DCB tag of the <see langword="struct" /> type <typeparamref name="TTag" /> from an event's
+        /// own data, recording the tag type on the rule exactly as the reference-type overload does
+        /// (jasperfx#1356). Return <c>null</c> to leave an event untagged.
+        /// </summary>
+        /// <typeparam name="TEvent">The event type, or a base type or interface of it</typeparam>
+        /// <typeparam name="TTag">The registered tag type the rule produces</typeparam>
+        /// <param name="rule">Returns the tag value for an event, or null to leave it untagged</param>
+        void TagWith<TEvent, TTag>(Func<TEvent, TTag?> rule) where TEvent : notnull where TTag : struct;
+
+        /// <summary>
         /// Derive every DCB tag an event carries from one store-wide rule, for applications that already
         /// have a single place that knows what an event is about.
         /// <para>
