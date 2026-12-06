@@ -144,6 +144,14 @@ await host.StartAsync();
 
 Databases are checked for existence upon store initialization. By default, connection attempts are made against the databases specified for tenants. If a connection attempt results in an invalid catalog error (3D000), database creation is triggered. `ITenantDatabaseCreationExpressions.CheckAgainstPgDatabase` can be used to alter this behavior to check for database existence from `pg_database`.
 
+The databases are created before anything else sets them up, whichever way that happens <Badge type="tip" text="10.0" />:
+
+- on `IHost.StartAsync()`, with `ApplyAllDatabaseChangesOnStartup()`, as above;
+- under JasperFx's `AddResourceSetupOnStartup()`, which starts ahead of Marten's own hosted service. The databases exist
+  before any resource is set up, so another tool's storage in the same databases, such as Wolverine's message storage,
+  is covered too;
+- from the command line, with `dotnet run -- resources setup` or `dotnet run -- db-apply`, which never start the host.
+
 Note that database creation requires the `CREATEDB` privilege. See PostgreSQL [CREATE DATABASE](https://www.postgresql.org/docs/current/static/sql-createdatabase.html) documentation for more.
 
 `CREATE DATABASE` and `DROP DATABASE` run under their own command timeout, two minutes by default, rather than the store's
