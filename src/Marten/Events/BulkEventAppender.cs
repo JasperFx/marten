@@ -89,6 +89,22 @@ internal class BulkEventAppender
         // Step 4: COPY events
         await copyEvents(conn, schema, streams, batchSize, cancellation).ConfigureAwait(false);
 
+        // Step 4b (#6231): the events' DCB tags -- tag table rows in TagTables mode, and the tag versions in
+        // either mode. After the events, which the tag tables' foreign key points at.
+        if (_events.TagTypes.Count > 0)
+        {
+            var tags = new BulkEventTags(_events);
+            foreach (var stream in streams)
+            {
+                foreach (var e in stream.Events)
+                {
+                    tags.Add(e, e.TenantId ?? stream.TenantId ?? StorageConstants.DefaultTenantId);
+                }
+            }
+
+            await tags.FlushAsync(conn, batchSize, cancellation).ConfigureAwait(false);
+        }
+
         // Step 5: Update high water mark
         await updateHighWaterMark(conn, schema, streams, cancellation).ConfigureAwait(false);
     }
@@ -152,10 +168,23 @@ internal class BulkEventAppender
         // #5731: one pooled staging buffer for every binary event's bdata, reused row by row.
         using var bdataBuffer = new PooledByteBufferWriter(256);
 
+        // #6231: the tags of the events written so far, flushed whenever the event COPY is closed (a regular
+        // command can't run on a connection mid-COPY) and at the latest every batchSize, so memory stays bounded
+        var tags = _events.TagTypes.Count > 0 ? new BulkEventTags(_events) : null;
+
         try
         {
             await foreach (var e in orderedEvents.WithCancellation(cancellation).ConfigureAwait(false))
             {
+                if (tags != null && writer != null && tags.IsFull(batchSize))
+                {
+                    await writer.CompleteAsync(cancellation).ConfigureAwait(false);
+                    await writer.DisposeAsync().ConfigureAwait(false);
+                    writer = null;
+
+                    await tags.FlushAsync(conn, batchSize, cancellation).ConfigureAwait(false);
+                }
+
                 long seq;
                 if (preserveSequences)
                 {
@@ -183,6 +212,11 @@ internal class BulkEventAppender
                             await writer.CompleteAsync(cancellation).ConfigureAwait(false);
                             await writer.DisposeAsync().ConfigureAwait(false);
                             writer = null;
+                        }
+
+                        if (tags != null)
+                        {
+                            await tags.FlushAsync(conn, batchSize, cancellation).ConfigureAwait(false);
                         }
 
                         await refillSequences(conn, sequenceName, sequences, batchSize, cancellation).ConfigureAwait(false);
@@ -213,9 +247,13 @@ internal class BulkEventAppender
                     e.DotNetTypeName = mapping.DotNetTypeName;
                 }
 
+                // #6231: every tag source, as for an ordinary append and the batch overload
+                _events.ApplyEventTags(e);
+
                 await writer.StartRowAsync(cancellation).ConfigureAwait(false);
                 await writeEventRow(writer, e, e.StreamId, e.StreamKey, tenantId, bdataBuffer, cancellation)
                     .ConfigureAwait(false);
+                tags?.Add(e, tenantId);
                 count++;
             }
 
@@ -235,6 +273,11 @@ internal class BulkEventAppender
         if (count == 0)
         {
             return;
+        }
+
+        if (tags != null)
+        {
+            await tags.FlushAsync(conn, batchSize, cancellation).ConfigureAwait(false);
         }
 
         if (preserveSequences)
@@ -468,6 +511,11 @@ internal class BulkEventAppender
                     e.EventTypeName = mapping.EventTypeName;
                     e.DotNetTypeName = mapping.DotNetTypeName;
                 }
+
+                // #6231: every tag source, as for an ordinary append. An event built by the store already has
+                // them, and applying them again adds nothing; one built by hand gets its [DcbTag] members and
+                // tag rules here.
+                _events.ApplyEventTags(e);
             }
 
             stream.Version = version;

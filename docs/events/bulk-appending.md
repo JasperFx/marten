@@ -289,21 +289,21 @@ The bulk append API intentionally trades off features for throughput:
 - **No optimistic concurrency** -- there is no version checking against existing streams. This API is
   designed for initial data loading, not concurrent writes.
 - **New streams only** -- bulk append creates new streams. It does not support appending to existing streams.
-- **Event tags: hstore only** -- with `DcbStorageMode.HStore` the DCB tags travel in the same COPY as the
-  events, because they live in a column on `mt_events`; tag a built `IEvent` with `WithTag(...)` before
-  handing its `StreamAction` to the bulk API and a tag query finds it like any appended event. With
-  `DcbStorageMode.TagTables` the tags are rows in per-type tables and are *not* written by the COPY
-  pipeline, so they have to be handled separately after bulk loading. This matters for an imported history:
-  an untagged event is not an error to a tag query, it is simply absent from the answer.
+- **Event tags** -- every tag source applies, as for an ordinary append: `WithTag(...)` on a built `IEvent`,
+  `[DcbTag]` members and tag rules (`TagWith`, `TagEventsBy`), including on an `IEvent` you constructed
+  yourself rather than through `BuildEvent`. With `DcbStorageMode.TagTables` the tag rows are written with
+  one COPY per tag type after the events; with `DcbStorageMode.HStore` the tags travel in the same COPY as
+  the events, because they live in a column on `mt_events`. Either way a tag query, `AggregateByTagsAsync`
+  and `FetchForWritingByTags` find a bulk-imported event like any appended one. Before Marten 10.0 a bulk
+  insert in `TagTables` mode wrote no tag rows at all.
 
-  Two limits on the hstore support. An event carrying **two tags of the same type** throws
-  `MartenNotSupportedException`, because an hstore maps one key to one value and the key is the tag type —
-  the same rule the ordinary append path applies; use `DcbStorageMode.TagTables` for those events. And the
-  bulk path does **not** bump `mt_dcb_tag_version`, which is the row a concurrent
-  `FetchForWritingByTags` takes its consistency check against. That is consistent with the rest of this
-  API — it creates new streams, has no optimistic concurrency, and is meant for loading a history rather
-  than for writing alongside live traffic — but it does mean a bulk import running against a live store
-  can commit tagged events without an in-flight DCB boundary check noticing.
+  The import also moves the `mt_dcb_tag_version` row of every tag it writes, as an append does, so a
+  `FetchForWritingByTags` boundary that read one of those tags before the import fails its save with
+  `DcbConcurrencyException` rather than deciding without the imported events.
+
+  An event carrying **two tags of the same type** throws `MartenNotSupportedException` in `HStore` mode,
+  because an hstore maps one key to one value and the key is the tag type — the same rule the ordinary
+  append path applies; use `DcbStorageMode.TagTables` for those events.
 
 ## Performance
 
