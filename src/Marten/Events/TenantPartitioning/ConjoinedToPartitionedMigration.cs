@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx;
@@ -9,6 +10,8 @@ using JasperFx.Core.Reflection;
 using JasperFx.Events;
 using Marten.Events.Archiving;
 using Marten.Events.Daemon.HighWater;
+using Marten.Events.Daemon.Internals;
+using Marten.Internal.Sessions;
 using Marten.Storage;
 using Npgsql;
 
@@ -186,18 +189,53 @@ public class ConjoinedToPartitionedMigration
         // other read, and MaybeArchived() keeps archived events in the copy. One transaction per tenant —
         // a failure rolls the whole tenant back for a clean retry.
         await using (var session = _source.QuerySession(item.TenantId))
+        await using (var tagSession = _source.QuerySession(item.TenantId))
         {
             var orderedEvents = session.Events.QueryAllRawEvents()
                 .Where(x => x.MaybeArchived())
                 .OrderBy(x => x.Sequence)
                 .ToAsyncEnumerable(token);
 
-            await _target.BulkInsertEventStreamAsync(item.TenantId, headers, orderedEvents,
+            // #6234: the LINQ read does not load stored tags, and the import only re-derives the ones that come
+            // from [DcbTag] members and tag rules, so a tag an event got from WithTag(...) would never reach the
+            // target. Each page gets its stored tags first, on a session of its own because the read above
+            // holds its connection open while it streams.
+            var withTags = withStoredTagsAsync(orderedEvents, (QuerySession)tagSession, token);
+
+            await _target.BulkInsertEventStreamAsync(item.TenantId, headers, withTags,
                 BulkEventSequenceMode.PreserveSourceSequence, BatchSize, token).ConfigureAwait(false);
         }
 
         await verifyTenantCopyAsync(item, token).ConfigureAwait(false);
         await markTenantCompletedAsync(item.TenantId, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     #6234: pass the source's events through a page at a time, each page with exactly the tags stored for it
+    ///     in the source (its tag tables, or the <c>tags</c> column in HStore mode), so the import writes them all.
+    /// </summary>
+    private async IAsyncEnumerable<IEvent> withStoredTagsAsync(IAsyncEnumerable<IEvent> events,
+        QuerySession tagSession, [EnumeratorCancellation] CancellationToken token)
+    {
+        var sourceEvents = _source.Options.EventGraph;
+        var page = new List<IEvent>(Math.Max(BatchSize, 1));
+
+        await foreach (var @event in events.WithCancellation(token).ConfigureAwait(false))
+        {
+            page.Add(@event);
+            if (page.Count < BatchSize) continue;
+
+            await EventTagHydrator.HydrateAsync(sourceEvents, tagSession, page, replace: true, token)
+                .ConfigureAwait(false);
+            foreach (var hydrated in page) yield return hydrated;
+            page.Clear();
+        }
+
+        if (page.Count == 0) yield break;
+
+        await EventTagHydrator.HydrateAsync(sourceEvents, tagSession, page, replace: true, token)
+            .ConfigureAwait(false);
+        foreach (var hydrated in page) yield return hydrated;
     }
 
     private async Task<IReadOnlyList<BulkEventStreamHeader>> readStreamHeadersAsync(
