@@ -190,37 +190,9 @@ public class explicit_tag_type_registration: OneOffConfigurationsContext
             .ShouldBe("opts.Events.RegisterTagType<CodeTagId, string>(x => x.Code, \"code\");");
     }
 
-    [Fact]
-    public void an_unreadable_identity_is_tolerated_quietly_under_a_jit()
-    {
-        // The ordinary case the discovery pass exists to walk past: a projection whose identity is simply
-        // not a strong-typed identifier. A warning here would fire for most projections.
-        var wrapped = new TargetInvocationException(
-            new InvalidValueTypeException(typeof(TwoPropertyTagId), "Must be only a single public, 'gettable' property"));
-
-        EventGraph.IsToleratedDiscoveryFailure(wrapped, canEmit: true).ShouldBeTrue();
-    }
-
-    [Fact]
-    public void an_unreadable_identity_is_NOT_tolerated_quietly_with_no_jit()
-    {
-        // #5649 follow-up: natively, the same exception means the tag's members were trimmed away, which is
-        // a tag type silently going unregistered -- the failure #5649 actually reported, and the one that
-        // used to be the only one with no warning.
-        var wrapped = new TargetInvocationException(
-            new InvalidValueTypeException(typeof(EnrolleeId), "Must be only a single public, 'gettable' property"));
-
-        EventGraph.IsToleratedDiscoveryFailure(wrapped, canEmit: false).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void a_closing_failure_is_never_tolerated_quietly()
-    {
-        EventGraph.IsToleratedDiscoveryFailure(new NotSupportedException("missing native code or metadata"), canEmit: true)
-            .ShouldBeFalse();
-        EventGraph.IsToleratedDiscoveryFailure(new NotSupportedException("missing native code or metadata"), canEmit: false)
-            .ShouldBeFalse();
-    }
+    // #6235: the tolerated-failure rule (an identity that is not a strong-typed id is passed over quietly under a JIT,
+    // and nothing is tolerated with no JIT) moved to JasperFx's EventRegistry.IsToleratedTagDiscoveryFailure with the
+    // rest of tag type discovery (jasperfx#1349), and its facts to JasperFx's tag_type_discovery_from_projections.
 
     [Fact]
     public void the_discovery_line_keeps_the_aggregate()

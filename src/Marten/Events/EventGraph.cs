@@ -120,6 +120,11 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
 
         AddEventType<Archived>();
 
+        // #6235: tag type discovery from projection identities is EventRegistry's since JasperFx 3.21.1
+        // (jasperfx#1349), where it is off by default because each store picks its own. Marten's stays on, and
+        // Initialize runs the discovery. The inherited property implements IEventStoreOptions.AutoDiscoverTagTypes.
+        AutoDiscoverTagTypes = true;
+
         // 9.0 (#default-flips): apply V9 default flips for new StoreOptions instances.
         // Callers wanting V8 semantics call StoreOptions.RestoreV8Defaults() to revert
         // these. Anything not listed here kept its V8 default. See docs/migration-guide.md
@@ -564,14 +569,9 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
     }
 
     // jasperfx#1043: RegisterTagType (all three forms), TagTypes and FindTagType are EventRegistry's, along
-    // with the table-suffix check and the Native AOT remedy in its refusals. Marten adds auto-discovery from
-    // projection identities (autoDiscoverTagTypesFromProjections) through AddTagType.
-
-    /// <summary>
-    /// Whether the strong-typed identifier of an aggregate projection is automatically registered as a
-    /// tag type. Defaults to true. Explicit registrations work either way.
-    /// </summary>
-    public bool AutoDiscoverTagTypes { get; set; } = true;
+    // with the table-suffix check and the Native AOT remedy in its refusals. #6235: so is auto-discovery from
+    // projection identities (AutoDiscoverTagTypes, DiscoverTagTypesFrom, jasperfx#1349); Marten turns it on in
+    // the constructor and runs it from Initialize.
 
     // #6225: TagWith<TEvent>(), TagEventsBy() and the rules behind them live on JasperFx.Events' EventRegistry since
     // JasperFx 3.21.0 (jasperfx#1343), and EventGraph inherits them, so IEventStoreOptions.TagWith / TagEventsBy are
@@ -946,7 +946,10 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
             AggregateAliasFor(aggregateType);
         }
 
-        autoDiscoverTagTypesFromProjections(logger);
+        // #6235: the shared discovery (jasperfx#1349) keeps the rules Marten's own copy had (#5619, #5649): primitive
+        // identities and explicit registrations are left alone, a non-wrapper identity is passed over quietly, and
+        // anything else is logged with the explicit RegisterTagType line, never thrown
+        DiscoverTagTypesFrom(Options.Projections.All, logger);
         warnAboutInlineSideEffects(logger);
     }
 
@@ -1001,109 +1004,6 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
             // Only feeds a warning, so a reflection failure must never stop the store from building
             return false;
         }
-    }
-
-    private static readonly HashSet<Type> PrimitiveIdentityTypes =
-    [
-        typeof(Guid), typeof(string), typeof(int), typeof(long), typeof(short)
-    ];
-
-    // #5619: deliberately NULLABLE, unlike the lookups that became RequireMethod. Nothing calls
-    // TagTypeRegistration.Create except this reflection, so a trimmer may legitimately remove it -- and the
-    // consequence is only that tag types are not auto-discovered, which the catch below already treats as
-    // acceptable. Failing the EventGraph type initializer instead would take the whole store down for an
-    // app that trimmed a feature it does not use. The `!` it replaced hid that choice: a null turned into a
-    // NullReferenceException from MakeGenericMethod, which the bare catch then swallowed, so the decision
-    // was being made accidentally by an exception handler rather than on purpose here.
-    private static readonly System.Reflection.MethodInfo? CreateTagTypeMethod =
-        typeof(TagTypeRegistration).GetMethod(nameof(TagTypeRegistration.Create));
-
-    private void autoDiscoverTagTypesFromProjections(ILogger logger)
-    {
-        if (!AutoDiscoverTagTypes || CreateTagTypeMethod == null) return;
-
-        foreach (var projection in Options.Projections.All.OfType<IAggregateProjection>())
-        {
-            var identityType = projection.IdentityType;
-            if (identityType == null || PrimitiveIdentityTypes.Contains(identityType)) continue;
-            if (FindTagType(identityType) != null) continue;
-
-            try
-            {
-                var generic = CreateTagTypeMethod.MakeGenericMethod(identityType);
-                var registration = (ITagTypeRegistration)generic.Invoke(null, [null])!;
-                registration.ForAggregate(projection.AggregateType);
-                AddTagType(registration);
-            }
-            catch (Exception e) when (IsToleratedDiscoveryFailure(e, RuntimeFeature.IsDynamicCodeSupported))
-            {
-                // An identity that is simply not a strong-typed identifier is the ordinary case this
-                // discovery pass has to tolerate, and it is not worth a word.
-            }
-            catch (Exception e)
-            {
-                // #5649: everything else used to be swallowed by the same bare catch, which under
-                // Native AOT is a silent wrong answer rather than a tolerated one: MakeGenericMethod
-                // into Create<TTag> closes TagTypeRegistration<,> with MakeGenericType, ILC has no
-                // such instantiation, and the NotSupportedException it raises ("missing native code
-                // or metadata") left the store running with the tag type quietly absent -- the
-                // queries that need it then fail far from the cause.
-                //
-                // Still not rethrown. This runs inside the store's Initialize, and a throw here
-                // would stop an application from starting over a feature it may not use -- the same
-                // trade the CreateTagTypeMethod lookup above already makes. Logged so the answer is
-                // traceable to "could not register" instead of being indistinguishable from "there
-                // was nothing to register".
-                logger.LogWarning(e,
-                    "Unable to automatically register the identity type {IdentityType} of projection {Projection} as an event tag type. Tag queries and boundary-aggregate fetches using this tag will not work. Register it explicitly with {Registration}",
-                    identityType.FullNameInCode(), projection.GetType().FullNameInCode(),
-                    TagTypeRegistration.RegistrationLine(identityType, null, projection.AggregateType));
-            }
-        }
-    }
-
-    /// <summary>
-    ///     Whether an auto-discovery failure is the ordinary, uninteresting kind: a projection identity that
-    ///     is not a strong-typed identifier at all, which this pass exists to walk past quietly.
-    /// </summary>
-    /// <remarks>
-    ///     <para>
-    ///         #5649 follow-up. Gated on <paramref name="canEmit" /> because
-    ///         <see cref="InvalidValueTypeException" /> does not only mean "not a value type". Under Native
-    ///         AOT, an application that does not root its own assembly loses the tag's members, and
-    ///         <c>ValueTypeInfo</c> reports a perfectly good tag exactly the same way — which made the one
-    ///         scenario #5649 reported the one scenario that stayed silent, while the
-    ///         <see cref="NotSupportedException" /> path got a warning. With no JIT, nothing here is
-    ///         ordinary, so it falls through to the warning.
-    ///     </para>
-    ///     <para>
-    ///         A <i>trimmed</i> non-AOT image still has dynamic code and so is still silent. Nothing at
-    ///         runtime distinguishes it from an identity that was never a value type, and guessing wrong
-    ///         would mean a warning on every ordinary projection whose identity is a plain custom type.
-    ///     </para>
-    ///     <para>
-    ///         A parameter rather than a direct <see cref="RuntimeFeature.IsDynamicCodeSupported" /> read so
-    ///         a JIT test can exercise the native branch, as in EventRegistry.CreateTagType and
-    ///         <c>ValueTypeIdGeneration.BuildSelectClause</c> (#5600).
-    ///     </para>
-    /// </remarks>
-    internal static bool IsToleratedDiscoveryFailure(Exception e, bool canEmit) => canEmit && isNotAValueType(e);
-
-    /// <summary>
-    /// An identity type that is not a strong-typed identifier at all. ValueTypeInfo.ForType raises
-    /// this before any generic is closed, and MethodInfo.Invoke wraps it, so the chain is walked.
-    /// </summary>
-    private static bool isNotAValueType(Exception e)
-    {
-        for (var current = e; current != null; current = current.InnerException)
-        {
-            if (current is InvalidValueTypeException)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     public List<Type> GlobalAggregates { get; } = new();

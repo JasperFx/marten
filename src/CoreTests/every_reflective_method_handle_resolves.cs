@@ -56,11 +56,8 @@ public class every_reflective_method_handle_resolves
         // that Marten works without it; anything not listed here is claiming the opposite.
         var deliberatelyOptional = new HashSet<string>
         {
-            // #5619. Nothing calls TagTypeRegistration.Create except reflection, so a trimmer may remove it,
-            // and the only consequence is that tag types are not auto-discovered. Failing the EventGraph
-            // type initializer would take the whole store down for an app that trimmed a feature it does
-            // not use.
-            "Marten.Events.EventGraph.CreateTagTypeMethod"
+            // #6235: none in Marten today. EventGraph.CreateTagTypeMethod (#5619), the one there was, moved to
+            // JasperFx.Events' EventRegistry with tag type discovery (jasperfx#1349) and stays nullable there.
         };
 
         var unresolved = new List<string>();

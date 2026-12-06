@@ -965,15 +965,20 @@
          (marten#6226). jasperfx#1341 (marten#6223) JasperFx.ExceptionHelpLink, which Marten's own exceptions use to link
          their error reference page; the shared exceptions now end with a "See https://shared-libs.jasperfx.net/errors/..."
          line, so tests that pin their messages gained it. -->
-    <PackageVersion Include="JasperFx" Version="3.21.0" />
-    <PackageVersion Include="JasperFx.Events" Version="3.21.0" />
+    <!-- JasperFx 3.21.1 (marten#6235): jasperfx#1349 tag type discovery from projection identities moved onto EventRegistry
+         (AutoDiscoverTagTypes, DiscoverTagTypesFrom), so EventGraph's own copy is gone; jasperfx#1350 the read-only tag
+         queries are declared on the shared IQueryEventStore, so Marten's IQueryEventStore / IEventStoreOperations no
+         longer re-declare them. Both compliance gates (SupportsTagTypeDiscovery, SupportsTagQueriesThroughQuerySession)
+         are flipped. Also the source-generator naming fixes (jasperfx#1348 / #1352 / #1353). -->
+    <PackageVersion Include="JasperFx" Version="3.21.1" />
+    <PackageVersion Include="JasperFx.Events" Version="3.21.1" />
     <!--
       The shared cross-store event sourcing compliance suites (#5116). Source-only package: the
       suites compile inside EventSourcingTests so JasperFx's aggregate source generator can bind
       Marten's own session types. Marten.Testing needs it too because MartenComplianceFixture,
       which closes the seam, lives beside the rest of the harness.
     -->
-    <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.21.0" />
+    <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.21.1" />
     <!--
       No longer ahead of the rest of the JasperFx line. As of the 2.59.0 bump (marten#5305) the
       whole family moves together, and this note is kept for the history below. This package is
@@ -992,11 +997,11 @@
       which does not care how the instance was constructed. The generator is otherwise byte-identical
       from 2.38.0 through 2.42.0, so this is an isolated swap of that one fix.
     -->
-    <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.21.0">
+    <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.21.1">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageVersion>
-    <PackageVersion Include="JasperFx.SourceGenerator" Version="3.21.0" />
+    <PackageVersion Include="JasperFx.SourceGenerator" Version="3.21.1" />
     <PackageVersion Include="Jil" Version="3.0.0-alpha2" />
     <PackageVersion Include="Lamar" Version="7.1.1" />
     <PackageVersion Include="Lamar.Microsoft.DependencyInjection" Version="15.0.0" />
