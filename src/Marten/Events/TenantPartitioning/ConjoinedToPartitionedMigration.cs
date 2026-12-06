@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx;
@@ -9,8 +10,11 @@ using JasperFx.Core.Reflection;
 using JasperFx.Events;
 using Marten.Events.Archiving;
 using Marten.Events.Daemon.HighWater;
+using Marten.Events.Schema;
+using Marten.Internal.Sessions;
 using Marten.Storage;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace Marten.Events.TenantPartitioning;
 
@@ -186,18 +190,76 @@ public class ConjoinedToPartitionedMigration
         // other read, and MaybeArchived() keeps archived events in the copy. One transaction per tenant —
         // a failure rolls the whole tenant back for a clean retry.
         await using (var session = _source.QuerySession(item.TenantId))
+        await using (var skipSession = _source.QuerySession(item.TenantId))
         {
             var orderedEvents = session.Events.QueryAllRawEvents()
                 .Where(x => x.MaybeArchived())
                 .OrderBy(x => x.Sequence)
                 .ToAsyncEnumerable(token);
 
-            await _target.BulkInsertEventStreamAsync(item.TenantId, headers, orderedEvents,
+            // #6240: the LINQ read does not load is_skipped. Each page gets its stored skipped flags first, on a
+            // session of its own because the read above holds its connection open while it streams.
+            var withState = withStoredSkippedFlagsAsync(orderedEvents, (QuerySession)skipSession, token);
+
+            await _target.BulkInsertEventStreamAsync(item.TenantId, headers, withState,
                 BulkEventSequenceMode.PreserveSourceSequence, BatchSize, token).ConfigureAwait(false);
         }
 
         await verifyTenantCopyAsync(item, token).ConfigureAwait(false);
         await markTenantCompletedAsync(item.TenantId, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     #6240: pass the source's events through a page at a time, each page with its stored <c>is_skipped</c>
+    ///     flags, so the import writes them.
+    /// </summary>
+    private async IAsyncEnumerable<IEvent> withStoredSkippedFlagsAsync(IAsyncEnumerable<IEvent> events,
+        QuerySession session, [EnumeratorCancellation] CancellationToken token)
+    {
+        var page = new List<IEvent>(Math.Max(BatchSize, 1));
+
+        await foreach (var @event in events.WithCancellation(token).ConfigureAwait(false))
+        {
+            page.Add(@event);
+            if (page.Count < BatchSize) continue;
+
+            await hydratePageAsync(session, page, token).ConfigureAwait(false);
+            foreach (var hydrated in page) yield return hydrated;
+            page.Clear();
+        }
+
+        if (page.Count == 0) yield break;
+
+        await hydratePageAsync(session, page, token).ConfigureAwait(false);
+        foreach (var hydrated in page) yield return hydrated;
+    }
+
+    private async Task hydratePageAsync(QuerySession session, List<IEvent> page, CancellationToken token)
+    {
+        // The source has an is_skipped column only when it enables event skipping (off by default on 9.x), and the
+        // target writes is_skipped only when it reads it; validateStoreConfiguration has refused a target that would
+        // drop a flag the source reads
+        if (!_source.Options.EventGraph.EnableEventSkippingInProjectionsOrSubscriptions) return;
+        if (!_target.Options.EventGraph.EnableEventSkippingInProjectionsOrSubscriptions) return;
+
+        var command = new NpgsqlCommand(
+            $"select seq_id from {_source.Options.Events.DatabaseSchemaName}.mt_events where seq_id = any(:seqs) and is_skipped = true");
+        command.Parameters.AddWithValue("seqs", NpgsqlDbType.Array | NpgsqlDbType.Bigint,
+            page.Select(x => x.Sequence).ToArray());
+
+        var skipped = new HashSet<long>();
+        await using (var reader = await session.ExecuteReaderAsync(command, token).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                skipped.Add(reader.GetInt64(0));
+            }
+        }
+
+        foreach (var @event in page)
+        {
+            @event.IsSkipped = skipped.Contains(@event.Sequence);
+        }
     }
 
     private async Task<IReadOnlyList<BulkEventStreamHeader>> readStreamHeadersAsync(
@@ -211,7 +273,7 @@ public class ConjoinedToPartitionedMigration
         await conn.OpenAsync(token).ConfigureAwait(false);
 
         await using var cmd = new NpgsqlCommand(
-            $"select id, type, version, is_archived from {sourceSchema}.mt_streams where tenant_id = @tenant",
+            $"select id, type, version, is_archived, created, timestamp, {StreamsTable.CompactedVersionColumn} from {sourceSchema}.mt_streams where tenant_id = @tenant",
             conn);
         cmd.Parameters.AddWithValue("tenant", tenantId);
 
@@ -226,7 +288,12 @@ public class ConjoinedToPartitionedMigration
                     ? null
                     : reader.GetString(1),
                 Version = await reader.IsDBNullAsync(2, token).ConfigureAwait(false) ? 0 : reader.GetInt64(2),
-                IsArchived = !await reader.IsDBNullAsync(3, token).ConfigureAwait(false) && reader.GetBoolean(3)
+                IsArchived = !await reader.IsDBNullAsync(3, token).ConfigureAwait(false) && reader.GetBoolean(3),
+
+                // #6240: the stream's own times and compaction watermark, not the migration's
+                Created = await reader.GetFieldValueAsync<DateTimeOffset>(4, token).ConfigureAwait(false),
+                Timestamp = await reader.GetFieldValueAsync<DateTimeOffset>(5, token).ConfigureAwait(false),
+                CompactedVersion = await reader.IsDBNullAsync(6, token).ConfigureAwait(false) ? 0 : reader.GetInt64(6)
             });
         }
 
@@ -281,6 +348,28 @@ public class ConjoinedToPartitionedMigration
         {
             throw new InvalidOperationException(
                 "The source and target stores must use the same StreamIdentity.");
+        }
+
+        // #6240: the import writes an event column only when the target enables it, so a target that enables less
+        // than the source would drop that column's values from every event, and the tenant would still verify
+        var source = _source.Options.EventGraph;
+        var target = _target.Options.EventGraph;
+        var dropped = new List<string>();
+        if (source.Metadata.CorrelationId.Enabled && !target.Metadata.CorrelationId.Enabled) dropped.Add("correlation_id");
+        if (source.Metadata.CausationId.Enabled && !target.Metadata.CausationId.Enabled) dropped.Add("causation_id");
+        if (source.Metadata.Headers.Enabled && !target.Metadata.Headers.Enabled) dropped.Add("headers");
+        if (source.Metadata.UserName.Enabled && !target.Metadata.UserName.Enabled) dropped.Add("user_name");
+        if (source.EnableEventSkippingInProjectionsOrSubscriptions &&
+            !target.EnableEventSkippingInProjectionsOrSubscriptions)
+        {
+            dropped.Add("is_skipped");
+        }
+
+        if (dropped.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"The target store would not keep the source's event column(s) {string.Join(", ", dropped)}. " +
+                "Enable the same event metadata, and event skipping, on the target as on the source.");
         }
     }
 
