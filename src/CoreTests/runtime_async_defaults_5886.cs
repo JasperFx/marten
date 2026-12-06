@@ -9,9 +9,10 @@ using Xunit;
 namespace CoreTests;
 
 /// <summary>
-///     #5886, Critter Stack plan decision D4: runtime-async is on by default for the net11.0 build of Marten's own
-///     assemblies (MartenRuntimeAsync in Directory.Build.props). net10.0 cannot load runtime-async code, so it stays
-///     off there. Modelled on Wolverine's CoreTests.Compilation.runtime_async_defaults_5150.
+///     #5886: Marten's own net11.0 assemblies are compiled with runtime-async only when a build opts in with
+///     -p:MartenRuntimeAsync=true (#6222: crossgen2 11.0.0 fails a ReadyToRun publish on them), which also defines
+///     MARTEN_RUNTIME_ASYNC. net10.0 cannot load runtime-async code, so it stays off there. Runtime-compiled code still
+///     defaults to runtime-async on net11.0. Modelled on Wolverine's CoreTests.Compilation.runtime_async_defaults_5150.
 /// </summary>
 public class runtime_async_defaults_5886
 {
@@ -19,7 +20,7 @@ public class runtime_async_defaults_5886
     private const MethodImplAttributes AsyncFlag = (MethodImplAttributes)0x2000;
 
     [Fact]
-    public void the_marten_assembly_is_compiled_with_runtime_async_only_on_net11()
+    public void the_marten_assembly_is_compiled_with_runtime_async_only_when_opted_in_on_net11()
     {
         var types = typeof(DocumentStore).Assembly.GetTypes();
 
@@ -31,7 +32,7 @@ public class runtime_async_defaults_5886
         var stateMachines = types.Count(t =>
             typeof(IAsyncStateMachine).IsAssignableFrom(t) && t.IsDefined(typeof(CompilerGeneratedAttribute)));
 
-#if NET11_0_OR_GREATER
+#if NET11_0_OR_GREATER && MARTEN_RUNTIME_ASYNC
         runtimeAsyncMethods.ShouldBeGreaterThan(0);
 
         // Async iterators are not converted by runtime-async, so their state machines remain
