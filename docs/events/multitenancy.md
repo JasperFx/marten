@@ -361,6 +361,13 @@ logs, external integrations) stays valid. Instead, for each tenant the migration
 The target must enable at least the event metadata (correlation id, causation id, headers, user name) and the
 event skipping that the source enables. Otherwise the migration refuses to start rather than drop those values.
 
+::: warning
+On Marten 9.x the migration does **not** carry DCB tags. No tag reaches the partitioned target, in `TagTables` or
+`HStore` mode, including tags added with `WithTag(...)`, so tag queries on the target miss the migrated events. This
+is fixed in Marten 10.0 ([#6234](https://github.com/JasperFx/marten/issues/6234)), so upgrade to 10.0 before
+migrating if you rely on DCB tags.
+:::
+
 Tenants are migrated **one at a time, each in a single transaction**. A failure rolls the in-flight tenant
 back cleanly; re-running `ExecuteAsync` skips tenants already recorded as completed in
 `mt_tenant_migration_log` and retries the failed one. Inline projection documents are _not_ migrated —
