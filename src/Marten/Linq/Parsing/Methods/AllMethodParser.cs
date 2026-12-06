@@ -34,7 +34,7 @@ internal class AllMethodParser: IMethodCallParser
             return cm.ParseWhereForAll(expression, options);
         }
 
-        throw new BadLinqExpressionException("Marten does not know how to handle expression " + expression);
+        throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten does not know how to handle expression " + expression);
     }
 
     private static bool typeMatches(Type type)

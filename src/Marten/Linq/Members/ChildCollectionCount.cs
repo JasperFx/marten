@@ -46,7 +46,7 @@ internal class ChildCollectionCount: IComparableMember, IWhereFragmentHolder
             return new ChildCollectionJsonPathCountFilter(_collection, _serializer, filters, op, constant);
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Marten does not (yet) support this pattern for child collection.Count() queries");
     }
 

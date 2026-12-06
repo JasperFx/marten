@@ -83,7 +83,6 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
     // SessionOptions.ForDatabase(...) to query Marten documents with LINQ.
     internal DocumentStore Store => _store;
 
-    private readonly List<IEventTagRule> _tagRules = new();
 
     // Roots EventMapping<>'s constructor for trimming / Native AOT. Without this root the constructor metadata is trimmed
     // and Activator throws MissingMethodException at StoreOptions construction.
@@ -272,7 +271,10 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
             var mapping = EventMappingFor(e.EventType);
             e.EventTypeName = mapping.EventTypeName;
             e.DotNetTypeName = mapping.DotNetTypeName;
-            if (_tagRules.Count > 0) applyTagRules(e);
+
+            // #6225 / jasperfx#1343: every tag source -- explicit WithTag (refused when its type is not registered,
+            // #6226), [DcbTag] members, then the tag rules -- applied in the one shared place
+            ApplyEventTags(e);
             return e;
         }
         else
@@ -285,7 +287,7 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
 
             var mapping = EventMappingFor(eventData.GetType());
             var wrapped = mapping.Wrap(eventData);
-            if (_tagRules.Count > 0) applyTagRules(wrapped);
+            ApplyEventTags(wrapped);
             return wrapped;
         }
 
@@ -571,95 +573,16 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
     /// </summary>
     public bool AutoDiscoverTagTypes { get; set; } = true;
 
-    /// <summary>
-    /// Derive a DCB tag from an event's own data, for every event appended through this store.
-    /// <para>
-    /// <see cref="Tags.EventTagInference" /> can only find a tag when the event exposes a property whose
-    /// <i>type</i> is the tag type, and it only runs on the <c>IEventBoundary</c> path. A rule closes both
-    /// gaps: it works for an event that names its identifiers as primitives, and it applies wherever the
-    /// event is built -- ordinary appends, <c>StartStream</c>, aggregate handlers and bulk inserts alike.
-    /// </para>
-    /// <para>
-    /// Return <c>null</c> to leave an event untagged. A rule declared on a base type or interface applies
-    /// to every event assignable to it, and several rules may contribute different tag types to one event.
-    /// A tag type already present on the event is left alone, so a rule never fights an explicit
-    /// <c>WithTag</c> call.
-    /// </para>
-    /// </summary>
-    /// <example>
-    /// <code>
-    /// opts.Events.RegisterTagType&lt;InvoiceId&gt;("invoice");
-    /// opts.Events.TagWith&lt;InvoiceCreated&gt;(e =&gt; new InvoiceId(e.Invoice));
-    /// </code>
-    /// </example>
-    public void TagWith<TEvent>(Func<TEvent, object?> rule) where TEvent : notnull
-    {
-        ArgumentNullException.ThrowIfNull(rule);
-        _tagRules.Add(new EventTagRule<TEvent>(rule));
-    }
+    // #6225: TagWith<TEvent>(), TagEventsBy() and the rules behind them live on JasperFx.Events' EventRegistry since
+    // JasperFx 3.21.0 (jasperfx#1343), and EventGraph inherits them, so IEventStoreOptions.TagWith / TagEventsBy are
+    // implemented by the shared members and the rules are applied by EventRegistry.ApplyEventTags() in BuildEvent().
 
     /// <summary>
-    /// Derive every DCB tag an event carries from one store-wide rule. See
-    /// <see cref="IEventStoreOptions.TagEventsBy" />.
+    /// The registered tag rules, as Marten's <see cref="IEventTagRule" />. Kept for compatibility: the rules
+    /// themselves are the shared <see cref="JasperFx.Events.EventRegistry.TagRules" /> (JasperFx.Events.Tags'
+    /// <c>IEventTagRule</c>), which this wraps.
     /// </summary>
-    public void TagEventsBy(Func<object, IEnumerable<object>?> tagger)
-    {
-        ArgumentNullException.ThrowIfNull(tagger);
-        _tagRules.Add(new StoreWideEventTagRule(tagger));
-    }
-
-    /// <summary>
-    /// The registered tag rules. See <see cref="TagWith{TEvent}" /> and <see cref="TagEventsBy" />.
-    /// </summary>
-    public IReadOnlyList<IEventTagRule> TagRules => _tagRules;
-
-    private void applyTagRules(IEvent @event)
-    {
-        for (var i = 0; i < _tagRules.Count; i++)
-        {
-            foreach (var tag in _tagRules[i].Resolve(@event.Data))
-            {
-                applyTag(@event, _tagRules[i], tag);
-            }
-        }
-    }
-
-    private void applyTag(IEvent @event, IEventTagRule rule, object? tag)
-    {
-        {
-            if (tag == null) return;
-
-            var tagType = tag.GetType();
-
-            // An explicit WithTag wins, and re-building an event that already carries the tag must not add
-            // it twice -- in HStore mode a second value of one tag type throws rather than overwriting.
-            if (@event.Tags != null)
-            {
-                var alreadyTagged = false;
-                for (var t = 0; t < @event.Tags.Count; t++)
-                {
-                    if (@event.Tags[t].TagType == tagType)
-                    {
-                        alreadyTagged = true;
-                        break;
-                    }
-                }
-
-                if (alreadyTagged) return;
-            }
-
-            if (FindTagType(tagType) == null)
-            {
-                throw new InvalidOperationException(
-                    $"The tag rule for '{rule.Description}' produced a tag of type "
-                    + $"'{tagType.FullName}', which is not a registered tag type. A tag Marten does not know "
-                    + "cannot be stored or queried, so this would silently write nothing. Call "
-                    + $"RegisterTagType<{tagType.Name}>() when configuring the store.");
-            }
-
-            @event.AddTag(new EventTag(tagType, tag));
-        }
-    }
+    public new IReadOnlyList<IEventTagRule> TagRules => base.TagRules.Select(x => (IEventTagRule)new SharedEventTagRule(x)).ToList();
 
     private DcbStorageMode _dcbStorageMode = DcbStorageMode.TagTables;
 

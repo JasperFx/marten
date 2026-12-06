@@ -52,7 +52,7 @@ internal class HasValueMember: IQueryableMember, IComparableMember, IBooleanMemb
             return isTrue ? new IsNullFilter(Inner) : new IsNotNullFilter(Inner);
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten does not support the '{op}' operator for Nullable HasValue members");
     }
 

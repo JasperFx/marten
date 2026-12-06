@@ -119,7 +119,7 @@ internal partial class LinqQueryParser
     {
         if (selector.SelectClause is IClientSideProjectionSelectClause)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "This Select() projection cannot be streamed as raw JSON because it requires client-side evaluation (method calls, arithmetic, casts, or conditional expressions are not supported). Use ToListAsync() or another non-streaming method instead.");
         }
     }

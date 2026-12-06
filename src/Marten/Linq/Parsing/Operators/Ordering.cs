@@ -111,13 +111,13 @@ public class Ordering
     {
         if (Serializer == null)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot translate the OrderBy() key '{body}': no serializer was captured for it");
         }
 
         if (!FlattenedRowProjection.TryTranslateScalar(body, collection, Serializer, out var fragment, out var reason))
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot translate the OrderBy() key '{body}' into SQL that orders the way .NET does: {reason}. Order by a member of the document, or by a key Marten can compute: member access, arithmetic, widening casts, string concatenation, ToUpper(), ToLower(), Length, or ToString() of an integer or a Guid. Or sort in memory after the query.");
         }
 

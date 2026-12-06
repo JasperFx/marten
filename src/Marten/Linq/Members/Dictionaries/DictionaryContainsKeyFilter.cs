@@ -48,12 +48,12 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
 
     public bool TryMatchValue(object value, MemberInfo member)
     {
-        throw new BadLinqExpressionException("Marten does not (yet) support Dictionary.ContainsKey() in compiled queries");
+        throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten does not (yet) support Dictionary.ContainsKey() in compiled queries");
     }
 
     public Action<Npgsql.NpgsqlParameter, object> BuildSetter()
     {
-        throw new BadLinqExpressionException("Marten does not (yet) support Dictionary.ContainsKey() in compiled queries");
+        throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten does not (yet) support Dictionary.ContainsKey() in compiled queries");
     }
 
     public string ParameterName { get; } = "NONE";

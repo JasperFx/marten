@@ -69,11 +69,15 @@ public class the_default_tenant_refusal_is_catchable_across_stores
     [Fact]
     public void the_message_is_unchanged_by_the_reparenting()
     {
+        // #6223: Marten's adds one trailing line, the link to its error reference page, and nothing else
+        var link = Marten.Exceptions.MartenErrorReference.DefaultTenantUsageDisabled;
+
         new Marten.Exceptions.DefaultTenantUsageDisabledException().Message
-            .ShouldBe(new JasperFx.Events.DefaultTenantUsageDisabledException().Message);
+            .ShouldBe(JasperFx.ExceptionHelpLink.AppendTo(new JasperFx.Events.DefaultTenantUsageDisabledException().Message, link));
 
         // The single-argument overload appends to the standard prefix rather than replacing it.
         new Marten.Exceptions.DefaultTenantUsageDisabledException("Use a tenanted session.").Message
-            .ShouldBe(new JasperFx.Events.DefaultTenantUsageDisabledException("Use a tenanted session.").Message);
+            .ShouldBe(JasperFx.ExceptionHelpLink.AppendTo(
+                new JasperFx.Events.DefaultTenantUsageDisabledException("Use a tenanted session.").Message, link));
     }
 }

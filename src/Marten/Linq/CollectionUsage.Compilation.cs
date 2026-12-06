@@ -97,7 +97,7 @@ public partial class CollectionUsage
                 return projectComputedSelect(session, statement, projected, statistics);
             }
 
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot translate an OrderBy() applied after the projection '{SelectExpression}': " +
                 $"{orderingRefusal}. Order the documents before the Select(), or project a scalar.");
         }
@@ -166,7 +166,7 @@ public partial class CollectionUsage
         {
             if (SelectExpression != null && OrderingExpressions.Any(x => x.IsTransformed))
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "Marten is unable to build a query with a Distinct() + Select() + a 'transformed' OrderBy(). You will have to resort to SQL for this query");
             }
         }
@@ -182,7 +182,7 @@ public partial class CollectionUsage
                       "ToUpper(), ToLower(), Length, and ToString() of an integer or a Guid. Materialize the " +
                       "documents with ToListAsync() and project them in memory instead.";
 
-        return new BadLinqExpressionException(message, inner);
+        return Marten.Exceptions.MartenErrorReference.BadLinq(message, inner);
     }
 
     /// <summary>
@@ -229,7 +229,7 @@ public partial class CollectionUsage
             return fragment;
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten cannot translate the OrderBy() key '{key}' over these rows: {reason}. Order by the element " +
             "itself, or by a key Marten can compute: member access, arithmetic, string concatenation, ToUpper(), " +
             "ToLower(), Length, or ToString() of an integer or a Guid.");
@@ -267,7 +267,7 @@ public partial class CollectionUsage
     {
         if (IsDistinct)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot translate a Distinct() of whole documents before the projection '{SelectExpression}'. " +
                 "Apply Distinct() after the Select() instead.");
         }
@@ -312,7 +312,7 @@ public partial class CollectionUsage
         }
         else
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "Marten can only translate DistinctBy() when it is preceded by a Select(...) projection "
                 + "(for example Select(x => new { x.Foo, x.Bar }).DistinctBy(x => x.Foo)). For other query "
                 + "shapes, materialize with ToListAsync() and call DistinctBy() in memory. "
@@ -458,7 +458,7 @@ public partial class CollectionUsage
             }
             catch (NotSupportedException)
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "Marten cannot translate a Distinct() between SelectMany() and Select() for these rows. " +
                     "Apply Distinct() after the Select() instead.");
             }
@@ -502,7 +502,7 @@ public partial class CollectionUsage
 
     private static BadLinqExpressionException cannotTranslate(Expression projection, string reason)
     {
-        return new BadLinqExpressionException(
+        return Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten cannot translate the Select() projection '{projection}' after SelectMany(): {reason}. " +
             "A flattened row can be projected with member access, arithmetic, string concatenation, ToUpper(), " +
             "ToLower(), Length, ToString() of an integer or a Guid, and anonymous types or DTOs built from those. " +
@@ -536,7 +536,7 @@ public partial class CollectionUsage
         if (after.GroupByData != null || after.GroupJoinData != null || after.SelectMany != null ||
             after.DistinctByExpression != null)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot translate GroupBy(), GroupJoin(), SelectMany() or DistinctBy() applied after the " +
                 $"projection '{projection}' {source}. Materialize the projected rows with ToListAsync() " +
                 "and apply them in memory instead.");
@@ -597,7 +597,7 @@ public partial class CollectionUsage
                 or Marten.Linq.Parsing.SingleValueMode.Min or Marten.Linq.Parsing.SingleValueMode.Max
                 or Marten.Linq.Parsing.SingleValueMode.Average)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot translate operators applied after the object projection '{SelectExpression}' that " +
                 "follows SelectMany(). Only Take(), Skip(), Count(), LongCount(), Any(), First(), FirstOrDefault(), " +
                 "Single() and SingleOrDefault() can follow it. Apply Where(), OrderBy() and Distinct() before the " +
@@ -703,7 +703,7 @@ public partial class CollectionUsage
             return fragment;
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten cannot translate the OrderBy() key '{key}' over the joined rows into SQL that orders the way " +
             $".NET does: {reason}. Order by a member of one side, or by a key Marten can compute: member access, " +
             "arithmetic, widening casts, string concatenation, ToUpper(), ToLower(), Length, or ToString() of an " +
@@ -842,7 +842,7 @@ public partial class CollectionUsage
                     // outer row with no surviving match, as a row with a null inner, which the filter
                     // applied after the join would have removed -- so x.Amount > 100 kept a customer with
                     // no orders, and x.Amount == null matched no order and so returned every customer.
-                    throw new BadLinqExpressionException(
+                    throw Marten.Exceptions.MartenErrorReference.BadLinq(
                         "Marten cannot translate a Where() on the inner side of a left join (DefaultIfEmpty(), "
                         + "LeftJoin() or RightJoin()) applied after the join. Marten would filter the inner rows "
                         + "before joining, which keeps the outer rows the filter should remove. If that is what you "
@@ -876,7 +876,7 @@ public partial class CollectionUsage
                 }
                 else
                 {
-                    throw new BadLinqExpressionException(
+                    throw Marten.Exceptions.MartenErrorReference.BadLinq(
                         "Marten cannot translate this post-SelectMany Where() filter -- it touches both "
                         + "the outer and inner sides of the GroupJoin (or neither). Single-sided filters "
                         + "are supported. Combine the predicate into either the outer Query<T>().Where(...) "
@@ -936,13 +936,13 @@ public partial class CollectionUsage
         {
             if (groupingUsage?.SelectExpression == null)
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "GroupBy must be followed by a Select() projection. Marten does not support returning IGrouping<K,T> directly.");
             }
 
             if (!expander.CanExpand)
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "Marten cannot translate a GroupBy() applied after GroupJoin(...).SelectMany(...) for this "
                     + "projection. Project the SelectMany into an anonymous type, a record, or one whole side.");
             }
@@ -961,14 +961,14 @@ public partial class CollectionUsage
 
             if (groupByParser.IsScalar)
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "Marten does not yet support a scalar GroupBy() projection over a GroupJoin. Project the "
                     + "grouping into an anonymous type or a record.");
             }
 
             if (groupingUsage.WhereExpressions.Any())
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "Marten does not yet support HAVING (a Where() on the IGrouping) over a GroupJoin.");
             }
         }
@@ -1079,7 +1079,7 @@ public partial class CollectionUsage
 
             if (!expander.CanExpand)
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "Marten cannot translate an OrderBy() applied after GroupJoin(...).SelectMany(...) for this "
                     + "projection. Order the outer Query<T>() before the GroupJoin instead.");
             }
@@ -1137,7 +1137,7 @@ public partial class CollectionUsage
             }
             else
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "Marten cannot translate this post-SelectMany OrderBy() -- it touches both the outer and "
                     + "inner sides of the GroupJoin (or neither). Order by a member of one side.");
             }
@@ -1232,7 +1232,7 @@ public partial class CollectionUsage
 
         if (groupingUsage?.SelectExpression == null)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "GroupBy must be followed by a Select() projection. Marten does not support returning IGrouping<K,T> directly.");
         }
 
@@ -1366,7 +1366,7 @@ public partial class CollectionUsage
     {
         var finder = new GroupingParameterFinder();
         finder.Visit(expression);
-        return finder.Parameter ?? throw new BadLinqExpressionException(
+        return finder.Parameter ?? throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Could not find the IGrouping parameter in the GroupBy Select expression");
     }
 
@@ -1681,7 +1681,7 @@ public partial class CollectionUsage
                 }
                 else
                 {
-                    throw new BadLinqExpressionException("See https://github.com/JasperFx/marten/issues/2704");
+                    throw Marten.Exceptions.MartenErrorReference.BadLinq("See https://github.com/JasperFx/marten/issues/2704");
                 }
             }
         }

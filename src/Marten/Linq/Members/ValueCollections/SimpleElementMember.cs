@@ -27,7 +27,7 @@ public class SimpleElementMember: IQueryableMember, IComparableMember
     {
         if (constant.Value == null)
         {
-            throw new BadLinqExpressionException("Marten cannot search for null values in collections");
+            throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten cannot search for null values in collections");
         }
 
         return new ElementComparisonFilter(constant.Value(), op);

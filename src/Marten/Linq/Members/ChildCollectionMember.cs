@@ -65,7 +65,7 @@ public class ChildCollectionMember: QueryableMember, ICollectionMember, IQueryab
     {
         if (selector is not LambdaExpression lambda)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten needs a member selector to translate {function}() over collection '{MemberName}', e.g. Sum(x => x.Amount)");
         }
 
@@ -75,7 +75,7 @@ public class ChildCollectionMember: QueryableMember, ICollectionMember, IQueryab
         {
             if (member is not IHasChildrenMembers parent)
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     $"Marten cannot translate the {function}() selector '{lambda}'");
             }
 
@@ -200,7 +200,7 @@ public class ChildCollectionMember: QueryableMember, ICollectionMember, IQueryab
         }
         else
         {
-            throw new BadLinqExpressionException($"Marten cannot derive a Collection.All() filter for expression '{method}'");
+            throw Marten.Exceptions.MartenErrorReference.BadLinq($"Marten cannot derive a Collection.All() filter for expression '{method}'");
         }
 
 
@@ -238,7 +238,7 @@ public class ChildCollectionMember: QueryableMember, ICollectionMember, IQueryab
             return ContainmentWhereFilter.ForValue(this, constant.Value()!, options.Serializer());
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Marten does not (yet) support contains queries through collections of element type " +
             ElementType.FullNameInCode());
     }
@@ -363,7 +363,7 @@ internal class AllCollectionConditionFilter: ISubQueryFilter, IWhereFragmentHold
             }
         }
 
-        throw new BadLinqExpressionException($"Marten can not (yet) parse the expression '{methodCallExpression}'");
+        throw Marten.Exceptions.MartenErrorReference.BadLinq($"Marten can not (yet) parse the expression '{methodCallExpression}'");
     }
 }
 

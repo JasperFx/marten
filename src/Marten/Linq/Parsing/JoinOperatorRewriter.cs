@@ -372,7 +372,7 @@ internal static class JoinOperatorRewriter
 
     private static BadLinqExpressionException refusal(string name, string reason)
     {
-        return new BadLinqExpressionException(
+        return Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten cannot translate this Queryable.{name}(): {reason}. See {UnsupportedJoinOperator.GroupJoinDocs}");
     }
 }

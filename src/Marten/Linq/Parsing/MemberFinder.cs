@@ -140,12 +140,12 @@ public class MemberFinder: ExpressionVisitor
 
             if (!visitor.FoundParameterAtFront)
             {
-                throw new BadLinqExpressionException($"{invalidMessage}: '{expression}'");
+                throw Marten.Exceptions.MartenErrorReference.BadLinq($"{invalidMessage}: '{expression}'");
             }
 
             if (visitor.InvalidNodeTypes.Any())
             {
-                throw new BadLinqExpressionException($"{invalidMessage}: '{expression}'");
+                throw Marten.Exceptions.MartenErrorReference.BadLinq($"{invalidMessage}: '{expression}'");
             }
 
             return visitor.Members.ToArray();

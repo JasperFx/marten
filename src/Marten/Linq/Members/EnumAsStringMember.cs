@@ -48,7 +48,7 @@ public class EnumAsStringMember: QueryableMember, IComparableMember
             {
                 "=" => new IsNullFilter(this),
                 "!=" => new IsNotNullFilter(this),
-                _ => throw new BadLinqExpressionException(
+                _ => throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     $"Unable to create a SQL filter for member {Member.Name} {op} NULL")
             };
         }

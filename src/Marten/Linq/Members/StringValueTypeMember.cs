@@ -77,7 +77,7 @@ public class StringValueTypeMember<T>: StringMember, IValueTypeMember<T, string>
             return list.ToArray();
         }
 
-        throw new BadLinqExpressionException("Marten can not (yet) perform this query");
+        throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten can not (yet) perform this query");
     }
 
     public ISelectClause BuildSelectClause(string fromObject)

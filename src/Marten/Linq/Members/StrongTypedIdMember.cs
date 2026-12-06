@@ -41,7 +41,7 @@ internal class StrongTypedIdMember<TOuter, TInner>: IdMember, IValueTypeMember<T
             return list.ToArray();
         }
 
-        throw new BadLinqExpressionException("Marten can not (yet) perform this query");
+        throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten can not (yet) perform this query");
     }
 
     public override ISqlFragment CreateComparison(string op, ConstantExpression constant)

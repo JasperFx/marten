@@ -30,6 +30,7 @@ public class MartenCommandException: MartenException
     public MartenCommandException(NpgsqlCommand? command, Exception innerException)
         : base(ToMessage(command, innerException) + innerException.Message, innerException)
     {
+        HelpLink = MartenErrorReference.MartenCommand;
         CommandText = ResolveCommandText(command, innerException);
 
         if (command == null)
@@ -60,6 +61,7 @@ public class MartenCommandException: MartenException
         string? prefix
     ): base(ToMessage(command, innerException, prefix) + innerException.Message, innerException)
     {
+        HelpLink = MartenErrorReference.MartenCommand;
         CommandText = ResolveCommandText(command, innerException);
 
         if (command == null)

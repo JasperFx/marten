@@ -355,7 +355,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         if (visitor.Members.Any(x => x is UnionCaseCast ||
                                      (x.Name == "Value" && x.DeclaringType != null && x.DeclaringType.IsUnion())))
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot patch '{expression}': a C# union is stored as its active case, so a member of a "
                 + "case has no fixed path. Patch the whole union member instead, e.g. Set(x => x.Payment, value).");
         }

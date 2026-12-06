@@ -30,7 +30,7 @@ internal class UnsupportedJoinOperator: LinqOperator
 
     public override void Apply(ILinqQuery query, MethodCallExpression expression)
     {
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten does not translate Queryable.{expression.Method.Name}(). Marten has no FULL OUTER JOIN translation. " +
             "Query the two sides separately and combine them in memory, or write the SQL yourself with " +
             $"session.QueryAsync<T>(sql). Join(), LeftJoin() and RightJoin() are translated. See {GroupJoinDocs}");

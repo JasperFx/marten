@@ -80,17 +80,22 @@ internal static class DocumentStorageDescriptorBuilder
             var revisionColumnType = mapping.Metadata.Revision is Marten.Storage.Metadata.RevisionColumnInt32
                 ? StorageColumnType.Int
                 : StorageColumnType.Long;
-            revisionBinder = new DocumentRevisionBinder<TDoc>(SchemaConstants.VersionColumn, dialect, mapping.Metadata.Revision.Member, revisionColumnType);
+            // #6230: a single stream aggregate with no revision member of its own still gets its version member
+            // set from mt_version, which is the stream's version even when quick append left the projected
+            // document at 0. The binder never reads the member to write it, so this changes what a read and the
+            // write-back after a save put on the document, not what is written.
+            var revisionMember = mapping.Metadata.Revision.Member ?? mapping.StreamVersionMember;
+            revisionBinder = new DocumentRevisionBinder<TDoc>(SchemaConstants.VersionColumn, dialect, revisionMember, revisionColumnType);
             writeBinders.Add(revisionBinder);
 
-            // RevisionColumn.ShouldSelect: Member != null OR (!QueryOnly && UseNumericRevisions)
-            if (mapping.Metadata.Revision.Member is not null || mapping.UseNumericRevisions)
+            // RevisionColumn.ShouldSelect: Member != null OR StreamVersionMember != null OR (!QueryOnly && UseNumericRevisions)
+            if (revisionMember is not null || mapping.UseNumericRevisions)
             {
                 versionReadIndex = readBinders.Count;
                 readBinders.Add(revisionBinder);
                 // Selected by QueryOnly too only when it has a member; otherwise it's
                 // present here solely for the non-QueryOnly concurrency rule.
-                versionInQueryOnlyReadSet = mapping.Metadata.Revision.Member is not null;
+                versionInQueryOnlyReadSet = revisionMember is not null;
             }
         }
         else if (mapping.Metadata.Version.Enabled)

@@ -97,7 +97,7 @@ internal class LiteralSqlWithJsonPath : ISqlFragment
             // provider, or -- worse, when there are more values than placeholders -- silence, with
             // the surplus values simply never reaching the query. The '^' is easy to get wrong
             // because it is also a regex anchor, so it appears inside JSONPath literals by accident.
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"MatchesJsonPath was given {_parameters.Length} parameter(s) but the SQL has {parameters.Length} '^' placeholder(s). "
                 + "Note that '^' is the placeholder character for this overload, so a '^' inside a JSONPath literal "
                 + "(a like_regex anchor, for instance) counts as one. SQL: " + _sql);

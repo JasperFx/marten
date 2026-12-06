@@ -79,13 +79,13 @@ public class ValueCollectionMember: QueryableMember, ICollectionMember, IValueCo
     {
         if (selector != null)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot translate a {function}() selector over the scalar value collection '{MemberName}' — use the parameterless overload");
         }
 
         if (_explodedElementSource == null)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot translate {function}() over collection '{MemberName}' of element type {ElementType.FullNameInCode()}");
         }
 
@@ -108,7 +108,7 @@ public class ValueCollectionMember: QueryableMember, ICollectionMember, IValueCo
 
     public IComparableMember ParseComparableForCount(Expression body)
     {
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Marten does not (yet) support Linq filters within the Count() expression of a scalar value collection");
     }
 

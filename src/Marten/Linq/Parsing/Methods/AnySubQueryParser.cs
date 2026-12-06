@@ -78,7 +78,7 @@ internal class AnySubQueryParser: IMethodCallParser
 
         if (memberExpression.TryToParseConstant(out var constant))
         {
-            throw new BadLinqExpressionException($"Marten cannot parse this expression: '{expression}'");
+            throw Marten.Exceptions.MartenErrorReference.BadLinq($"Marten cannot parse this expression: '{expression}'");
         }
 
         body ??= expression.Arguments.Last();

@@ -46,7 +46,7 @@ internal class ChildDocument: QueryableMember, IQueryableMemberCollection, IComp
             }
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Marten cannot support custom value types in Linq expression. Please query on either simple properties of the value type, or register a custom IMemberSource for this value type.");
     }
 

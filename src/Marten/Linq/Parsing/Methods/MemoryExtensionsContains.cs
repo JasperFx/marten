@@ -69,7 +69,7 @@ internal class MemoryExtensionsContains: IMethodCallParser
 
         if (memberCollection.MemberFor(collectionExpression) is not ICollectionMember collection)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten is not (yet) able to parse '{expression}' as part of a Contains() query for this member");
         }
 

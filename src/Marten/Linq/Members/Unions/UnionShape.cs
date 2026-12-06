@@ -73,7 +73,7 @@ internal sealed class UnionShape
     {
         if (_tests.TryGetValue(caseType, out var test)) return test;
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten cannot translate '{expression}' to SQL: {_refusals[caseType]} System.Text.Json writes a "
             + $"union as its bare case with no discriminator, so the stored JSON is all there is to tell "
             + $"{UnionType.ShortNameInCode()}'s cases apart. Give the case types distinct property names (or "

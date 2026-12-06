@@ -1,3 +1,5 @@
+using JasperFx;
+
 namespace Marten.Exceptions;
 
 /// <summary>
@@ -33,9 +35,16 @@ public class DefaultTenantUsageDisabledException: JasperFx.Events.DefaultTenantU
 {
     public DefaultTenantUsageDisabledException()
     {
+        HelpLink = MartenErrorReference.DefaultTenantUsageDisabled;
     }
 
     public DefaultTenantUsageDisabledException(string message): base(message)
     {
+        HelpLink = MartenErrorReference.DefaultTenantUsageDisabled;
     }
+
+    /// <summary>
+    ///     marten#6223: ends with a "See &lt;link&gt;" line pointing at the error reference page.
+    /// </summary>
+    public override string Message => ExceptionHelpLink.AppendTo(base.Message, HelpLink);
 }

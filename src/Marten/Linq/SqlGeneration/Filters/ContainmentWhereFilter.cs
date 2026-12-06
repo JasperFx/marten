@@ -46,7 +46,7 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
     public ContainmentWhereFilter(ICollectionMember collection, ISerializer serializer)
     {
         if (collection is DictionaryValuesMember)
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "Marten cannot (yet) support sub query filters against Dictionary<,>.Values. You will have to revert to using MatchesSql()");
 
         _locator = collection.JSONBLocator;
@@ -96,7 +96,7 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
         if (ancestorCollection is DictionaryValuesMember or IDictionaryMember ||
             ancestorCollection.Ancestors.Any(x => x is DictionaryValuesMember or IDictionaryMember))
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "Marten cannot (yet) support a sub query filter nested inside a dictionary member. You may need to resort to MatchesSql(), and using the PostgreSQL '#>' JSONPath operator. See https://www.postgresql.org/docs/current/functions-json.html");
         }
     }

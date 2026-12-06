@@ -69,7 +69,7 @@ internal abstract class StringComparisonParser: IMethodCallParser
 
         if (member == null || value == null)
         {
-            throw new BadLinqExpressionException("Marten was not able to create a string comparison for " + expression);
+            throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten was not able to create a string comparison for " + expression);
         }
 
         if (expression.Arguments.Last().Type == typeof(StringComparison))

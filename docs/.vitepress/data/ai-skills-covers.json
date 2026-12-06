@@ -1,0 +1,462 @@
+{
+  "BOBCAT001": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT023": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT024": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT027": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT028": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT029": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT030": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT031": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT032": [
+    "critterstack-sdd-bobcat-authoring",
+    "critterstack-sdd-bobcat-troubleshooting"
+  ],
+  "BOBCAT033": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT034": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT035": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT036": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT037": [
+    "critterstack-sdd-bobcat-authoring",
+    "critterstack-sdd-bobcat-troubleshooting"
+  ],
+  "BOBCAT038": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT039": [
+    "critterstack-sdd-bobcat-authoring",
+    "critterstack-sdd-bobcat-troubleshooting"
+  ],
+  "BOBCAT040": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT041": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT042": [
+    "critterstack-sdd-bobcat-authoring",
+    "critterstack-sdd-bobcat-troubleshooting"
+  ],
+  "BOBCAT043": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT044": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "BOBCAT045": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "Bobcat.CritterStack.ProjectionCatchUpTimeoutException": [
+    "critterstack-sdd-bobcat-authoring",
+    "critterstack-sdd-code-from-specs"
+  ],
+  "Bobcat.Engine.BadCellException": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "Bobcat.Engine.BobcatConfigurationException": [
+    "critterstack-sdd-bobcat-supervisor"
+  ],
+  "Bobcat.Engine.PendingSpecificationException": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "Bobcat.Engine.SpecAssertionException": [
+    "critterstack-sdd-bobcat-authoring",
+    "critterstack-sdd-bobcat-troubleshooting"
+  ],
+  "Bobcat.Engine.SpecCatastrophicException": [
+    "critterstack-sdd-bobcat-authoring",
+    "critterstack-sdd-bobcat-supervisor",
+    "wolverine-testing-with-aspire"
+  ],
+  "Bobcat.Engine.SpecCriticalException": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "Bobcat.Engine.SpecEnvironmentLostException": [
+    "critterstack-sdd-bobcat-authoring"
+  ],
+  "Bobcat.Runtime.PreflightException": [
+    "critterstack-sdd-bobcat-supervisor"
+  ],
+  "Fisher.Storage.DisabledTenantException": [
+    "critterstack-troubleshooting-multi-tenancy"
+  ],
+  "Fisher.Storage.TenantMigrationException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "Fisher.Storage.UnknownTenantException": [
+    "critterstack-troubleshooting-multi-tenancy"
+  ],
+  "JFXEVT002": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT003": [
+    "critterstack-troubleshooting-build-diagnostics",
+    "critterstack-troubleshooting-projections"
+  ],
+  "JFXEVT005": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT006": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT007": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT008": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT009": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT010": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT011": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT012": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT013": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT014": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT015": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT016": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT017": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT018": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JFXEVT900": [
+    "critterstack-troubleshooting-build-diagnostics"
+  ],
+  "JasperFx.BadLinqExpressionException": [
+    "critterstack-troubleshooting-linq",
+    "critterstack-unions"
+  ],
+  "JasperFx.CodeGeneration.CodeGenerationException": [
+    "wolverine-troubleshooting-service-location-codegen"
+  ],
+  "JasperFx.CodeGeneration.ExpectedTypeMissingException": [
+    "wolverine-troubleshooting-service-location-codegen"
+  ],
+  "JasperFx.CodeGeneration.GeneratorCompilationFailureException": [
+    "wolverine-troubleshooting-service-location-codegen"
+  ],
+  "JasperFx.CodeGeneration.MissingTypeException": [
+    "wolverine-troubleshooting-service-location-codegen"
+  ],
+  "JasperFx.CodeGeneration.UnResolvableVariableException": [
+    "wolverine-troubleshooting-service-location-codegen"
+  ],
+  "JasperFx.ConcurrencyException": [
+    "critterstack-troubleshooting-concurrency",
+    "marten-aggregate-handler-workflow"
+  ],
+  "JasperFx.DocumentAlreadyExistsException": [
+    "critterstack-troubleshooting-projections"
+  ],
+  "JasperFx.Events.ArchivedStreamException": [
+    "critterstack-troubleshooting-stream-identity",
+    "marten-archiving-and-stream-compaction"
+  ],
+  "JasperFx.Events.Daemon.ApplyEventException": [
+    "critterstack-projection-troubleshooting",
+    "critterstack-troubleshooting-projections"
+  ],
+  "JasperFx.Events.Daemon.CatchUpException": [
+    "critterstack-projection-troubleshooting",
+    "critterstack-troubleshooting-projections"
+  ],
+  "JasperFx.Events.Daemon.EventLoaderException": [
+    "critterstack-projection-troubleshooting",
+    "critterstack-troubleshooting-projections"
+  ],
+  "JasperFx.Events.Daemon.IdentityRebuildRefusedException": [
+    "marten-projections-single-stream"
+  ],
+  "JasperFx.Events.Daemon.ParkedLimitReachedException": [
+    "critterstack-projection-troubleshooting",
+    "critterstack-troubleshooting-projections",
+    "wolverine-integrations-critterwatch-projection-troubleshooting"
+  ],
+  "JasperFx.Events.Daemon.ProgressionProgressOutOfOrderException": [
+    "critterstack-projection-troubleshooting",
+    "critterstack-troubleshooting-projections",
+    "marten-advanced-async-daemon-deep-dive",
+    "wolverine-integrations-critterwatch-projection-troubleshooting",
+    "wolverine-testing-integration"
+  ],
+  "JasperFx.Events.Daemon.ShardStartException": [
+    "critterstack-projection-troubleshooting",
+    "critterstack-troubleshooting-projections"
+  ],
+  "JasperFx.Events.Daemon.ShardStopException": [
+    "critterstack-troubleshooting-projections"
+  ],
+  "JasperFx.Events.DcbConcurrencyException": [
+    "critterstack-troubleshooting-concurrency",
+    "marten-advanced-dynamic-consistency-boundary"
+  ],
+  "JasperFx.Events.DefaultTenantUsageDisabledException": [
+    "critterstack-troubleshooting-multi-tenancy"
+  ],
+  "JasperFx.Events.DuplicateNaturalKeyException": [
+    "critterstack-troubleshooting-concurrency",
+    "critterstack-troubleshooting-stream-identity"
+  ],
+  "JasperFx.Events.EmptyEventStreamException": [
+    "critterstack-troubleshooting-stream-identity"
+  ],
+  "JasperFx.Events.EventDeserializationFailureException": [
+    "critterstack-projection-troubleshooting",
+    "critterstack-troubleshooting-projections"
+  ],
+  "JasperFx.Events.EventStreamUnexpectedMaxEventIdException": [
+    "critterstack-troubleshooting-concurrency",
+    "marten-aggregate-handler-workflow"
+  ],
+  "JasperFx.Events.ExistingStreamIdCollisionException": [
+    "critterstack-troubleshooting-concurrency",
+    "critterstack-troubleshooting-stream-identity"
+  ],
+  "JasperFx.Events.NonExistentStreamException": [
+    "critterstack-troubleshooting-stream-identity"
+  ],
+  "JasperFx.Events.Projections.DuplicateSubscriptionNamesException": [
+    "critterstack-projection-troubleshooting",
+    "critterstack-troubleshooting-projections"
+  ],
+  "JasperFx.Events.Projections.InvalidEventToStartAggregateException": [
+    "critterstack-troubleshooting-projections"
+  ],
+  "JasperFx.Events.Projections.InvalidProjectionException": [
+    "critterstack-projection-troubleshooting",
+    "critterstack-troubleshooting-projections",
+    "critterstack-unions"
+  ],
+  "JasperFx.Events.StreamLockedException": [
+    "critterstack-troubleshooting-concurrency"
+  ],
+  "JasperFx.Events.UnknownEventTypeException": [
+    "critterstack-projection-troubleshooting",
+    "critterstack-troubleshooting-projections"
+  ],
+  "JasperFx.MultiTenancy.DisabledTenantException": [
+    "critterstack-troubleshooting-multi-tenancy"
+  ],
+  "JasperFx.MultiTenancy.UnknownTenantIdException": [
+    "critterstack-troubleshooting-multi-tenancy"
+  ],
+  "JasperFx.Resources.ResourceSetupException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "JasperFx.RuntimeCompiler.CodeGenerationException": [
+    "wolverine-troubleshooting-service-location-codegen"
+  ],
+  "Marten.Exceptions.AmbiguousFullTextIndexException": [
+    "critterstack-troubleshooting-linq"
+  ],
+  "Marten.Exceptions.ConcurrentUpdateException": [
+    "critterstack-troubleshooting-concurrency"
+  ],
+  "Marten.Exceptions.DefaultTenantUsageDisabledException": [
+    "critterstack-troubleshooting-multi-tenancy"
+  ],
+  "Marten.Exceptions.DocumentIdTypeMismatchException": [
+    "critterstack-troubleshooting-linq"
+  ],
+  "Marten.Exceptions.InvalidCompiledQueryException": [
+    "critterstack-troubleshooting-linq",
+    "wolverine-refactor-to-compiled-query"
+  ],
+  "Marten.Exceptions.InvalidStreamOperationException": [
+    "critterstack-troubleshooting-stream-identity"
+  ],
+  "Marten.Exceptions.MartenSchemaException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "Marten.Exceptions.SessionTransactionUnusableException": [
+    "critterstack-troubleshooting-concurrency"
+  ],
+  "Marten.Exceptions.StreamTypeMissingException": [
+    "critterstack-troubleshooting-stream-identity"
+  ],
+  "Polecat.Exceptions.SessionTransactionUnusableException": [
+    "critterstack-troubleshooting-concurrency"
+  ],
+  "Weasel.CommandLine.DatabaseApplyException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "Weasel.Core.InsufficientDatabasePrivilegeException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "Weasel.Core.Migrations.DatabaseValidationException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "Weasel.Core.Migrations.GlobalLockUnavailableException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "Weasel.Core.SchemaMigrationException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "Weasel.Postgresql.PostgresqlIdentifierInvalidException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "Weasel.Postgresql.PostgresqlIdentifierTooLongException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "Wolverine.AmazonSns.WolverineSnsTransportException": [
+    "wolverine-troubleshooting-transports"
+  ],
+  "Wolverine.AmazonSqs.SqsMessageTooLargeException": [
+    "wolverine-troubleshooting-transports"
+  ],
+  "Wolverine.AmazonSqs.WolverineSqsTransportException": [
+    "wolverine-troubleshooting-transports"
+  ],
+  "Wolverine.ApplyItemException": [
+    "wolverine-handlers-message-batching"
+  ],
+  "Wolverine.Configuration.InvalidListenerConfigurationException": [
+    "wolverine-troubleshooting-transports"
+  ],
+  "Wolverine.Configuration.InvalidServiceLocationException": [
+    "wolverine-troubleshooting-service-location-codegen"
+  ],
+  "Wolverine.Configuration.MissingNamedConnectionStringsException": [
+    "wolverine-integrations-aspire",
+    "wolverine-troubleshooting-transports"
+  ],
+  "Wolverine.EntityFrameworkCore.CrossTenantWriteException": [
+    "critterstack-troubleshooting-multi-tenancy"
+  ],
+  "Wolverine.Fisher.UnknownAggregateException": [
+    "critterstack-troubleshooting-stream-identity"
+  ],
+  "Wolverine.Http.WolverineRequiredException": [
+    "wolverine-troubleshooting-http"
+  ],
+  "Wolverine.InvalidHandlerException": [
+    "wolverine-troubleshooting-service-location-codegen"
+  ],
+  "Wolverine.Marten.UnknownAggregateException": [
+    "critterstack-troubleshooting-stream-identity"
+  ],
+  "Wolverine.Persistence.Durability.TenantDatabaseBrakedException": [
+    "critterstack-troubleshooting-multi-tenancy"
+  ],
+  "Wolverine.Persistence.Durability.TenantedInboxWriteException": [
+    "critterstack-troubleshooting-multi-tenancy"
+  ],
+  "Wolverine.Persistence.InvalidEntityLoadUsageException": [
+    "wolverine-handlers-declarative-persistence",
+    "wolverine-troubleshooting-service-location-codegen"
+  ],
+  "Wolverine.Persistence.MissingDeduplicationIdException": [
+    "wolverine-messaging-logical-deduplication"
+  ],
+  "Wolverine.Persistence.RequiredDataMissingException": [
+    "wolverine-handlers-declarative-persistence"
+  ],
+  "Wolverine.Persistence.Sagas.IndeterminateSagaStateIdException": [
+    "wolverine-handlers-sagas"
+  ],
+  "Wolverine.Persistence.Sagas.InvalidSagaException": [
+    "wolverine-handlers-sagas"
+  ],
+  "Wolverine.Persistence.Sagas.UnknownSagaException": [
+    "wolverine-handlers-sagas"
+  ],
+  "Wolverine.Polecat.UnknownAggregateException": [
+    "critterstack-troubleshooting-stream-identity"
+  ],
+  "Wolverine.Pulsar.InvalidPulsarUriException": [
+    "wolverine-troubleshooting-transports"
+  ],
+  "Wolverine.RDBMS.MultiTenancy.TenantPartitionException": [
+    "critterstack-troubleshooting-multi-tenancy"
+  ],
+  "Wolverine.RDBMS.MultiTenancy.UnpartitionedTenantTableException": [
+    "wolverine-handlers-efcore"
+  ],
+  "Wolverine.RDBMS.Polling.DatabaseBatchCommandException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "Wolverine.RDBMS.WolverineSchemaException": [
+    "critterstack-troubleshooting-schema-and-migrations"
+  ],
+  "Wolverine.Runtime.Handlers.AmbiguousHandlerChainException": [
+    "wolverine-troubleshooting-message-routing"
+  ],
+  "Wolverine.Runtime.Handlers.HandlerInvocationException": [
+    "wolverine-troubleshooting-message-routing"
+  ],
+  "Wolverine.Runtime.Handlers.MissingPreBuiltTypesException": [
+    "critterstack-arch-new-project-wolverine-cosmosdb",
+    "critterstack-arch-new-project-wolverine-efcore",
+    "critterstack-arch-new-project-wolverine-marten",
+    "critterstack-arch-new-project-wolverine-polecat",
+    "wolverine-migration-v6-to-v7",
+    "wolverine-observability-code-generation",
+    "wolverine-troubleshooting-service-location-codegen"
+  ],
+  "Wolverine.Runtime.Recurring.RecurringSchedulePausedException": [
+    "wolverine-messaging-recurring-schedules"
+  ],
+  "Wolverine.Runtime.RemoteInvocation.WolverineRequestReplyException": [
+    "wolverine-troubleshooting-transports"
+  ],
+  "Wolverine.Runtime.Routing.IndeterminateRoutesException": [
+    "critterstack-sdd-code-from-specs",
+    "wolverine-troubleshooting-message-routing"
+  ],
+  "Wolverine.SagaConcurrencyException": [
+    "critterstack-troubleshooting-concurrency",
+    "wolverine-handlers-sagas"
+  ],
+  "Wolverine.SignalR.InvalidWolverineSignalROperationException": [
+    "wolverine-troubleshooting-transports"
+  ],
+  "Wolverine.Transports.MessageTooLargeException": [
+    "wolverine-troubleshooting-transports"
+  ],
+  "Wolverine.Transports.Sending.SendRejectedException": [
+    "wolverine-integrations-nats",
+    "wolverine-troubleshooting-transports"
+  ],
+  "Wolverine.Transports.Sending.UnknownBrokerTenantException": [
+    "wolverine-troubleshooting-transports"
+  ]
+}

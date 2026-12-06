@@ -100,7 +100,7 @@ public class optimistic_concurrency_with_update_method: StoreContext<OptimisticC
                 await session2.SaveChangesAsync();
             });
 
-            ex.Message.ShouldBe($"Optimistic concurrency check failed for {typeof(CoffeeShop).FullName} #{doc1.Id}");
+            ex.Message.ShouldBe(JasperFx.ExceptionHelpLink.AppendTo($"Optimistic concurrency check failed for {typeof(CoffeeShop).FullName} #{doc1.Id}", JasperFx.ExceptionHelpLink.JasperFxErrorReference + "concurrency-exception"));
         }
     }
 
@@ -129,7 +129,7 @@ public class optimistic_concurrency_with_update_method: StoreContext<OptimisticC
                 await session2.SaveChangesAsync();
             });
 
-            ex.Message.ShouldBe($"Optimistic concurrency check failed for {typeof(CoffeeShop).FullName} #{doc1.Id}");
+            ex.Message.ShouldBe(JasperFx.ExceptionHelpLink.AppendTo($"Optimistic concurrency check failed for {typeof(CoffeeShop).FullName} #{doc1.Id}", JasperFx.ExceptionHelpLink.JasperFxErrorReference + "concurrency-exception"));
         }
     }
 

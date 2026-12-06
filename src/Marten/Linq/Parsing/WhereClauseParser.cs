@@ -183,7 +183,7 @@ public class WhereClauseParser: ExpressionVisitor
                 break;
 
             default:
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     $"Unsupported expression type '{node.NodeType}' in binary expression");
         }
 

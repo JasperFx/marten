@@ -43,7 +43,7 @@ internal class ElementComparisonFilter: ISqlFragment, ICollectionAware
         {
             "=" => ContainmentWhereFilter.ForValue(member, Value, serializer),
             "!=" => (ICollectionAwareFilter)ContainmentWhereFilter.ForValue(member, Value, serializer).Reverse(),
-            _ => throw new BadLinqExpressionException(
+            _ => throw Marten.Exceptions.MartenErrorReference.BadLinq(
                                 $"Marten does not (yet) support the {Op} operator in element member queries"),
         };
     }

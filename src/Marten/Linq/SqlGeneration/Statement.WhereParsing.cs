@@ -107,7 +107,7 @@ public abstract partial class Statement: IWhereFragmentHolder
         if (Wheres.OfType<ISubQueryFilter>().Any() ||
             Wheres.OfType<CompoundWhereFragment>().Any(x => x.Children.OfType<ISubQueryFilter>().Any()))
         {
-            throw new BadLinqExpressionException("Sub Query filters are not supported for this operation");
+            throw Marten.Exceptions.MartenErrorReference.BadLinq("Sub Query filters are not supported for this operation");
         }
     }
 }

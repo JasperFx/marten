@@ -71,7 +71,7 @@ internal class DictionaryValuesContainFilter: ISqlFragment, ICollectionAware, IC
 
     public IEnumerable<DictionaryValueUsage> Values()
     {
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "The Dictionary.Values.Contains() queries are not (yet) supported in compiled queries");
     }
 

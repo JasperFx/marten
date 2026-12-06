@@ -118,7 +118,7 @@ internal class GroupBySelectParser: ExpressionVisitor
         if (_hasStarted)
         {
             // Nested new expression - not supported for now
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "Marten does not support nested constructors in GroupBy projections");
         }
 
@@ -165,7 +165,7 @@ internal class GroupBySelectParser: ExpressionVisitor
             {
                 // g.Key for composite key - this shouldn't happen directly in a well-formed projection
                 // But if it does, we can't represent the whole anonymous key as a single SQL expression
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "Cannot select the entire composite GroupBy key directly. Access individual key members like g.Key.Color instead.");
             }
 
@@ -204,7 +204,7 @@ internal class GroupBySelectParser: ExpressionVisitor
                 return node;
             }
 
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Unknown composite key member '{memberName}' in GroupBy projection");
         }
 
@@ -314,7 +314,7 @@ internal class GroupBySelectParser: ExpressionVisitor
         var lambda = ExtractLambda(expr);
         if (lambda == null)
         {
-            throw new BadLinqExpressionException("Expected a lambda predicate in GroupBy aggregate");
+            throw Marten.Exceptions.MartenErrorReference.BadLinq("Expected a lambda predicate in GroupBy aggregate");
         }
 
         // Keep the existing single boolean member support over CTE-aliased joins.
@@ -325,17 +325,17 @@ internal class GroupBySelectParser: ExpressionVisitor
                 return new BooleanFieldIsTrue(_memberFor(lambda.Body));
             }
 
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "Marten only supports single boolean member predicates in GroupBy aggregates over a GroupJoin");
         }
 
         var holder = new ChildCollectionWhereClause();
         new WhereClauseParser(_options, _collection, holder).Visit(lambda.Body);
-        var fragment = holder.Fragment ?? throw new BadLinqExpressionException(
+        var fragment = holder.Fragment ?? throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Unsupported predicate '{lambda.Body}' in GroupBy aggregate");
         if (GroupBySqlFragment.EnumerateFragments(fragment).OfType<ISubQueryFilter>().Any())
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "Sub Query filters are not supported in GroupBy aggregate predicates");
         }
 
@@ -371,7 +371,7 @@ internal class GroupBySelectParser: ExpressionVisitor
                 return orderingFor(ScalarFragment, ordering, "the projected value");
             }
 
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "Cannot order a scalar GroupBy projection by anything but the projected value itself. " +
                 "Use OrderBy(x => x), or project an object with Select(g => new { ... }) and order by one of its members.");
         }
@@ -379,7 +379,7 @@ internal class GroupBySelectParser: ExpressionVisitor
         var memberName = ordering.MemberName ?? getProjectedMemberName(ordering.Expression);
         if (!NewObject.Members.TryGetValue(memberName, out var projection))
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Cannot order a GroupBy projection by '{memberName}' because it is not a projected member");
         }
 
@@ -406,7 +406,7 @@ internal class GroupBySelectParser: ExpressionVisitor
                     ordering.Direction == OrderingDirection.Desc ? " desc" : string.Empty);
 
             default:
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     $"Cannot order a GroupBy projection by '{description}' because its SQL expression is not sortable");
         }
     }
@@ -422,7 +422,7 @@ internal class GroupBySelectParser: ExpressionVisitor
             return member.Member.Name;
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Invalid OrderBy() expression '{expression}' after a GroupBy projection");
     }
 
@@ -526,7 +526,7 @@ internal class HavingExpressionResolver
             return ResolveBinary(binary);
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Marten only supports binary comparison expressions in GroupBy HAVING clauses");
     }
 
@@ -555,7 +555,7 @@ internal class HavingExpressionResolver
             ExpressionType.GreaterThanOrEqual => ">=",
             ExpressionType.LessThan => "<",
             ExpressionType.LessThanOrEqual => "<=",
-            _ => throw new BadLinqExpressionException(
+            _ => throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Unsupported comparison operator '{binary.NodeType}' in GroupBy HAVING clause")
         };
 
@@ -571,7 +571,7 @@ internal class HavingExpressionResolver
         if (expr is MethodCallExpression method)
         {
             return HavingOperand.ForSql(ResolveAggregateCall(method)
-                                        ?? throw new BadLinqExpressionException(
+                                        ?? throw Marten.Exceptions.MartenErrorReference.BadLinq(
                                             $"Unsupported method '{method.Method.Name}' in GroupBy HAVING clause"));
         }
 
@@ -586,7 +586,7 @@ internal class HavingExpressionResolver
         {
             if (_isCompositeKey)
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "Cannot use composite key directly in HAVING clause");
             }
 
@@ -599,7 +599,7 @@ internal class HavingExpressionResolver
             return HavingOperand.ForValue(c.Value);
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Unsupported expression type '{expr.NodeType}' in GroupBy HAVING clause");
     }
 

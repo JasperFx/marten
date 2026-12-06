@@ -53,7 +53,7 @@ internal class ChildDocumentAtIndex: QueryableMember, IQueryableMemberCollection
             }
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten can only compare an indexed collection element to null directly — query on its members instead, e.g. x.Children[{((ArrayIndexMember)Member).Index}].Name");
     }
 
@@ -89,7 +89,7 @@ internal class ChildDocumentAtIndex: QueryableMember, IQueryableMemberCollection
         var innerType = ElementType == typeof(string) ? null : ElementType.DetermineElementType();
         if (innerType == null || ElementType.Closes(typeof(IDictionary<,>)))
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot index into an element of type {ElementType.FullNameInCode()}");
         }
 

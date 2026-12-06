@@ -45,7 +45,7 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
     public Type KeyType => typeof(TKey);
 
     public IQueryableMember Element =>
-        throw new BadLinqExpressionException("Marten cannot (yet) support queries against dictionary pairs");
+        throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten cannot (yet) support queries against dictionary pairs");
 
     public ISqlFragment IsEmpty { get; }
     public ISqlFragment NotEmpty { get; }
@@ -85,12 +85,12 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
         }
         else if (constant.Value is Dictionary<string, object> raw)
         {
-            throw new BadLinqExpressionException("Marten can not (yet) support value " + constant.Value +
+            throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten can not (yet) support value " + constant.Value +
                                                  " in a search involving a nested dictionary member. You may need to resort to MatchesSql(), and using the PostgreSQL '#>' JSONPath operator. See https://www.postgresql.org/docs/12/functions-json.html");
         }
         else
         {
-            throw new BadLinqExpressionException("Marten can not (yet) support value " + constant.Value +
+            throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten can not (yet) support value " + constant.Value +
                                                  " in a search involving a dictionary member");
         }
     }
@@ -104,13 +104,13 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
     Statement ICollectionMember.AttachSelectManyStatement(CollectionUsage collectionUsage, IStorageSession session,
         SelectorStatement parentStatement, QueryStatistics statistics)
     {
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Sorry, Marten can not (yet) explode dictionary pairs in a LINQ SelectMany() expression, you will have to do that in memory");
     }
 
     ISelectClause ICollectionMember.BuildSelectClauseForExplosion(string fromObject)
     {
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Sorry, Marten can not (yet) explode dictionary pairs in a LINQ SelectMany() expression, you will have to do that in memory");
     }
 
@@ -133,19 +133,19 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
             }
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten does not (yet) support the expression '{body}' within a Dictionary.Any() clause");
     }
 
     IComparableMember ICollectionMember.ParseComparableForCount(Expression body)
     {
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Marten does not (yet) support complex Count() queries against dictionaries");
     }
 
     ISqlFragment ICollectionMember.ParseWhereForAll(MethodCallExpression body, IReadOnlyStoreOptions options)
     {
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Querying against dictionaries with the All() operator is not (yet) supported");
     }
 

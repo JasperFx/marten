@@ -25,10 +25,12 @@ public class AmbiguousFullTextIndexException: MartenException
 {
     public AmbiguousFullTextIndexException(string message): base(message)
     {
+        HelpLink = MartenErrorReference.AmbiguousFullTextIndex;
     }
 
     public AmbiguousFullTextIndexException(string message, Exception innerException): base(message,
         innerException)
     {
+        HelpLink = MartenErrorReference.AmbiguousFullTextIndex;
     }
 }

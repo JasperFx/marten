@@ -148,13 +148,13 @@ internal class DictionaryValuesMember : QueryableMember, ICollectionMember, IVal
 
     public IComparableMember ParseComparableForCount(Expression body)
     {
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Marten does not (yet) support Comparing the Count against Dictionary pair collections");
     }
 
     public ISqlFragment ParseWhereForAll(MethodCallExpression body, IReadOnlyStoreOptions options)
     {
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Marten does not (yet) support All() operators against Dictionary pair collections");
     }
 
@@ -173,7 +173,7 @@ internal class DictionaryValuesMember : QueryableMember, ICollectionMember, IVal
             return new DictionaryValuesContainFilter(_parent, options.Serializer(), constant2);
         }
 
-        throw new BadLinqExpressionException($"Marten does not (yet) support Contains() parsing for '{body}'");
+        throw Marten.Exceptions.MartenErrorReference.BadLinq($"Marten does not (yet) support Contains() parsing for '{body}'");
     }
 
     public ISqlFragment IsEmpty => _parent.IsEmpty;

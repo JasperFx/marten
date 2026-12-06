@@ -24,7 +24,10 @@ public class Bug_1473_warn_about_custom_value_types_in_linq : IntegrationContext
                 .ToListAsync();
         });
 
-        ex.Message.ShouldBe("Marten cannot support custom value types in Linq expression. Please query on either simple properties of the value type, or register a custom IMemberSource for this value type.");
+        // #6223: the message ends with a link to the error reference page
+        ex.Message.ShouldBe(JasperFx.ExceptionHelpLink.AppendTo(
+            "Marten cannot support custom value types in Linq expression. Please query on either simple properties of the value type, or register a custom IMemberSource for this value type.",
+            Marten.Exceptions.MartenErrorReference.BadLinqExpression));
     }
 }
 

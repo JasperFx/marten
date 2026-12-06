@@ -227,6 +227,57 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
     /// </summary>
     public bool UseVersionFromMatchingStream { get; set; }
 
+    private MemberInfo? _streamVersionMember;
+    private bool _streamVersionMemberResolved;
+
+    /// <summary>
+    /// #6230. The aggregate's own version member (an int or long member marked with a version attribute, or
+    /// named <c>Version</c>, the convention JasperFx's <c>AggregateVersioning</c> writes the stream version
+    /// into) for a document whose <c>mt_version</c> is the stream's version (<see cref="UseVersionFromMatchingStream"/>)
+    /// and that maps no revision member of its own. Under quick append the server sets <c>mt_version</c> from
+    /// <c>mt_streams</c> while the projected document carries version 0, so reads copy <c>mt_version</c> onto
+    /// this member. Null when there is nothing to copy onto, or when a revision member already does it.
+    /// </summary>
+    internal MemberInfo? StreamVersionMember
+    {
+        get
+        {
+            if (!UseVersionFromMatchingStream || Metadata.Revision.Member != null) return null;
+
+            if (!_streamVersionMemberResolved)
+            {
+                _streamVersionMember = findAggregateVersionMember(DocumentType);
+                _streamVersionMemberResolved = true;
+            }
+
+            return _streamVersionMember;
+        }
+    }
+
+    // Mirrors JasperFx.Events.Aggregation.AggregateVersioning<T>: a writable int or long property, or an int or long
+    // field, marked with an IVersionAttribute first; otherwise the one named "version" without [JasperFxIgnore]
+    [UnconditionalSuppressMessage("Trimming", "IL2070",
+        Justification = "The document type of a registered aggregate projection is preserved by its registration, as AggregateVersioning<T> assumes for the same members.")]
+    private static MemberInfo? findAggregateVersionMember(Type documentType)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        var props = documentType.GetProperties(flags)
+            .Where(x => x.CanWrite)
+            .Where(x => x.PropertyType == typeof(int) || x.PropertyType == typeof(long))
+            .OfType<MemberInfo>();
+
+        var fields = documentType.GetFields(flags)
+            .Where(x => x.FieldType == typeof(int) || x.FieldType == typeof(long))
+            .OfType<MemberInfo>();
+
+        var members = props.Concat(fields).ToArray();
+
+        return members.FirstOrDefault(x => x.GetCustomAttributes().OfType<IVersionAttribute>().Any())
+               ?? members.FirstOrDefault(x =>
+                   x.Name.EqualsIgnoreCase("version") && !x.HasAttribute<JasperFxIgnoreAttribute>());
+    }
+
     public HiloSettings HiloSettings
     {
         get => _hiloSettings;

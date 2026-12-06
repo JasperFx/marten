@@ -183,7 +183,7 @@ public class DuplicatedField: IQueryableMember, IComparableMember, IHasChildrenM
             {
                 "=" => new IsNullFilter(this),
                 "!=" => new IsNotNullFilter(this),
-                _ => throw new BadLinqExpressionException(
+                _ => throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     $"Can only compare property {MemberName} by '=' or '!=' with null value")
             };
         }
@@ -250,11 +250,11 @@ public class DuplicatedField: IQueryableMember, IComparableMember, IHasChildrenM
                 },
                 // #5941
                 nameof(string.Length) when member is PropertyInfo => new StringLengthMember(this),
-                _ => throw new BadLinqExpressionException($"Marten does not (yet) support the method {member.Name} in duplicated field querying")
+                _ => throw Marten.Exceptions.MartenErrorReference.BadLinq($"Marten does not (yet) support the method {member.Name} in duplicated field querying")
             };
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten does not (yet) support the method {member.Name} in duplicated field querying");
     }
 

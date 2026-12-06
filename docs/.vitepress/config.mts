@@ -349,6 +349,24 @@ const config: UserConfig<DefaultTheme.Config> = {
           ]
         },
         {
+          text: 'Error Reference',
+          collapsed: true,
+          items: [
+            { text: 'Overview', link: '/errors/' },
+            { text: 'BadLinqExpressionException', link: '/errors/bad-linq-expression-exception' },
+            { text: 'MartenCommandException', link: '/errors/marten-command-exception' },
+            { text: 'ConcurrentUpdateException', link: '/errors/concurrent-update-exception' },
+            { text: 'SessionTransactionUnusableException', link: '/errors/session-transaction-unusable-exception' },
+            { text: 'MartenSchemaException', link: '/errors/marten-schema-exception' },
+            { text: 'DocumentIdTypeMismatchException', link: '/errors/document-id-type-mismatch-exception' },
+            { text: 'InvalidCompiledQueryException', link: '/errors/invalid-compiled-query-exception' },
+            { text: 'AmbiguousFullTextIndexException', link: '/errors/ambiguous-full-text-index-exception' },
+            { text: 'DefaultTenantUsageDisabledException', link: '/errors/default-tenant-usage-disabled-exception' },
+            { text: 'InvalidStreamOperationException', link: '/errors/invalid-stream-operation-exception' },
+            { text: 'StreamTypeMissingException', link: '/errors/stream-type-missing-exception' }
+          ]
+        },
+        {
           text: 'Scenarios',
           collapsed: true,
           items: [
