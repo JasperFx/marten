@@ -30,7 +30,7 @@ internal class DeletedSinceParser: IMethodCallParser
         var documentType = memberCollection as DocumentQueryableMemberCollection;
         if (documentType == null)
         {
-            throw new BadLinqExpressionException($"{_method.Name} can only be used to query against documents");
+            throw Marten.Exceptions.MartenErrorReference.BadLinq($"{_method.Name} can only be used to query against documents");
         }
 
         var argument = expression.Arguments[0];

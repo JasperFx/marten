@@ -122,7 +122,7 @@ internal class DuplicatedArrayField: DuplicatedField, ICollectionMember, IQuerya
 
     public IComparableMember ParseComparableForCount(Expression body)
     {
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "Marten does not (yet) support Linq filters within the Count() expression of a scalar value collection");
     }
 

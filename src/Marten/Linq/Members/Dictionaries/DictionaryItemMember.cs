@@ -50,7 +50,7 @@ internal class DictionaryItemMember<TKey, TValue>: QueryableMember, IComparableM
             var valueType = value.GetType();
             if (valueType.IsEnum)
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "Marten does not (yet) support enumeration values as Dictionary values");
             }
 

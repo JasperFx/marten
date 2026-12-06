@@ -190,7 +190,7 @@ internal sealed class UnionMember: QueryableMember, IComparableMember
     {
         if (options.Serializer() is not SystemTextJsonSerializer serializer)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot query the union member {member.DeclaringType?.ShortNameInCode()}.{member.Name} "
                 + $"({unionType.ShortNameInCode()}) with the {options.Serializer().GetType().ShortNameInCode()}: "
                 + "only System.Text.Json writes a C# union as its bare active case, which is what the SQL for a "
@@ -199,7 +199,7 @@ internal sealed class UnionMember: QueryableMember, IComparableMember
 
         if (parent is RootMember || parent.Ancestors.Any(x => x is RootMember))
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot translate the union member {member.DeclaringType?.ShortNameInCode()}.{member.Name} "
                 + "inside a child collection predicate, which Marten may render as JSONPath or containment where "
                 + "the union's case cannot be tested. Query the union on the document itself, or materialize the "
@@ -237,7 +237,7 @@ internal sealed class UnionMember: QueryableMember, IComparableMember
             return _value ??= new UnionValueMember(this);
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten cannot translate the member {UnionType.ShortNameInCode()}.{member.Name}: reach the union's "
             + "active case through Value, as x.Member.Value is Case or ((Case)x.Member.Value).Name.");
     }
@@ -256,7 +256,7 @@ internal sealed class UnionMember: QueryableMember, IComparableMember
         => throw UnionMembers.RefuseKey(ordering.Expression?.ToString() ?? MemberName, "in an ordering");
 
     public override string SelectorForDuplication(string pgType)
-        => throw new BadLinqExpressionException(
+        => throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten cannot duplicate the union member {MemberName} into a column: it is stored as its active case, "
             + "whichever that is.");
 
@@ -269,7 +269,7 @@ internal sealed class UnionMember: QueryableMember, IComparableMember
         var cases = Shape.CasesMatching(tested);
         if (cases.Count == 0)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot translate '{expression}' to SQL: {tested.ShortNameInCode()} is not a case of "
                 + $"{UnionType.ShortNameInCode()}, whose cases are "
                 + $"{Shape.CaseTypes.Select(x => x.ShortNameInCode()).Join(", ")}.");
@@ -303,7 +303,7 @@ internal sealed class UnionMember: QueryableMember, IComparableMember
         {
             if (caseType.IsEnum)
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     $"Marten cannot translate '{cast.Expression}' to SQL: reading an enum case of a union is not "
                     + "supported. Test the case instead (x.Member.Value is " + caseType.ShortNameInCode() + ").");
             }

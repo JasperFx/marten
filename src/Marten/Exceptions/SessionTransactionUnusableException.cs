@@ -39,5 +39,6 @@ public class SessionTransactionUnusableException: MartenException
         $"This session cannot be used any further: {reason} See the inner exception for the original failure.",
         cause)
     {
+        HelpLink = MartenErrorReference.SessionTransactionUnusable;
     }
 }

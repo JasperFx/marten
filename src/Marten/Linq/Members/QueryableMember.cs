@@ -68,7 +68,7 @@ public abstract class QueryableMember: IQueryableMember, IHasChildrenMembers
             return _hasValue;
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten does not (yet) support member {MemberType.ShortNameInCode()}.{member.Name}");
     }
 

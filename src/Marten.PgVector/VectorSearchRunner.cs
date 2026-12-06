@@ -317,7 +317,7 @@ internal static class VectorSearchRunner
 
             var parsed = holder.Fragments.Count switch
             {
-                0 => throw new BadLinqExpressionException(
+                0 => throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "The filter expression did not produce a WHERE clause at all."),
                 1 => holder.Fragments[0],
                 _ => CompoundWhereFragment.And(holder.Fragments)
@@ -329,7 +329,7 @@ internal static class VectorSearchRunner
             // than emitting SQL that silently means something else.
             if (parsed.ContainsAny<ISubQueryFilter>())
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     "A filter using a sub-query over a child collection is not supported by vector or "
                     + "hybrid search. Filter on a member of the document itself, or duplicate the value "
                     + "you need to filter on.");

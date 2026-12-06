@@ -81,7 +81,7 @@ internal class EnumerableContains: IMethodCallParser
 
         if (collection == null)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten is not (yet) able to parse '{expression}' as part of a Contains() query for this member");
         }
 
@@ -145,7 +145,7 @@ internal class HashSetEnumerableContains: IMethodCallParser
 
         if (collection == null)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten is not (yet) able to parse '{expression}' as part of a Contains() query for this member");
         }
 

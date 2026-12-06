@@ -51,8 +51,10 @@ public class Bug_5473_redacted_concurrency_detail
         ex.Id.ShouldBe(streamId);
 
         // Expected/Actual are not properties on the lifted type; they only reach the message.
-        ex.Message.ShouldBe(
-            $"Unexpected starting version number for event stream '{streamId}', expected 3 but was 4");
+        // JasperFx 3.21.0 (jasperfx#1341): the shared exception's message ends with its error reference link
+        ex.Message.ShouldBe(JasperFx.ExceptionHelpLink.AppendTo(
+            $"Unexpected starting version number for event stream '{streamId}', expected 3 but was 4",
+            JasperFx.ExceptionHelpLink.JasperFxErrorReference + "event-stream-unexpected-max-event-id-exception"));
     }
 
     [Fact]

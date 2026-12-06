@@ -39,7 +39,7 @@ internal class RegexIsMatch: IMethodCallParser
 
         if (pattern == null)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten needs a constant (or query-time resolvable) pattern for Regex.IsMatch(): '{expression}'");
         }
 
@@ -52,7 +52,7 @@ internal class RegexIsMatch: IMethodCallParser
             var unsupported = regexOptions & ~RegexOptions.IgnoreCase;
             if (unsupported != RegexOptions.None)
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     $"Marten can only translate RegexOptions.IgnoreCase to SQL, not '{unsupported}'");
             }
         }

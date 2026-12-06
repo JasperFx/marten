@@ -110,7 +110,7 @@ internal partial class LinqQueryParser: ExpressionVisitor, ILinqQuery
             return Visit(node.Arguments[0]);
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Marten does not (yet) support Linq operator '{node.Method.Name}'.{LinqRefusals.EscapeHatches}");
     }
 }

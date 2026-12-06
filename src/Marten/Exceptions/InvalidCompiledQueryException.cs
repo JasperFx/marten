@@ -12,10 +12,12 @@ public class InvalidCompiledQueryException: MartenException
 
     public InvalidCompiledQueryException(string message): base(message)
     {
+        HelpLink = MartenErrorReference.InvalidCompiledQuery;
     }
 
     public InvalidCompiledQueryException(string message, Exception innerException): base(message, innerException)
     {
+        HelpLink = MartenErrorReference.InvalidCompiledQuery;
     }
 
     protected InvalidCompiledQueryException(SerializationInfo info, StreamingContext context): base(info, context)

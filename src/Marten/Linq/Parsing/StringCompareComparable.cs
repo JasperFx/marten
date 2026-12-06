@@ -27,7 +27,7 @@ internal class StringCompareComparable: IComparableMember
         }
         else
         {
-            throw new BadLinqExpressionException("string.Compare must be compared to 0");
+            throw Marten.Exceptions.MartenErrorReference.BadLinq("string.Compare must be compared to 0");
         }
     }
 }

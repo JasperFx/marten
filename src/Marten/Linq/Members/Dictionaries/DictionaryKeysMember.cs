@@ -102,7 +102,7 @@ internal class DictionaryKeysMember: QueryableMember, ICollectionMember, IValueC
 
     public ISqlFragment ParseWhereForAll(MethodCallExpression body, IReadOnlyStoreOptions options)
     {
-        throw new BadLinqExpressionException("Marten does not (yet) support Dictionary.Keys.All() in LINQ queries");
+        throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten does not (yet) support Dictionary.Keys.All() in LINQ queries");
     }
 
     public ISqlFragment ParseWhereForContains(MethodCallExpression body, IReadOnlyStoreOptions options)

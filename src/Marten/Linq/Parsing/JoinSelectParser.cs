@@ -105,7 +105,7 @@ internal class JoinSelectParser: ExpressionVisitor
         var classification = ClassifyMemberAccess(body);
         if (classification == null)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "Marten cannot translate this GroupJoin/SelectMany result selector. Project into an "
                 + "anonymous type or record (for example (x, o) => new { x.c.Id, o.Amount }) for shapes "
                 + "other than a single outer/inner member access.");

@@ -72,7 +72,7 @@ internal class SimpleExpression: ExpressionVisitor
                 }
                 catch (Exception e)
                 {
-                    throw new BadLinqExpressionException($"Whoa pardner, Marten could not parse '{expression}' with the SimpleExpression construct", e);
+                    throw Marten.Exceptions.MartenErrorReference.BadLinq($"Whoa pardner, Marten could not parse '{expression}' with the SimpleExpression construct", e);
                 }
                 break;
         }
@@ -155,7 +155,7 @@ internal class SimpleExpression: ExpressionVisitor
 
         if (Member == null)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Unsupported binary value expression in a Where() clause. {_expression} {op} {right._expression}");
         }
 
@@ -185,7 +185,7 @@ internal class SimpleExpression: ExpressionVisitor
         }
 
 
-        throw new BadLinqExpressionException("Unsupported binary value expression in a Where() clause");
+        throw Marten.Exceptions.MartenErrorReference.BadLinq("Unsupported binary value expression in a Where() clause");
     }
 
 
@@ -227,7 +227,7 @@ internal class SimpleExpression: ExpressionVisitor
                 return null;
 
             default:
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     $"Unsupported nested operator '{node.NodeType}' as an operand in a binary expression");
         }
     }
@@ -279,7 +279,7 @@ internal class SimpleExpression: ExpressionVisitor
                 return null;
         }
 
-        throw new BadLinqExpressionException($"Marten can not (yet) support the Linq expression '{node}'");
+        throw Marten.Exceptions.MartenErrorReference.BadLinq($"Marten can not (yet) support the Linq expression '{node}'");
     }
 
     protected override Expression VisitMember(MemberExpression node)
@@ -385,7 +385,7 @@ internal class SimpleExpression: ExpressionVisitor
                 return null;
             }
 
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot translate the {node.Method.Name}() aggregate over this collection: '{node}'");
         }
 
@@ -449,7 +449,7 @@ internal class SimpleExpression: ExpressionVisitor
             return new CommandParameter(Constant.Value);
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Simple expression '{_expression}' does not refer to either a simple queryable member or a constant value");
     }
 }

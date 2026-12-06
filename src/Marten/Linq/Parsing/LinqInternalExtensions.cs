@@ -94,7 +94,7 @@ public static class LinqInternalExtensions
         var members = MemberFinder.Determine(expression);
         if (members.Length == 0)
         {
-            throw new BadLinqExpressionException("Unable to find any queryable members in expression " + expression);
+            throw Marten.Exceptions.MartenErrorReference.BadLinq("Unable to find any queryable members in expression " + expression);
         }
 
         var member = collection.FindMember(members[0]);
@@ -107,7 +107,7 @@ public static class LinqInternalExtensions
             }
             else
             {
-                throw new BadLinqExpressionException("Marten can not (yet) deal with " + expression);
+                throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten can not (yet) deal with " + expression);
             }
         }
 
@@ -153,7 +153,7 @@ public static class LinqInternalExtensions
         var members = MemberFinder.Determine(expression, invalidExpression);
         if (members.Length == 0)
         {
-            throw new BadLinqExpressionException("Unable to find any queryable members in expression " + expression);
+            throw Marten.Exceptions.MartenErrorReference.BadLinq("Unable to find any queryable members in expression " + expression);
         }
 
         var member = collection.FindMember(members[0]);
@@ -166,7 +166,7 @@ public static class LinqInternalExtensions
             }
             else
             {
-                throw new BadLinqExpressionException("Marten can not (yet) deal with " + expression);
+                throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten can not (yet) deal with " + expression);
             }
         }
 
@@ -184,7 +184,7 @@ public static class LinqInternalExtensions
                 return valueCollection.Element;
             }
 
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot derive a queryable member from an empty member chain against {collection}");
         }
 
@@ -197,7 +197,7 @@ public static class LinqInternalExtensions
             }
             else
             {
-                throw new BadLinqExpressionException("Marten does not (yet) support using member chain: " +
+                throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten does not (yet) support using member chain: " +
                                                      members.Select(x => x.Name).Join("."));
             }
         }
@@ -279,7 +279,7 @@ public static class LinqInternalExtensions
 
         var simple = new SimpleExpression(collection, expression);
         return simple.Member ??
-               throw new BadLinqExpressionException(
+               throw Marten.Exceptions.MartenErrorReference.BadLinq(
                    $"Marten cannot translate '{expression}' to a member of the document");
     }
 
@@ -303,7 +303,7 @@ public static class LinqInternalExtensions
             return collection.MemberFor(expression);
         }
 
-        throw new BadLinqExpressionException("Marten does not (yet) know how to process a Linq value for " +
+        throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten does not (yet) know how to process a Linq value for " +
                                              expression);
     }
 
@@ -539,7 +539,7 @@ public static class LinqInternalExtensions
         if (freeParameterFinder.Found != null)
         {
             var p = freeParameterFinder.Found;
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot reduce the expression '{expression}' to a constant because it references the free parameter '{p.Name}' of type '{p.Type.Name}'. This usually indicates a Linq parser issue at the call site.");
         }
 
@@ -561,7 +561,7 @@ public static class LinqInternalExtensions
             // Same contract as the FastExpressionCompiler path below: a value that cannot be read
             // (a null receiver in `where x.Id == someNullObject.Id`, a throwing getter) is a bad
             // Linq expression, not an internal reflection failure.
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "Error while trying to find a value for the Linq expression " + expression, e);
         }
 
@@ -576,7 +576,7 @@ public static class LinqInternalExtensions
         }
         catch (Exception e)
         {
-            throw new BadLinqExpressionException(
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 "Error while trying to find a value for the Linq expression " + expression, e);
         }
     }

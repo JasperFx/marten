@@ -113,7 +113,7 @@ public class ValueTypeMember<TOuter, TInner>: SimpleCastMember, IValueTypeMember
             return list.ToArray();
         }
 
-        throw new BadLinqExpressionException("Marten can not (yet) perform this query");
+        throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten can not (yet) perform this query");
     }
 
     public ISelectClause BuildSelectClause(string fromObject)

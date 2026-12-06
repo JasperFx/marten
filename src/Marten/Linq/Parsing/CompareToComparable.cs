@@ -24,7 +24,7 @@ internal class CompareToComparable: IComparableMember
             return _left.CompareTo(_right, op);
         }
 
-        throw new BadLinqExpressionException(
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
             "string.CompareTo() must be compared to 0 (e.g., x.Name.CompareTo(\"A\") > 0)");
     }
 }

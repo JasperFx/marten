@@ -64,7 +64,7 @@ internal class SimpleEqualsParser: IMethodCallParser
         {
             if (!rightType.CanBeCastTo(leftType))
             {
-                throw new BadLinqExpressionException(
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                     $"Mismatched types in Equals() usage in expression '{expression}'");
             }
         }

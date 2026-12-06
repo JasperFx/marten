@@ -10,6 +10,7 @@ public class MartenSchemaException: MartenException
     public MartenSchemaException(object subject, string ddl, Exception inner): base(
         $"DDL Execution for '{subject}' Failed!\n\n{ddl}", inner)
     {
+        HelpLink = MartenErrorReference.MartenSchema;
     }
 
 #if SERIALIZE
