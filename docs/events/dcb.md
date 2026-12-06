@@ -168,6 +168,9 @@ await theSession.SaveChangesAsync();
 
 Events can have multiple tags of different types. Tags are persisted to their respective tag tables in the same transaction as the event.
 
+A tag has to be of a registered tag type. Since 10.0, `WithTag()` with a type you never registered throws when the
+event is appended, instead of saving the event and silently dropping a tag the store has nowhere to put.
+
 ### Tag Rules <Badge type="tip" text="9.30" /> {#tag-rules}
 
 Tagging every event at its call site is a rule nothing enforces, and a forgotten tag is not an error to a
@@ -221,6 +224,38 @@ opts.Events.TagEventsBy(data => data switch
 
 Return an empty sequence to leave an event untagged. The rule receives the event body: the stream is
 assigned after the event is built, so it is not available here.
+
+### Tag Members with `[DcbTag]` <Badge type="tip" text="10.0" /> {#dcb-tag-attribute}
+
+When the identifiers are already members of the event, of the tag types themselves, mark them with `[DcbTag]` and
+leave out the rule:
+
+<!-- snippet: sample_dcb_tag_members -->
+<a id='snippet-sample_dcb_tag_members'></a>
+```cs
+public record StudentEnrolledInCourse(
+    [property: DcbTag] EnrollmentStudentId Student,
+    [property: DcbTag] EnrollmentCourseId Course,
+    string Note);
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/dcb_tag_members_across_storage_modes.cs#L21-L26' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_tag_members' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`DcbTagAttribute` lives in `JasperFx.Events`, so the same event types carry their tags on Marten, Polecat and Fisher.
+It goes on properties and fields; a record's positional parameter needs the `property:` target, as above. Like a rule,
+a `[DcbTag]` member applies wherever Marten builds the event, bulk inserts included. A member whose value is `null`
+adds no tag. `[DcbTag]` never registers the tag type: register it as usual, or the event throws when it is built,
+whatever the member's value.
+
+The tags on an event come from three places, applied in this order, and each one leaves alone a tag type the event
+already carries:
+
+1. explicit `WithTag()` calls,
+2. `[DcbTag]` members, base types' first,
+3. tag rules, in the order they were registered.
+
+The attribute, the generated readers behind it and the rules are shared with Polecat and Fisher. JasperFx's
+[DCB tags](https://shared-libs.jasperfx.net/events/dcb-tags) page covers them in more detail.
 
 ## Projections Grouped by Tags
 

@@ -111,6 +111,18 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     public override bool SupportsAggregateStreamStats => true;
 
     /// <summary>
+    /// jasperfx#1343 (marten#6225). <c>opts.Events.TagWith</c> / <c>TagEventsBy</c> are the shared
+    /// <c>EventRegistry</c> rules, applied wherever Marten builds an event by <c>EventRegistry.ApplyEventTags</c>.
+    /// </summary>
+    public override bool SupportsTagRules => true;
+
+    /// <summary>
+    /// jasperfx#1342 (marten#6225). <c>[DcbTag]</c> members, applied with the explicit tags and the rules in
+    /// <c>EventRegistry.ApplyEventTags</c>, which <c>EventGraph.BuildEvent</c> calls for new data and built events alike.
+    /// </summary>
+    public override bool SupportsSharedTagSources => true;
+
+    /// <summary>
     /// #5383 part 5 — the database a tenant's data lives in, through Marten's own tenancy rather than
     /// a test-local map, so the suite exercises the resolution the product ships.
     /// </summary>
@@ -1015,6 +1027,17 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
 
         public ITagTypeRegistration RegisterTagType<TTag>(string tableSuffix) where TTag : notnull
             => _options.Events.RegisterTagType<TTag>(tableSuffix);
+
+        /// <summary>
+        ///     jasperfx#1343 (marten#6225): through Marten's public <c>IEventStoreOptions</c>, which the shared
+        ///     <c>EventRegistry</c> members implement.
+        /// </summary>
+        public void TagWith<TEvent>(Func<TEvent, object?> rule) where TEvent : notnull
+            => _options.Events.TagWith(rule);
+
+        /// <inheritdoc cref="TagWith{TEvent}" />
+        public void TagEventsBy(Func<object, IEnumerable<object>?> tagger)
+            => _options.Events.TagEventsBy(tagger);
 
         public void Snapshot<TDoc>(SnapshotLifecycle lifecycle) where TDoc : notnull
             => _options.Projections.Snapshot<TDoc>(lifecycle);
