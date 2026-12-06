@@ -78,10 +78,15 @@ internal class MartenDatabaseCreation: IResourceCreator
     public Uri SubjectUri { get; }
     public Uri ResourceUri { get; }
 
+    // JasperFx calls EnsureCreatedAsync() only in process: ResourceSetupHostService under AddResourceSetupOnStartup(),
+    // which starts ahead of MartenActivator and so must apply DropExisting() for it, and IHost.SetupResources() /
+    // ResetResourceState(). Dropping there is what starting the host has always done.
     public Task EnsureCreatedAsync(CancellationToken cancellationToken)
-        => _store.EnsureConfiguredDatabasesCreatedAsync(cancellationToken);
+        => _store.EnsureConfiguredDatabasesCreatedAsync(applyDropExisting: true, cancellationToken);
 
-    public Task Setup(CancellationToken token) => _store.EnsureConfiguredDatabasesCreatedAsync(token);
+    // `resources setup` calls Setup() and never EnsureCreatedAsync(): create what is missing, never drop
+    public Task Setup(CancellationToken token)
+        => _store.EnsureConfiguredDatabasesCreatedAsync(applyDropExisting: false, token);
 
     public Task Check(CancellationToken token) => Task.CompletedTask;
 

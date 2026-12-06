@@ -10,7 +10,8 @@ namespace Marten.Storage;
 /// <summary>
 ///     #6229. The <see cref="IDatabaseSource" /> Marten registers for Weasel's <c>db-apply</c>, <c>db-assert</c> and
 ///     friends when <see cref="StoreOptions.CreateDatabasesForTenants" /> is configured. Those commands never start the
-///     host, so <c>MartenActivator</c> never creates the databases; this creates them before handing them over.
+///     host, so <c>MartenActivator</c> never creates the databases; this creates them before handing them over. It
+///     never drops one: <c>DropExisting()</c> applies only when the host starts.
 /// </summary>
 internal class DatabaseCreatingSource: IDatabaseSource
 {
@@ -31,7 +32,10 @@ internal class DatabaseCreatingSource: IDatabaseSource
 
     public async ValueTask<IReadOnlyList<IDatabase>> BuildDatabases()
     {
-        await _store.EnsureConfiguredDatabasesCreatedAsync(CancellationToken.None).ConfigureAwait(false);
+        // Every Weasel db-* command comes through here, db-list and db-assert included: create what is missing, but
+        // never drop a database from the command line, whatever DropExisting() says
+        await _store.EnsureConfiguredDatabasesCreatedAsync(applyDropExisting: false, CancellationToken.None)
+            .ConfigureAwait(false);
         return await _store.Tenancy.BuildDatabases().ConfigureAwait(false);
     }
 
