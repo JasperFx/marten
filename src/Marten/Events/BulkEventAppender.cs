@@ -260,6 +260,28 @@ internal class BulkEventAppender
         }
 
         var columns = buildStreamColumns();
+
+        // #6240: the times and the compaction watermark are written only when a header carries them (a migration
+        // does), so an import that supplies none keeps the columns' defaults exactly as before. A header without
+        // them in the same import gets what the defaults would have written.
+        var withTimes = headers.Any(h => h.Created.HasValue || h.Timestamp.HasValue);
+        var withCompactedVersion = headers.Any(h => h.CompactedVersion.HasValue);
+        var now = default(DateTimeOffset);
+        if (withTimes)
+        {
+            columns.Add("created");
+            columns.Add("timestamp");
+
+            // The value now() gives the columns' defaults in this transaction, read before the COPY opens
+            await using var cmd = new NpgsqlCommand("select now()", conn);
+            now = new DateTimeOffset((DateTime)(await cmd.ExecuteScalarAsync(cancellation).ConfigureAwait(false))!);
+        }
+
+        if (withCompactedVersion)
+        {
+            columns.Add(StreamsTable.CompactedVersionColumn);
+        }
+
         var copySql = $"COPY {schema}.mt_streams({string.Join(", ", columns.Select(c => $"\"{c}\""))}) FROM STDIN BINARY";
 
         var batch = 0;
@@ -314,6 +336,20 @@ internal class BulkEventAppender
 
                 await writer.WriteAsync(header.Version, NpgsqlDbType.Bigint, cancellation).ConfigureAwait(false);
                 await writer.WriteAsync(header.IsArchived, NpgsqlDbType.Boolean, cancellation).ConfigureAwait(false);
+
+                if (withTimes)
+                {
+                    await writer.WriteAsync(header.Created ?? now, NpgsqlDbType.TimestampTz, cancellation)
+                        .ConfigureAwait(false);
+                    await writer.WriteAsync(header.Timestamp ?? now, NpgsqlDbType.TimestampTz, cancellation)
+                        .ConfigureAwait(false);
+                }
+
+                if (withCompactedVersion)
+                {
+                    await writer.WriteAsync(header.CompactedVersion ?? 0, NpgsqlDbType.Bigint, cancellation)
+                        .ConfigureAwait(false);
+                }
 
                 batch++;
             }
@@ -683,6 +719,13 @@ internal class BulkEventAppender
             columns.Add("tags");
         }
 
+        // #6240: the event's own flag, so an import (a migration above all) keeps a skipped event skipped. Written
+        // when the store reads it, as the active shape of mt_events has it.
+        if (_events.EnableEventSkippingInProjectionsOrSubscriptions)
+        {
+            columns.Add("is_skipped");
+        }
+
         return columns;
     }
 
@@ -826,6 +869,12 @@ internal class BulkEventAppender
             {
                 await writer.WriteNullAsync(cancellation).ConfigureAwait(false);
             }
+        }
+
+        // is_skipped
+        if (_events.EnableEventSkippingInProjectionsOrSubscriptions)
+        {
+            await writer.WriteAsync(e.IsSkipped, NpgsqlDbType.Boolean, cancellation).ConfigureAwait(false);
         }
     }
 
