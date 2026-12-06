@@ -1,11 +1,13 @@
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using JasperFx.Core;
-using JasperFx.Events.Projections;
+using JasperFx.Events;
+using JasperFx.Events.Daemon;
+using JasperFx.Events.Subscriptions;
 using Marten.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -48,13 +50,19 @@ public static class AsyncDaemonHealthCheckExtensions
         TimeSpan? maxSameLagTime = null
     )
     {
-        builder.Services.AddSingleton(new AsyncDaemonHealthCheckSettings(maxEventLag, maxSameLagTime));
+        ArgumentNullException.ThrowIfNull(builder);
+
+        // marten#6247: the check itself is JasperFx's shared ProjectionLagHealthCheck (jasperfx#1359). These three
+        // registrations predate it and are kept so that code resolving them keeps working. The registration carries
+        // its own settings and tracker, so a ProjectionStateTracker resolved from the container is not the one the
+        // check times its shards with.
+        var settings = new AsyncDaemonHealthCheckSettings(maxEventLag, maxSameLagTime);
+        builder.Services.AddSingleton(settings);
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.TryAddSingleton<ProjectionStateTracker>();
-        return builder.AddCheck<AsyncDaemonHealthCheck>(
-            nameof(AsyncDaemonHealthCheck),
-            tags: new[] { "Marten", "AsyncDaemon" }
-        );
+
+        return builder.Add(CreateRegistration<IDocumentStore>(nameof(AsyncDaemonHealthCheck), settings,
+            new[] { "Marten", "AsyncDaemon" }));
     }
 
     /// <summary>
@@ -79,17 +87,10 @@ public static class AsyncDaemonHealthCheckExtensions
 
         // The settings and the tracker travel with this store's registration rather than through the
         // singletons the default store's check uses, so registering this never re-configures that check
-        var settings = new AsyncDaemonHealthCheckSettings(maxEventLag, maxSameLagTime);
-        var tracker = new ProjectionStateTracker();
-
         builder.Services.TryAddSingleton(TimeProvider.System);
-        return builder.Add(new HealthCheckRegistration(
-            AsyncDaemonHealthCheckNameFor<TStore>(),
-            services => new AsyncDaemonHealthCheck(services.GetRequiredService<TStore>(), settings,
-                services.GetRequiredService<TimeProvider>(), tracker),
-            failureStatus: null,
-            tags: new[] { "Marten", "AsyncDaemon", typeof(TStore).Name }
-        ));
+        return builder.Add(CreateRegistration<TStore>(AsyncDaemonHealthCheckNameFor<TStore>(),
+            new AsyncDaemonHealthCheckSettings(maxEventLag, maxSameLagTime),
+            new[] { "Marten", "AsyncDaemon", typeof(TStore).Name }));
     }
 
     /// <summary>
@@ -97,211 +98,80 @@ public static class AsyncDaemonHealthCheckExtensions
     ///     <see cref="AddMartenAsyncDaemonHealthCheck{TStore}" />.
     /// </summary>
     public static string AsyncDaemonHealthCheckNameFor<TStore>() where TStore : class, IDocumentStore =>
-        $"{nameof(AsyncDaemonHealthCheck)}:{typeof(TStore).Name}";
+        ProjectionLagHealthCheck.NameFor(typeof(TStore));
 
-    /// <summary>
-    ///     Internal class used to DI settings to async daemon health check
-    /// </summary>
-    /// <param name="MaxEventLag"></param>
-    /// <returns></returns>
-    public record AsyncDaemonHealthCheckSettings(int MaxEventLag, TimeSpan? MaxSameLagTime = null);
-
-    /// <summary>
-    ///     Tracks projection state across multiple health check invocations
-    /// </summary>
-    public class ProjectionStateTracker
+    // marten#6247: both overloads register JasperFx's shared check, with one tracker per registration
+    private static HealthCheckRegistration CreateRegistration<TStore>(string name,
+        AsyncDaemonHealthCheckSettings settings, IEnumerable<string> tags) where TStore : class, IDocumentStore
     {
-        /// <summary>
-        ///     Every shard found lagging on the last check, keyed by database identifier and shard identity, with
-        ///     when it was first seen lagging at its current sequence and that sequence
-        /// </summary>
-        public ConcurrentDictionary<string, (DateTime CheckedAt, long Sequence)> LastProjectionsChecks { get; } = new();
+        return ProjectionLagHealthCheck.CreateRegistration<TStore>(name, settings, AsyncDaemonHealthCheck.ProjectionsOf,
+            (store, _) => AsyncDaemonHealthCheck.EventDatabasesOf(store), tags);
     }
 
     /// <summary>
-    ///     Health check implementation
+    ///     The settings of the async daemon health check. Marten's name for JasperFx's
+    ///     <see cref="ProjectionLagHealthCheckSettings" />.
     /// </summary>
-    public class AsyncDaemonHealthCheck: IHealthCheck
+    /// <param name="MaxEventLag">See <see cref="ProjectionLagHealthCheckSettings.MaxEventLag" />.</param>
+    /// <param name="MaxSameLagTime">See <see cref="ProjectionLagHealthCheckSettings.MaxSameLagTime" />.</param>
+    public record AsyncDaemonHealthCheckSettings(int MaxEventLag, TimeSpan? MaxSameLagTime = null)
+        : ProjectionLagHealthCheckSettings(MaxEventLag, MaxSameLagTime);
+
+    /// <summary>
+    ///     Tracks projection state across multiple health check invocations. Marten's name for JasperFx's
+    ///     <see cref="ProjectionLagTracker" />.
+    /// </summary>
+    public class ProjectionStateTracker: ProjectionLagTracker
     {
         /// <summary>
-        ///     The allowed event projection processing lag compared to the HighWaterMark.
+        ///     Every shard found lagging on the last check, keyed by database identifier and shard identity, with
+        ///     when it was first seen lagging at its current sequence and that sequence. The same dictionary as
+        ///     <see cref="ProjectionLagTracker.LaggingShards" />.
         /// </summary>
-        private readonly int _maxEventLag;
+        public ConcurrentDictionary<string, (DateTime CheckedAt, long Sequence)> LastProjectionsChecks => LaggingShards;
+    }
 
-        /// <summary>
-        ///     The allowed time for event projection is lagging (by maxEventLag).
-        ///     If not provided every projection is considered lagging if HighWaterMark - projection.Position >= maxEventLag.
-        ///     If provided only if projection.Position is still the same for given time.
-        ///     When you want to rely only on time just set _maxEventLag=1 and maxSameLagTime to desired value.
-        /// </summary>
-        private readonly TimeSpan? _maxSameLagTime;
-
-        /// <summary>
-        ///     The <see cref="DocumentStore" /> to check health for.
-        /// </summary>
-        private readonly IDocumentStore _store;
-
-        private readonly TimeProvider _timeProvider;
-
-        /// <summary>
-        ///     Projection state tracker that persists between health check invocations
-        /// </summary>
-        private readonly ProjectionStateTracker _stateTracker;
-
+    /// <summary>
+    ///     The async daemon health check over one Marten store: JasperFx's shared
+    ///     <see cref="ProjectionLagHealthCheck" /> over the store's async projections and every one of its databases.
+    /// </summary>
+    public class AsyncDaemonHealthCheck: ProjectionLagHealthCheck
+    {
         public AsyncDaemonHealthCheck(IDocumentStore store, AsyncDaemonHealthCheckSettings settings,
             TimeProvider timeProvider, ProjectionStateTracker stateTracker)
+            : base(ProjectionsOf(store), () => EventDatabasesOf(store), settings, timeProvider, stateTracker)
         {
-            _store = store;
-            _timeProvider = timeProvider;
-            _maxEventLag = settings.MaxEventLag;
-            _maxSameLagTime = settings.MaxSameLagTime;
-            _stateTracker = stateTracker;
         }
 
-        public async Task<HealthCheckResult> CheckHealthAsync(
-            HealthCheckContext context,
-            CancellationToken cancellationToken = default
-        )
-        {
-            try
-            {
-                // marten#6189: every shard of every async projection, at its registered version. A per-tenant
-                // shard is matched by these same parts, whatever its tenant.
-                var projectionsToCheck = _store.Options.Events.Projections()
-                    .Where(x => x.Lifecycle == ProjectionLifecycle.Async)
-                    .SelectMany(x => x.ShardNames())
-                    .Select(x => ShardName.Compose(x.Name, x.ShardKey, version: x.Version).Identity)
-                    .ToHashSet();
-
-                var databases = await _store.Storage.AllDatabases().ConfigureAwait(false);
-
-                if (databases.Count == 1)
-                {
-                    return await CheckProjectionHealthAsync(databases[0], projectionsToCheck, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                else
-                {
-                    // Cheesy, but just returning unhealthy
-                    foreach (var database in databases)
-                    {
-                        var healthCheck =
-                            await CheckProjectionHealthAsync(database, projectionsToCheck, cancellationToken)
-                                .ConfigureAwait(false);
-                        if (healthCheck.Status != HealthStatus.Healthy)
-                        {
-                            return healthCheck;
-                        }
-                    }
-                }
-
-                return HealthCheckResult.Healthy("Healthy");
-            }
-            catch (Exception ex)
-            {
-                return HealthCheckResult.Unhealthy($"Unhealthy: {ex.Message}", ex);
-            }
-        }
-
-        public async Task<HealthCheckResult> CheckProjectionHealthAsync(IMartenDatabase database,
+        /// <summary>
+        ///     Check one database's shards against its high-water marks.
+        /// </summary>
+        public Task<HealthCheckResult> CheckProjectionHealthAsync(IMartenDatabase database,
             HashSet<string> projectionsToCheck,
             CancellationToken cancellationToken)
         {
-            var allProgress = await database.AllProjectionProgress(cancellationToken)
-                .ConfigureAwait(true);
-
-            // The store-global mark, and under per-tenant event partitioning one HighWaterMark:{tenant} per tenant
-            var highWaterMarks = new Dictionary<string, long>();
-            foreach (var progress in allProgress)
-            {
-                if (ShardName.TryParse(progress.ShardName, out var name) && name!.IsHighWaterMark)
-                {
-                    highWaterMarks[name.TenantId ?? string.Empty] = progress.Sequence;
-                }
-            }
-
-            if (highWaterMarks.Count == 0)
-            {
-                return HealthCheckResult.Healthy("Healthy");
-            }
-
-            var projectionsSequences = allProgress.Where(x => isChecked(x.ShardName, projectionsToCheck))
-                .Select(x => new { x.ShardName, x.Sequence, HighWaterMark = highWaterMarkFor(x.ShardName, highWaterMarks) })
-                .Where(x => x.HighWaterMark.HasValue)
-                .ToArray();
-
-            var laggingProjections = projectionsSequences
-                .Where(x => x.Sequence <= x.HighWaterMark!.Value - _maxEventLag)
-                .ToArray();
-
-            if (_maxSameLagTime is null)
-            {
-                return laggingProjections.Length != 0
-                    ? HealthCheckResult.Unhealthy(
-                        $"Unhealthy: Async projection sequence is more than {_maxEventLag} events behind for projection(s): {laggingProjections.Select(x => x.ShardName).Join(", ")}"
-                    )
-                    : HealthCheckResult.Healthy("Healthy");
-            }
-
-            var now = _timeProvider.GetUtcNow().UtcDateTime;
-            var keyPrefix = $"{database.Identifier}:";
-
-            // marten#6189: the timestamp is when the shard was first seen lagging at its current sequence. It is
-            // kept while the sequence stays put and reset only when the shard moves, so the check fires once the
-            // shard has sat still for maxSameLagTime however often it is probed.
-            var projectionsLaggingWithSamePositionForGivenTime = new List<string>();
-            foreach (var laggingProjection in laggingProjections)
-            {
-                var (laggingSince, _) = _stateTracker.LastProjectionsChecks.AddOrUpdate(
-                    keyPrefix + laggingProjection.ShardName,
-                    _ => (now, laggingProjection.Sequence),
-                    (_, existing) => existing.Sequence == laggingProjection.Sequence
-                        ? existing
-                        : (now, laggingProjection.Sequence)
-                );
-
-                if (now.Subtract(laggingSince) >= _maxSameLagTime)
-                {
-                    projectionsLaggingWithSamePositionForGivenTime.Add(laggingProjection.ShardName);
-                }
-            }
-
-            // A shard that caught up starts its clock again the next time it lags
-            var stillLagging = laggingProjections.Select(x => keyPrefix + x.ShardName).ToHashSet();
-            foreach (var key in _stateTracker.LastProjectionsChecks.Keys)
-            {
-                if (key.StartsWith(keyPrefix, StringComparison.Ordinal) && !stillLagging.Contains(key))
-                {
-                    _stateTracker.LastProjectionsChecks.TryRemove(key, out _);
-                }
-            }
-
-            return projectionsLaggingWithSamePositionForGivenTime.Count != 0
-                ? HealthCheckResult.Unhealthy(
-                    $"Unhealthy: Async projection sequence is more than {_maxEventLag} events behind with same sequence for more than {_maxSameLagTime} for projection(s): {projectionsLaggingWithSamePositionForGivenTime.Join(", ")}"
-                )
-                : HealthCheckResult.Healthy("Healthy");
+            return base.CheckProjectionHealthAsync((IEventDatabase)database, projectionsToCheck, cancellationToken);
         }
 
-        private static long? highWaterMarkFor(string progressionName, Dictionary<string, long> highWaterMarks)
+        // Read on every probe, as the store's registered projections can still change after the check is built
+        internal static IEnumerable<ISubscriptionSource> ProjectionsOf(IDocumentStore store)
         {
-            // A per-tenant shard measures against its own tenant's mark when the store keeps one
-            if (ShardName.TryParse(progressionName, out var shardName) && shardName!.TenantId != null &&
-                highWaterMarks.TryGetValue(shardName.TenantId, out var tenantMark))
-            {
-                return tenantMark;
-            }
-
-            return highWaterMarks.TryGetValue(string.Empty, out var globalMark) ? globalMark : null;
+            ArgumentNullException.ThrowIfNull(store);
+            return new StoreProjections(store);
         }
 
-        private static bool isChecked(string progressionName, HashSet<string> projectionsToCheck)
+        internal static async ValueTask<IReadOnlyList<IEventDatabase>> EventDatabasesOf(IDocumentStore store)
         {
-            if (projectionsToCheck.Contains(progressionName)) return true;
+            var databases = await store.Storage.AllDatabases().ConfigureAwait(false);
+            return databases.Cast<IEventDatabase>().ToList();
+        }
 
-            // A per-tenant shard carries its tenant as a trailing segment
-            return ShardName.TryParse(progressionName, out var shardName) && shardName is { IsHighWaterMark: false, TenantId: not null } &&
-                   projectionsToCheck.Contains(ShardName.Compose(shardName.Name, shardName.ShardKey, version: shardName.Version).Identity);
+        private sealed class StoreProjections(IDocumentStore store): IEnumerable<ISubscriptionSource>
+        {
+            public IEnumerator<ISubscriptionSource> GetEnumerator() =>
+                store.Options.Events.Projections().GetEnumerator();
+
+            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
         }
     }
 }

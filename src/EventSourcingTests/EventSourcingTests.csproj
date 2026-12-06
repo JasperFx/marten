@@ -5,6 +5,9 @@
         <ProjectReference Include="..\Marten.Testing.OtherAssembly\Marten.Testing.OtherAssembly.csproj" />
         <ProjectReference Include="..\Marten.Testing.ThirdAssembly\Marten.Testing.ThirdAssembly.csproj" />
         <ProjectReference Include="..\FSharpProjections\FSharpProjections.fsproj" />
+        <!-- marten#6247: the linked MartenComplianceFixture builds the projection-lag health check registration through
+             AddMartenAsyncDaemonHealthCheck, for ProjectionLagHealthCheckCompliance. -->
+        <ProjectReference Include="..\Marten.AspNetCore\Marten.AspNetCore.csproj" />
         <PackageReference Include="JasperFx.Events.SourceGenerator" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
         <!-- Source-only: the compliance suites compile into this assembly so the aggregate source
              generator above binds Marten's session types. See Compliance/ for the enrollments. -->

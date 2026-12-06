@@ -20,6 +20,9 @@
         <ProjectReference Include="..\Marten.Newtonsoft\Marten.Newtonsoft.csproj" />
         <ProjectReference Include="..\Marten.Testing.OtherAssembly\Marten.Testing.OtherAssembly.csproj" />
         <ProjectReference Include="..\Marten.Testing.ThirdAssembly\Marten.Testing.ThirdAssembly.csproj" />
+        <!-- marten#6247: MartenComplianceFixture builds the projection-lag health check registration through
+             AddMartenAsyncDaemonHealthCheck itself, for ProjectionLagHealthCheckCompliance. -->
+        <ProjectReference Include="..\Marten.AspNetCore\Marten.AspNetCore.csproj" />
     </ItemGroup>
 
     <ItemGroup>
