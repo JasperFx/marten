@@ -130,10 +130,13 @@ public class declarative_event_tag_rules: OneOffConfigurationsContext
             .Count.ShouldBe(0);
     }
 
-    [Fact]
-    public async Task tags_from_a_rule_survive_a_bulk_insert()
+    // Both modes since #6231: before it, a bulk insert in TagTables mode wrote no tag rows at all
+    [Theory]
+    [InlineData(DcbStorageMode.TagTables)]
+    [InlineData(DcbStorageMode.HStore)]
+    public async Task tags_from_a_rule_survive_a_bulk_insert(DcbStorageMode mode)
     {
-        ConfigureStore();
+        ConfigureStore(opts => opts.Events.DcbStorageMode = mode);
 
         var invoice = Guid.NewGuid();
         var action = StreamAction.Start(theStore.Events, Guid.NewGuid(), new InvoiceRaised(invoice, 3m));

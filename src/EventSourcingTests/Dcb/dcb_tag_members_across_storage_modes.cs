@@ -61,11 +61,13 @@ public class dcb_tag_members_across_storage_modes: OneOffConfigurationsContext
         (await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(course))).Count.ShouldBe(1);
     }
 
-    // HStore only: in TagTables mode a bulk insert writes no tag rows at all, whatever the tags' source (#6231)
-    [Fact]
-    public async Task dcb_tag_members_survive_a_bulk_insert()
+    // Both modes since #6231: before it, a bulk insert in TagTables mode wrote no tag rows at all
+    [Theory]
+    [InlineData(DcbStorageMode.TagTables)]
+    [InlineData(DcbStorageMode.HStore)]
+    public async Task dcb_tag_members_survive_a_bulk_insert(DcbStorageMode mode)
     {
-        configureStore(DcbStorageMode.HStore);
+        configureStore(mode);
 
         var student = new EnrollmentStudentId(Guid.NewGuid());
         var course = new EnrollmentCourseId(Guid.NewGuid());
