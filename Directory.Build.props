@@ -13,14 +13,23 @@
     </PropertyGroup>
 
     <!--
-      Runtime-async (#5886, Critter Stack plan decision D4: on by default for net11.0; mirrors JasperFx's
-      JasperFxRuntimeAsync and Wolverine's WolverineRuntimeAsync). The net11.0 assemblies are compiled with the C#
-      compiler's runtime-async feature unless the build passes -p:MartenRuntimeAsync=false. net11.0 only: on net10.0 the
-      compiler refuses it (SYSLIB5007) and the runtime will not load it. Changing it does not trigger a recompile, so
-      build into a separate artifacts path (or clean bin/ and obj/) when you compare the two.
+      Runtime-async (#5886; mirrors JasperFx's JasperFxRuntimeAsync and Wolverine's WolverineRuntimeAsync). Off by
+      default since #6222: crossgen2 11.0.0 fails with a duplicate-key ArgumentException ("An item with the same key has
+      already been added. Key: DelayLoadHelperImport(DelayLoad_MethodCall) -> ... MethodEntry [ASYNC]") when a
+      runtime-async method awaits an interface call that it devirtualizes to a method on a generic class, such as
+      ListQueryHandler<T>.HandleAsync. Every PublishReadyToRun=true publish of a net11.0 app referencing Marten failed.
+      JasperFx turned its own default off for a different crossgen2 crash on runtime-async code (jasperfx#1338,
+      https://github.com/dotnet/runtime/issues/137734). Turn the default back on once a .NET 11 servicing release fixes
+      both; the standalone repro for the duplicate key is on #6222.
+
+      Opt in with -p:MartenRuntimeAsync=true to compile the net11.0 assemblies with the C# compiler's runtime-async
+      feature; it also defines MARTEN_RUNTIME_ASYNC, which the runtime_async_defaults tests read. net11.0 only: on
+      net10.0 the compiler refuses it (SYSLIB5007) and the runtime will not load it. Changing it does not trigger a
+      recompile, so build into a separate artifacts path (or clean bin/ and obj/) when you compare the two.
     -->
-    <PropertyGroup Condition="'$(MartenRuntimeAsync)' != 'false' And '$(TargetFramework)' == 'net11.0'">
+    <PropertyGroup Condition="'$(MartenRuntimeAsync)' == 'true' And '$(TargetFramework)' == 'net11.0'">
         <Features>$(Features);runtime-async=on</Features>
+        <DefineConstants>$(DefineConstants);MARTEN_RUNTIME_ASYNC</DefineConstants>
     </PropertyGroup>
 
     <ItemGroup>

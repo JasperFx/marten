@@ -1024,8 +1024,9 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
     {
         if (IdMember == null)
         {
+            // #6227: say why there is no usable id and what to use instead, a record class id being the usual reason
             throw new InvalidDocumentException(
-                $"Could not determine an 'id/Id' field or property for requested document type {DocumentType.FullName}");
+                $"Could not determine an 'id/Id' field or property for requested document type {DocumentType.FullName}. {UnusableIdentity.Explain(DocumentType)}");
         }
 
         if (Metadata.TenantId.Member != null && TenancyStyle != TenancyStyle.Conjoined)
