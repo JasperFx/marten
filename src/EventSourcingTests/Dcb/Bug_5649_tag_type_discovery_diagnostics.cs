@@ -19,7 +19,7 @@ namespace EventSourcingTests.Dcb;
 /// no such instantiation and the fetch failed with "No parameterless constructor defined".
 /// </para>
 /// <para>
-/// <c>autoDiscoverTagTypesFromProjections</c> swallowed every exception alike, so the AOT failure of
+/// <c>autoDiscoverTagTypesFromProjections</c> (since #6235 the shared <c>EventRegistry.DiscoverTagTypesFrom</c>) swallowed every exception alike, so the AOT failure of
 /// <c>MakeGenericMethod</c> left a store running with the tag type absent and nothing anywhere
 /// saying so. That half cannot be reproduced under the JIT, where the reflection always succeeds;
 /// what is pinned here is the regression it risks, which is warning ordinary applications on every

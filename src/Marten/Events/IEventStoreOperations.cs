@@ -1,12 +1,10 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events;
-using JasperFx.Events.Tags;
 
 namespace Marten.Events;
 
@@ -35,9 +33,9 @@ namespace Marten.Events;
 /// <c>SaveChangesAsync</c> when a new live stream has since reused the archived stream's identity.
 /// Projections are not rewound.
 /// </para>
-/// The read-only tag queries are declared both on <see cref="JasperFx.Events.IEventStoreOperations"/>
-/// and on Marten's <see cref="IQueryEventStore"/>, and are redeclared here so that a call through
-/// this interface is not ambiguous between the two.
+/// The read-only tag queries are declared on <see cref="JasperFx.Events.IQueryEventStore"/> and, with
+/// <c>new</c>, on <see cref="JasperFx.Events.IEventStoreOperations"/> (jasperfx#1350, JasperFx 3.21.1), so a
+/// call through this interface resolves to the latter with no ambiguity and needs no redeclaration here (#6235).
 /// </remarks>
 public interface IEventStoreOperations : JasperFx.Events.IEventStoreOperations, IEventOperations, IQueryEventStore
 {
@@ -79,13 +77,4 @@ public interface IEventStoreOperations : JasperFx.Events.IEventStoreOperations, 
 
     /// <inheritdoc cref="ProjectLatestForCommit{T}(Guid, CancellationToken)"/>
     ValueTask<T?> ProjectLatestForCommit<T>(string id, CancellationToken cancellation = default) where T : class;
-
-    /// <inheritdoc cref="IQueryEventStore.EventsExistAsync"/>
-    new Task<bool> EventsExistAsync(EventTagQuery query, CancellationToken cancellation = default);
-
-    /// <inheritdoc cref="IQueryEventStore.QueryByTagsAsync"/>
-    new Task<IReadOnlyList<IEvent>> QueryByTagsAsync(EventTagQuery query, CancellationToken cancellation = default);
-
-    /// <inheritdoc cref="IQueryEventStore.AggregateByTagsAsync{T}"/>
-    new Task<T?> AggregateByTagsAsync<T>(EventTagQuery query, CancellationToken cancellation = default) where T : class;
 }

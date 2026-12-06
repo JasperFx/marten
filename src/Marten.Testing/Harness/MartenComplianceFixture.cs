@@ -123,6 +123,19 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     public override bool SupportsSharedTagSources => true;
 
     /// <summary>
+    /// jasperfx#1349 (marten#6235). <c>EventRegistry.DiscoverTagTypesFrom</c>, which <c>EventGraph.Initialize</c> runs
+    /// over the store's projections; Marten turns <c>AutoDiscoverTagTypes</c> on by default.
+    /// </summary>
+    public override bool SupportsTagTypeDiscovery => true;
+
+    /// <summary>
+    /// jasperfx#1350 (marten#6235). A query session's <c>Events</c> is Marten's <c>QueryEventStore</c>, which implements
+    /// the tag queries the shared <c>IQueryEventStore</c> declares, so the default <c>OpenQuerySession</c> and
+    /// <c>QueryEventsFor</c> serve.
+    /// </summary>
+    public override bool SupportsTagQueriesThroughQuerySession => true;
+
+    /// <summary>
     /// #5383 part 5 — the database a tenant's data lives in, through Marten's own tenancy rather than
     /// a test-local map, so the suite exercises the resolution the product ships.
     /// </summary>
@@ -1027,6 +1040,12 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
 
         public ITagTypeRegistration RegisterTagType<TTag>(string tableSuffix) where TTag : notnull
             => _options.Events.RegisterTagType<TTag>(tableSuffix);
+
+        /// <summary>
+        ///     jasperfx#1349 (marten#6235): Marten's default is already on, so this only states it, through the public
+        ///     <c>IEventStoreOptions.AutoDiscoverTagTypes</c> the shared <c>EventRegistry</c> property implements.
+        /// </summary>
+        public void AutoDiscoverTagTypes() => _options.Events.AutoDiscoverTagTypes = true;
 
         /// <summary>
         ///     jasperfx#1343 (marten#6225): through Marten's public <c>IEventStoreOptions</c>, which the shared
