@@ -131,19 +131,49 @@ public sealed class SessionOptions
     {
         ExceptionTransforms = store.Options.Advanced.ExceptionTransforms;
         Mode = mode;
+
+        assertTenantWasAskedFor(store);
+
         Tenant ??= TenantId != StorageConstants.DefaultTenantId ? store.Tenancy.GetTenant(store.Options.TenantIdStyle.MaybeCorrectTenantId(TenantId)) : store.Tenancy.Default;
 
-        if (!AllowAnyTenant && !store.Options.Advanced.DefaultTenantUsageEnabled &&
-            (Tenant == null || Tenant.TenantId == StorageConstants.DefaultTenantId))
-        {
-            throw new DefaultTenantUsageDisabledException();
-        }
+        assertResolvedTenantIsAllowed(store);
 
         var innerConnectionLifetime = buildConnectionLifetime(store, mode);
 
         return telemetryOptions.TrackConnections == TrackLevel.None || !MartenTracing.ActivitySource.HasListeners()
             ? innerConnectionLifetime
             : new EventTracingConnectionLifetime(innerConnectionLifetime, Tenant.TenantId, telemetryOptions);
+    }
+
+    /// <summary>
+    ///     #6244: decide on the tenant that was asked for, before resolving it. With default-tenant usage disabled, a
+    ///     session that names no tenant (and no <see cref="Tenant" />, and does not <see cref="AllowAnyTenant" />) is
+    ///     refused here. It used to be decided on the tenant <c>Tenancy.Default</c> resolved to, and
+    ///     <c>MultiTenantedWithSingleServer</c> answered that with whichever tenant it had resolved first, so a
+    ///     tenant-less session was refused only until then and afterwards read and wrote that tenant's data.
+    /// </summary>
+    private void assertTenantWasAskedFor(DocumentStore store)
+    {
+        if (Tenant == null && TenantId.IsDefaultTenant())
+        {
+            assertDefaultTenantUsageIsAllowed(store);
+        }
+    }
+
+    private void assertResolvedTenantIsAllowed(DocumentStore store)
+    {
+        if (Tenant == null || Tenant.TenantId == StorageConstants.DefaultTenantId)
+        {
+            assertDefaultTenantUsageIsAllowed(store);
+        }
+    }
+
+    private void assertDefaultTenantUsageIsAllowed(DocumentStore store)
+    {
+        if (!AllowAnyTenant && !store.Options.Advanced.DefaultTenantUsageEnabled)
+        {
+            throw new DefaultTenantUsageDisabledException();
+        }
     }
 
     private IConnectionLifetime buildConnectionLifetime(DocumentStore store, CommandRunnerMode mode)
@@ -272,15 +302,14 @@ public sealed class SessionOptions
     {
         ExceptionTransforms = store.Options.Advanced.ExceptionTransforms;
         Mode = mode;
+
+        assertTenantWasAskedFor(store);
+
         Tenant ??= TenantId != StorageConstants.DefaultTenantId
             ? await store.Tenancy.GetTenantAsync(store.Options.TenantIdStyle.MaybeCorrectTenantId(TenantId)).ConfigureAwait(false)
             : store.Tenancy.Default;
 
-        if (!AllowAnyTenant && !store.Options.Advanced.DefaultTenantUsageEnabled &&
-            Tenant.TenantId == StorageConstants.DefaultTenantId)
-        {
-            throw new DefaultTenantUsageDisabledException();
-        }
+        assertResolvedTenantIsAllowed(store);
 
         if (!OwnsTransactionLifecycle && mode != CommandRunnerMode.ReadOnly)
         {
