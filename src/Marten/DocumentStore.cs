@@ -157,6 +157,9 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         BulkInsertMode mode = BulkInsertMode.InsertsOnly,
         int batchSize = 1000, CancellationToken cancellation = default) where T : notnull
     {
+        // #6244: no tenant given, and nothing to write it as when default-tenant usage is disabled
+        AssertTenantOrDatabaseIdentifierIsValid(null);
+
         var bulkInsertion = new BulkInsertion(Tenancy.Default, Options);
         return bulkInsertion.BulkInsertEnlistTransactionAsync(documents, transaction, mode, batchSize, cancellation);
     }
@@ -174,6 +177,8 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
     public Task BulkInsertAsync<T>(IReadOnlyCollection<T> documents, BulkInsertMode mode = BulkInsertMode.InsertsOnly,
         int batchSize = 1000, CancellationToken cancellation = default) where T : notnull
     {
+        AssertTenantOrDatabaseIdentifierIsValid(null);
+
         var bulkInsertion = new BulkInsertion(Tenancy.Default, Options);
         return bulkInsertion.BulkInsertAsync(documents, mode, batchSize, cancellation);
     }
@@ -182,6 +187,8 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         BulkInsertMode mode = BulkInsertMode.InsertsOnly,
         int batchSize = 1000, CancellationToken cancellation = default)
     {
+        AssertTenantOrDatabaseIdentifierIsValid(null);
+
         var bulkInsertion = new BulkInsertion(Tenancy.Default, Options);
         return bulkInsertion.BulkInsertDocumentsAsync(documents, mode, batchSize, cancellation);
     }
@@ -271,6 +278,8 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
     public async Task BulkInsertEventsAsync(IReadOnlyList<StreamAction> streams, int batchSize = 1000,
         CancellationToken cancellation = default)
     {
+        AssertTenantOrDatabaseIdentifierIsValid(null);
+
         var tenant = Tenancy.Default;
         await ensureBulkInsertSchemaAsync(tenant.Database, cancellation).ConfigureAwait(false);
 

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -127,14 +128,19 @@ public class SingleServerMultiTenancyTests: IAsyncLifetime
         database.ShouldBeSameAs(database);
     }
 
+    // #6244: Default used to answer with the first tenant resolved, so tenant-less work landed in that tenant's
+    // database as that tenant. There is no default tenant to fall back on, as with the master-table and sharded
+    // tenancies.
     [Fact]
-    public async Task default_is_not_null()
+    public async Task there_is_no_default_tenant_even_after_a_tenant_is_resolved()
     {
+        Should.Throw<NotSupportedException>(() => theTenancy.Default);
+
         (await DatabaseExists("tenant2")).ShouldBeFalse();
         var tenant = await theTenancy.GetTenantAsync("tenant2");
         (await DatabaseExists("tenant2")).ShouldBeTrue();
 
-        theTenancy.Default.ShouldNotBeNull();
+        Should.Throw<NotSupportedException>(() => theTenancy.Default);
     }
 
     [Fact]

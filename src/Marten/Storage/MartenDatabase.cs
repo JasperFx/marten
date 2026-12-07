@@ -235,16 +235,24 @@ public partial class MartenDatabase: PostgresqlDatabase, IMartenDatabase, IProje
 
     public override DatabaseDescriptor Describe()
     {
-        var descriptor = base.Describe();
+        DatabaseDescriptor descriptor;
+
+        // #6245: the single-server tenancy adds a tenant to TenantIds under this lock when it resolves one, so the
+        // copy here and the one in base.Describe() never read the list while it changes
+        lock (TenantIds)
+        {
+            descriptor = base.Describe();
+
+            foreach (var tenantId in TenantIds)
+            {
+                descriptor.TenantIds.Fill(tenantId);
+            }
+        }
+
         descriptor.SubjectUri = MartenSystemPart.MartenStoreUri;
         if (descriptor.SchemaOrNamespace.IsEmpty())
         {
             descriptor.SchemaOrNamespace = Options?.DatabaseSchemaName ?? "public";
-        }
-
-        foreach (var tenantId in TenantIds)
-        {
-            descriptor.TenantIds.Fill(tenantId);
         }
 
         return descriptor;

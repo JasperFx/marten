@@ -141,6 +141,29 @@ If instead you provision a known set of tenant databases up front through
 provider. See [Azure Database for PostgreSQL with Entra ID](/configuration/azure-managed-identity#database-provisioning-with-a-rotating-credential).
 :::
 
+Every tenant has a database of its own here, so there is no default tenant. A session or bulk insert that doesn't name
+a tenant throws `DefaultTenantUsageDisabledException`, and anything that falls back on the default tenant's database,
+like `store.Storage.Database`, throws `NotSupportedException`.
+
+### Which tenants each database holds {#single-server-tenants-by-database}
+
+To list the tenants of each database without creating a database, ask the tenancy:
+
+```cs
+var tenancy = (ISingleServerMultiTenancy)store.Options.Tenancy;
+
+foreach (var (databaseName, tenantIds) in tenancy.TenantsByDatabase())
+{
+    Console.WriteLine($"{databaseName}: {string.Join(", ", tenantIds)}");
+}
+```
+
+That lists every database configured with `WithTenants()` and `InDatabaseNamed()`, whether it exists yet or not. A
+tenant that was never configured shows up only once this process has opened a session for it. `store.Storage.AllDatabases()`
+gives the same tenants in each database's `TenantIds`, but it creates any configured database that is missing first,
+and so does `DescribeDatabasesAsync()`. `store.Options.Tenancy.TryFindDatabase(tenantId)` finds a configured tenant's
+database without creating it, and answers null when the database doesn't exist yet.
+
 ### Provisioning command timeout {#provisioning-command-timeout}
 
 Creating a database can take a while on a busy server, longer than the command timeout you tuned for queries. So

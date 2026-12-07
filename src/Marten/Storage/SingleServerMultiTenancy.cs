@@ -42,6 +42,20 @@ public interface ISingleServerMultiTenancy
     ///     limit (marten#6060).
     /// </summary>
     TimeSpan ProvisioningCommandTimeout { get; set; }
+
+    /// <summary>
+    ///     #6245: the tenants of each database this tenancy knows about, keyed by database name, without creating a
+    ///     database or opening a connection. It lists every database configured with <see cref="WithTenants" /> and
+    ///     <see cref="InDatabaseNamed" />, whether or not it exists yet, and each tenant this process has resolved at
+    ///     runtime. A dynamic tenant, one that was never configured, appears only once this process has opened a
+    ///     session or otherwise resolved it.
+    /// </summary>
+    /// <remarks>
+    ///     <c>IDocumentStore.Storage.AllDatabases()</c> and <c>ITenancy.DescribeDatabasesAsync()</c> answer with the
+    ///     same tenants on each database, but build every configured database first, which runs <c>CREATE DATABASE</c>
+    ///     for any that is missing.
+    /// </remarks>
+    IReadOnlyDictionary<string, IReadOnlyList<string>> TenantsByDatabase();
 }
 
 internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDatabase>, ITenancy,
@@ -52,7 +66,6 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
 
     private readonly Dictionary<string, string> _tenantToDatabase = new();
 
-    private Tenant _default;
     private string[] _lastTenantIds;
 
     private PostgresqlDatabase _tenantDatabase;
@@ -89,32 +102,27 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
         return this;
     }
 
+    // #6245: every database this tenancy built, once each. A database built for its configured tenants is not
+    // necessarily in _tenants, and several tenants can share one database.
     public void Dispose()
     {
-        foreach (var entry in _tenants.Enumerate()) entry.Value.Database.Dispose();
-
-        _default?.Database?.Dispose();
+        foreach (var database in AllDatabases()) database.Dispose();
     }
 
     // #4874: async teardown mirror of Dispose() so DocumentStore.DisposeAsync() runs each tenant
     // database's OwnsDataSource-aware async disposal rather than the blocking sync chain.
     public async ValueTask DisposeAsync()
     {
-        foreach (var entry in _tenants.Enumerate())
+        foreach (var database in AllDatabases())
         {
-            await entry.Value.Database.DisposeAsync().ConfigureAwait(false);
-        }
-
-        if (_default?.Database != null)
-        {
-            await _default.Database.DisposeAsync().ConfigureAwait(false);
+            await database.DisposeAsync().ConfigureAwait(false);
         }
     }
 
     public ValueTask<IMartenDatabase> FindDatabase(DatabaseId id)
     {
         // Not worried about this being optimized at all
-        var database = _tenants.Enumerate().Select(x => x.Value.Database).FirstOrDefault(x => x.Id == id);
+        var database = AllDatabases().FirstOrDefault(x => x.Id == id);
         if (database == null)
         {
             throw new ArgumentOutOfRangeException(nameof(id), $"Requested database {id.Identity} cannot be found");
@@ -130,50 +138,27 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
             return tenant;
         }
 
-        if (!_tenantToDatabase.TryGetValue(tenantId, out var databaseName))
-        {
-            databaseName = tenantId;
-        }
-
         // #5985: the synchronous twin of FindOrCreateDatabase(databaseName), so an uncached tenant no longer blocks
-        // a pool thread on the asynchronous existence check and CREATE DATABASE (weasel#839)
-        var database = getTenantSynchronously(_options.TenantIdStyle.MaybeCorrectTenantId(databaseName)).Database;
+        // a pool thread on the asynchronous existence check and CREATE DATABASE (weasel#839). #6244: straight to the
+        // database, as GetTenantAsync does. Going through a tenant lookup for the database name cached the database
+        // as a tenant of the same name.
+        var database = FindOrCreateDatabaseSynchronously(databaseNameFor(tenantId));
 
-        tenant = new Tenant(tenantId, database);
-        _tenants = _tenants.AddOrUpdate(tenantId, tenant);
-
-        return tenant;
+        return recordTenant(tenantId, database);
     }
 
     /// <summary>
-    ///     #5985: <see cref="GetTenantAsync" /> step for step, with Weasel's
-    ///     <see cref="SingleServerDatabaseCollection{T}.FindOrCreateDatabaseSynchronously" /> in place of the
-    ///     asynchronous <c>FindOrCreateDatabase</c>. It looks the database up and creates it when it is missing over
-    ///     a synchronously opened connection, into the same cache.
+    ///     #6245: answered from the configured map, without resolving the tenant. Resolving it ran
+    ///     <c>CREATE DATABASE</c> for a tenant id nobody configured, only to answer no.
     /// </summary>
-    private Tenant getTenantSynchronously(string tenantId)
+    public bool IsTenantStoredInCurrentDatabase(IMartenDatabase database, string tenantId)
     {
         if (_tenants.TryFind(tenantId, out var tenant))
         {
-            return tenant;
+            return ReferenceEquals(database, tenant.Database);
         }
 
-        if (!_tenantToDatabase.TryGetValue(tenantId, out var databaseName))
-        {
-            databaseName = tenantId;
-        }
-
-        var database = FindOrCreateDatabaseSynchronously(databaseName);
-        tenant = new Tenant(tenantId, database);
-        _tenants = _tenants.AddOrUpdate(tenantId, tenant);
-
-        return tenant;
-    }
-
-    public bool IsTenantStoredInCurrentDatabase(IMartenDatabase database, string tenantId)
-    {
-        var tenant = GetTenant(tenantId);
-        return ReferenceEquals(database, tenant.Database);
+        return database.Identifier == databaseNameFor(tenantId);
     }
 
     public async ValueTask<Tenant> GetTenantAsync(string tenantId)
@@ -183,22 +168,52 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
             return tenant;
         }
 
-        if (!_tenantToDatabase.TryGetValue(tenantId, out var databaseName))
+        var database = await base.FindOrCreateDatabase(databaseNameFor(tenantId)).ConfigureAwait(false);
+
+        return recordTenant(tenantId, database);
+    }
+
+    private string databaseNameFor(string tenantId)
+    {
+        return _tenantToDatabase.TryGetValue(tenantId, out var databaseName) ? databaseName : tenantId;
+    }
+
+    private Tenant recordTenant(string tenantId, MartenDatabase database)
+    {
+        // #6245: as MasterTableTenancy does, so the database says which tenants it holds. The configured ones are
+        // filled when the database is built.
+        lock (database.TenantIds)
         {
-            databaseName = tenantId;
+            database.TenantIds.Fill(tenantId);
         }
 
-        var database = await base.FindOrCreateDatabase(databaseName).ConfigureAwait(false);
-        tenant = new Tenant(tenantId, database);
+        var tenant = new Tenant(tenantId, database);
         _tenants = _tenants.AddOrUpdate(tenantId, tenant);
 
         return tenant;
     }
 
+    /// <summary>
+    ///     Is this the name of a database that configured tenants were mapped onto with <c>InDatabaseNamed</c>, rather
+    ///     than a tenant id?
+    /// </summary>
+    private bool isMappedDatabaseName(string identifier)
+    {
+        return !_tenants.TryFind(identifier, out _) && !_tenantToDatabase.ContainsKey(identifier) &&
+               _tenantToDatabase.ContainsValue(identifier);
+    }
+
     public async ValueTask<IMartenDatabase> FindOrCreateDatabase(string tenantIdOrDatabaseIdentifier)
     {
-        var tenant = await GetTenantAsync(_options.TenantIdStyle.MaybeCorrectTenantId(tenantIdOrDatabaseIdentifier))
-            .ConfigureAwait(false);
+        var identifier = _options.TenantIdStyle.MaybeCorrectTenantId(tenantIdOrDatabaseIdentifier);
+
+        // #6244: a database name is not a tenant, so build the database without recording a tenant of that name
+        if (isMappedDatabaseName(identifier))
+        {
+            return await base.FindOrCreateDatabase(identifier).ConfigureAwait(false);
+        }
+
+        var tenant = await GetTenantAsync(identifier).ConfigureAwait(false);
         return tenant.Database;
     }
 
@@ -206,6 +221,7 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
     /// #5400 — resolve only what is already known, and never create a database on the way.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// This tenancy creates a PostgreSQL database per tenant, and on a cache miss
     /// <see cref="GetTenantAsync"/> falls back to <c>databaseName = tenantId</c> before calling the base
     /// <c>SingleServerDatabaseCollection.FindOrCreateDatabase</c>, which issues CREATE DATABASE for a name
@@ -213,46 +229,99 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
     /// create a database named after the typo. Answer from the registered maps instead, and null otherwise.
     /// <see cref="FindOrCreateDatabase"/> itself is untouched — create-on-demand is its documented job and
     /// is pinned by <c>build_database_on_the_fly</c>.
+    /// </para>
+    /// <para>
+    /// #6245: a configured tenant is looked up by the name of the database it is mapped to. It used to be looked
+    /// up by its own id, which missed every tenant mapped with <c>InDatabaseNamed</c> until something resolved
+    /// that tenant. When this process has not built the database yet, it is built only if it already exists on
+    /// the server, so the lookup still never issues <c>CREATE DATABASE</c>, and a configured tenant whose
+    /// database does not exist answers null.
+    /// </para>
     /// </remarks>
-    public ValueTask<IMartenDatabase?> TryFindDatabase(string tenantIdOrDatabaseIdentifier)
+    public async ValueTask<IMartenDatabase?> TryFindDatabase(string tenantIdOrDatabaseIdentifier)
     {
         var tenantId = _options.TenantIdStyle.MaybeCorrectTenantId(tenantIdOrDatabaseIdentifier);
 
         if (_tenants.TryFind(tenantId, out var tenant))
         {
-            return new ValueTask<IMartenDatabase?>(tenant.Database);
+            return tenant.Database;
         }
 
         // Known tenant that has not been materialized yet, or the database name it was mapped onto.
-        if (_tenantToDatabase.ContainsKey(tenantId) || _tenantToDatabase.ContainsValue(tenantId))
+        string databaseName;
+        if (_tenantToDatabase.TryGetValue(tenantId, out var mapped))
         {
-            return new ValueTask<IMartenDatabase?>(
-                _tenants.Enumerate().Select(x => x.Value.Database)
-                    .FirstOrDefault(x => x.Identifier.EqualsIgnoreCase(tenantId)));
+            databaseName = mapped;
+        }
+        else if (_tenantToDatabase.ContainsValue(tenantId))
+        {
+            databaseName = tenantId;
+        }
+        else
+        {
+            return null;
         }
 
-        return new ValueTask<IMartenDatabase?>((IMartenDatabase?)null);
+        var cached = AllDatabases().FirstOrDefault(x => x.Identifier == databaseName);
+        if (cached != null)
+        {
+            return cached;
+        }
+
+        if (!await databaseExistsAsync(databaseName).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        // The database exists, so this only builds this process's MartenDatabase for it
+        return await base.FindOrCreateDatabase(databaseName).ConfigureAwait(false);
     }
 
-    public Tenant Default
+    private async Task<bool> databaseExistsAsync(string databaseName)
     {
-        get
-        {
-            _default = _default
-                ??= _tenants.Enumerate().Select(x => x.Value).FirstOrDefault();
+        // ITenancy.TryFindDatabase takes no token
+        await using var conn = await _masterDataSource.Value.OpenConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+        return await conn.DatabaseExists(databaseName, CancellationToken.None).ConfigureAwait(false);
+    }
 
-            return _default;
+    /// <summary>
+    ///     #6244: there is no default tenant to fall back on, as with the master-table and sharded tenancies. This
+    ///     used to answer with the first tenant this process had resolved, picked from an <c>ImHashMap</c> in hash
+    ///     order, so tenant-less work landed in an arbitrary tenant's database as that tenant.
+    /// </summary>
+    public Tenant Default => throw new NotSupportedException(
+        "The default tenant is not supported with MultiTenantedWithSingleServer() multi-tenancy, where every tenant has its own database. All operations require a tenant id.");
+
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> TenantsByDatabase()
+    {
+        var tenants = new Dictionary<string, List<string>>();
+
+        void add(string databaseName, string tenantId)
+        {
+            if (!tenants.TryGetValue(databaseName, out var list))
+            {
+                list = new List<string>();
+                tenants[databaseName] = list;
+            }
+
+            list.Fill(tenantId);
         }
+
+        foreach (var pair in _tenantToDatabase) add(pair.Value, pair.Key);
+        foreach (var entry in _tenants.Enumerate()) add(entry.Value.Database.Identifier, entry.Key);
+
+        return tenants.ToDictionary(x => x.Key, x => (IReadOnlyList<string>)x.Value);
     }
 
     public IDocumentCleaner Cleaner { get; }
 
     public async ValueTask<IReadOnlyList<IDatabase>> BuildDatabases()
     {
-        // This just guarantees that all databases are built
-        foreach (var tenantId in _tenantToDatabase.Values.Distinct())
+        // This just guarantees that all databases are built. #6244: as databases, not through a tenant lookup,
+        // which cached each database name as a tenant
+        foreach (var databaseName in _tenantToDatabase.Values.Distinct())
         {
-            await FindOrCreateDatabase(tenantId).ConfigureAwait(false);
+            await base.FindOrCreateDatabase(databaseName).ConfigureAwait(false);
         }
 
         return AllDatabases();
@@ -275,19 +344,24 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
         var dict = new Dictionary<string, DatabaseDescriptor>();
         foreach (var db in AllDatabases()) dict[db.Identifier] = db.Describe();
 
-        var usage = new DatabaseUsage
+        // #6245: each database carries its own tenants, so the descriptors already have them
+        return new DatabaseUsage
         {
             Cardinality = DatabaseCardinality.DynamicMultiple, Databases = dict.Values.ToList()
         };
-
-        foreach (var pair in _tenantToDatabase) dict[pair.Value].TenantIds.Fill(pair.Key);
-
-        return usage;
     }
 
     protected override MartenDatabase buildDatabase(string databaseName, NpgsqlDataSource npgsqlDataSource)
     {
-        return new MartenDatabase(_options, npgsqlDataSource, databaseName);
+        var database = new MartenDatabase(_options, npgsqlDataSource, databaseName);
+
+        // #6245: every tenant configured into this database. A dynamic tenant is added when it is resolved.
+        foreach (var pair in _tenantToDatabase.Where(x => x.Value == databaseName))
+        {
+            database.TenantIds.Fill(pair.Key);
+        }
+
+        return database;
     }
 
     internal class MasterDatabase: PostgresqlDatabase
