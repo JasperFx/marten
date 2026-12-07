@@ -74,6 +74,9 @@ list of what you get.
 
 ## Key Changes in 10.0.0
 
+Several of the changes below add tables or columns to an existing Marten 9 schema. Under `AutoCreate.None`, apply the
+generated patch before the first Marten 10 node starts.
+
 ### Platform and packages {#platform-and-packages-in-10-0-0}
 
 **.NET 9 is no longer supported.** Marten 10 targets `net10.0` and `net11.0`. Stay on Marten 9 if you need
@@ -1018,6 +1021,30 @@ single-server tenancy (`ProvisioningCommandTimeout`), on `CreateDatabasesForTena
 (`ProvisioningCommandTimeout(TimeSpan)`), and for extension installs on `opts.Advanced.Migrator`. See
 [provisioning timeouts](/configuration/multitenancy#provisioning-command-timeout).
 
+### `MultiTenantedWithSingleServer()` has no default tenant <Badge type="warning" text="behavior change" /> {#single-server-has-no-default-tenant}
+
+`MultiTenantedWithSingleServer()` turns default-tenant usage off, but a session that named no tenant was only refused
+until the store had resolved its first tenant ([#6244](https://github.com/JasperFx/marten/issues/6244)). After that, it
+opened on one of the tenants resolved so far, picked in hash order, and read and wrote that tenant's data as that
+tenant. Now:
+
+- A session, query session or bulk insert that names no tenant always throws `DefaultTenantUsageDisabledException`. The
+  `*SerializableSessionAsync()` factories used to throw `NullReferenceException` there before any tenant was resolved.
+- `Tenancy.Default` throws `NotSupportedException`, as it does for the master-table and sharded tenancies. So does
+  anything that falls back on the default tenant's database when it isn't given a tenant id, such as
+  `store.Storage.Database`, `store.Storage.CreateMigrationAsync()` and `store.Advanced.FetchEventStoreStatistics()`.
+  Pass a tenant id, or go through `store.Storage.AllDatabases()`.
+
+The read-only tenant lookups changed too ([#6245](https://github.com/JasperFx/marten/issues/6245)):
+
+- `TryFindDatabase()`, `IEventStore.FindDatabaseForTenantAsync()` and `QueryAcrossAllDatabasesAsync()` with tenant ids
+  find a tenant mapped with `InDatabaseNamed()` before that tenant has been used. They still never create a database:
+  one this process hasn't built yet is found only if it already exists.
+- Each database's `TenantIds` lists its tenants, and the new `ISingleServerMultiTenancy.TenantsByDatabase()` lists them
+  without creating any database ([details](/configuration/multitenancy#single-server-tenants-by-database)).
+- `IsTenantStoredInCurrentDatabase()` and `session.ForTenant()` no longer create a database for a tenant id that isn't
+  in the session's database.
+
 ### The async daemon retries a transient batch failure <Badge type="warning" text="behavior change" /> {#the-async-daemon-retries-a-transient-batch-failure}
 
 When building an async projection batch fails for a transient reason (a dropped connection, a deadlock, a command
@@ -1150,8 +1177,9 @@ whatever the flags say; the flags keep governing *behavior* only:
 | `mt_high_water_skips` table and `mt_mark_progression_with_skip` function | `Events.EnableAdvancedAsyncTracking` | always |
 
 The first schema apply after upgrading adds whichever of these were missing. Adding a nullable column to
-`mt_events` is a metadata-only change in PostgreSQL. Reads and writes are unchanged: events are only skipped
-when skipping is enabled, and metadata is only written and selected when its flag is on.
+`mt_events` is a metadata-only change in PostgreSQL. Events are only skipped when skipping is enabled, and metadata is
+only written and selected when its flag is on. Skipping is now [on by default](#event-skipping-is-on-by-default),
+though, so under `AutoCreate.None` apply the migration before deploying.
 
 Deliberately still conditional, because they are expensive or change the table's shape: tenant partitioning of
 `mt_events`, table fillfactor, and the DCB `hstore` tags column and its GIN index.
@@ -1241,6 +1269,28 @@ one tag type no longer returns, and folds, the same event twice, so a boundary a
 value ([#5897](https://github.com/JasperFx/marten/issues/5897)). And with `DcbStorageMode.HStore`, a data source passed to
 `opts.Connection(NpgsqlDataSource)` is no longer replaced by one built from the connection string
 ([#5898](https://github.com/JasperFx/marten/issues/5898)).
+
+### `WithTag()` with an unregistered tag type throws <Badge type="warning" text="behavior change" /> {#with-tag-of-an-unregistered-tag-type-throws}
+
+In Marten 9, and in 10.0 up to rc.4, an event tagged by hand with a type that was never registered as a tag type saved
+without an error, and the tag was dropped ([#6226](https://github.com/JasperFx/marten/issues/6226)). Since rc.5 the
+append throws an `InvalidOperationException` saying the type "is not a registered tag type", from `Append()` and
+`BulkInsertEventsAsync()` alike:
+
+```cs
+var e = session.Events.BuildEvent(new LegAdded(1));
+e.WithTag(new OtherId(Guid.NewGuid()));   // OtherId was never registered
+session.Events.Append(streamId, e);       // throws
+```
+
+Register the type when you configure the store:
+
+```cs
+opts.Events.RegisterTagType<OtherId>();
+```
+
+An event tagged this way never had that tag stored, so tag queries never found it. Registering the type doesn't change
+the events already in the store.
 
 ### `mt_high_water_skips` has a tenant column, and late events are recovered <Badge type="warning" text="schema change" /> {#late-events-are-recovered}
 
@@ -1567,8 +1617,10 @@ name in `mt_events` before turning it on.
 `opts.Events.EnableEventSkippingInProjectionsOrSubscriptions` now defaults to `true`. Events marked as skipped are left
 out of projections, subscriptions, `AggregateStreamAsync()`, `FetchLatest()` and `FetchForWriting()`
 ([Marking Events as Skipped](/events/skipping)). Nothing is skipped until you mark an event, so the visible change is
-the `is_skipped = FALSE` filter on those event reads. No schema change: the column is always created in 10.0. To keep
-the 9.x behavior:
+the `is_skipped = FALSE` filter on those event reads. The column is always created in 10.0, but a 9.x database that
+never turned skipping on doesn't have `mt_events.is_skipped` yet, and the first schema apply adds it. Under
+`AutoCreate.None`, apply it before deploying: until then every read carrying the filter, the async daemon's included,
+fails with `42703` (`column d.is_skipped does not exist`). To keep the 9.x behavior:
 
 ```cs
 opts.Events.EnableEventSkippingInProjectionsOrSubscriptions = false;
