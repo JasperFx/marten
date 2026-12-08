@@ -65,7 +65,7 @@ internal class VectorIndexDefinition: IndexDefinition
         CustomMethod = "hnsw";
 
         // Mask is documented as "pattern for surrounding the columns", and an operator class is exactly
-        // that: the rendered expression becomes "((…)::vector(n) vector_cosine_ops)".
+        // that: the rendered expression becomes "(CAST(… as vector(n))) vector_cosine_ops".
         Mask = $"? {distance.OpsClass()}";
     }
 
@@ -97,12 +97,21 @@ internal class VectorIndexDefinition: IndexDefinition
     ///     The indexed expression, built at DDL time from the serializer's casing — see the remarks on
     ///     the class for why this cannot be computed in the constructor.
     /// </summary>
+    /// <remarks>
+    ///     ⚠️ Spelled <c>CAST(… as vector(n))</c>, never <c>(…)::vector(n)</c>. PostgreSQL stores both
+    ///     the same way, but Weasel reads an existing index's columns back through
+    ///     <c>IndexDefinition.CanonicizeCast</c>, which turns every <c>::type</c> into the <c>CAST</c>
+    ///     form, and compares that against the declared DDL. Declared with <c>::</c>, the two never
+    ///     matched: every migration dropped and rebuilt the HNSW index, and
+    ///     <c>AssertDatabaseMatchesConfigurationAsync</c> always failed. The parentheses around it are
+    ///     what <c>ComputedIndex</c> writes around its typed locators.
+    /// </remarks>
     public override string[]? Columns
     {
         get
         {
             var jsonPath = Member.ToJsonKey(_options.Serializer().Casing);
-            return [$"((data ->> '{jsonPath}')::vector({_dimensions}))"];
+            return [$"(CAST(data ->> '{jsonPath}' as vector({_dimensions})))"];
         }
         set
         {
