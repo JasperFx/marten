@@ -156,14 +156,28 @@ public class searches_run_on_the_session: IAsyncLifetime
     ///         pgvector's own default of 40, so a small search sets the GUC to the value it already had
     ///         and a leak would be indistinguishable from a clean scope.
     ///     </para>
+    ///     <para>
+    ///         The connection is pinned to <c>iterative_scan = off</c> before the search rather than
+    ///         trusting pgvector's default for it. pgvector 1.0.0 changed that default from <c>off</c>
+    ///         to <c>strict_order</c> (GH-6258), which is the value the search sets, so on 1.0.0 a
+    ///         default-based assertion either fails for a clean scope or could not see a leak. Pinning
+    ///         it gives the search something to change on every pgvector version. The connection is
+    ///         unpooled so that session-level <c>SET</c> dies with it.
+    ///     </para>
     /// </remarks>
     [Fact]
     public async Task the_scan_settings_do_not_outlive_the_search()
     {
         var token = TestContext.Current.CancellationToken;
 
-        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
+        var unpooled = new NpgsqlConnectionStringBuilder(ConnectionSource.ConnectionString) { Pooling = false };
+        await using var conn = new NpgsqlConnection(unpooled.ConnectionString);
         await conn.OpenAsync(token);
+
+        await using (var pin = new NpgsqlCommand("SET hnsw.iterative_scan = off", conn))
+        {
+            await pin.ExecuteNonQueryAsync(token);
+        }
 
         // Not disposed before the assertion: a session disposes the connection it was handed, and a
         // closed connection cannot be asked what it is still carrying.
@@ -179,7 +193,7 @@ public class searches_run_on_the_session: IAsyncLifetime
 
         (await reader.ReadAsync(token)).ShouldBeTrue();
 
-        // pgvector's own defaults, i.e. this connection carries nothing the search put on it.
+        // What the connection had before the search, i.e. it carries nothing the search put on it.
         reader.GetString(0).ShouldBe("40");
         reader.GetString(1).ShouldBe("off");
     }
