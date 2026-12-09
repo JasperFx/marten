@@ -1473,7 +1473,7 @@ Marten's own exceptions (`MartenCommandException`, `ConcurrentUpdateException`, 
 `DefaultTenantUsageDisabledException`, `InvalidStreamOperationException`, the `BadLinqExpressionException` Marten throws
 and others) now set `HelpLink` to a page under `https://martendb.io/errors/` and end their `Message` with a line
 pointing to it ([#6223](https://github.com/JasperFx/marten/issues/6223)). The shared JasperFx and JasperFx.Events
-exceptions end with a "See https://shared-libs.jasperfx.net/errors/..." line the same way. A test or an alert that
+exceptions end with a `See https://shared-libs.jasperfx.net/errors/...` line the same way. A test or an alert that
 compares a whole exception message has to allow for that last line; match on the type, or on part of the message.
 
 ### A failed save reports the failing operation's exception <Badge type="warning" text="behavior change" />
