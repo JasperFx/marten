@@ -1,5 +1,6 @@
 #nullable enable
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx;
@@ -12,11 +13,11 @@ namespace Marten.Storage;
 
 /// <summary>
 ///     #6229. The <see cref="IDatabaseSource" /> Marten registers for Weasel's <c>db-*</c> commands when
-///     <see cref="StoreOptions.CreateDatabasesForTenants" /> is configured. Every one of those commands finds its
-///     databases through here, the read-only ones (<c>db-list</c>, <c>db-assert</c>, <c>db-dump</c>) included, so
-///     this creates nothing: it names each configured database that does not exist yet and hands the databases over.
-///     The commands that change the database (<c>db-apply</c>, <c>db-patch</c>) create a missing one through the
-///     Marten database itself; see <c>MartenDatabase.DatabaseCreation.cs</c>.
+///     <see cref="StoreOptions.CreateDatabasesForTenants" /> or <c>MultiTenantedWithSingleServer()</c> is configured.
+///     Every one of those commands finds its databases through here, the read-only ones (<c>db-list</c>,
+///     <c>db-assert</c>, <c>db-patch</c>, <c>db-dump</c>) included, so this creates nothing: it names each configured
+///     database that does not exist yet and hands the databases over, missing ones included. <c>db-apply</c> creates a
+///     missing one through the Marten database itself; see <c>MartenDatabase.DatabaseCreation.cs</c>.
 /// </summary>
 internal class MartenDatabaseSource: IDatabaseSource
 {
@@ -32,7 +33,9 @@ internal class MartenDatabaseSource: IDatabaseSource
     /// </summary>
     public static IDatabaseSource For(DocumentStore store)
     {
-        return store.Options.CreateDatabases == null ? store.Tenancy : new MartenDatabaseSource(store);
+        return store.Options.CreateDatabases == null && store.Tenancy is not SingleServerMultiTenancy
+            ? store.Tenancy
+            : new MartenDatabaseSource(store);
     }
 
     public async ValueTask<IReadOnlyList<IDatabase>> BuildDatabases()
@@ -41,11 +44,26 @@ internal class MartenDatabaseSource: IDatabaseSource
         var missing = await _store.FindMissingConfiguredDatabasesAsync(CancellationToken.None).ConfigureAwait(false);
         foreach (var database in missing)
         {
-            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(DescribeMissing(database))}[/]");
+            writeMissing(DescribeMissing(database));
+        }
+
+        if (_store.Tenancy is SingleServerMultiTenancy singleServer)
+        {
+            var (databases, missingNames) = await singleServer.BuildDatabasesWithoutCreatingAsync().ConfigureAwait(false);
+            var tenantsByDatabase = singleServer.TenantsByDatabase();
+            foreach (var databaseName in missingNames)
+            {
+                var tenantIds = tenantsByDatabase.TryGetValue(databaseName, out var ids) ? ids : [];
+                writeMissing(DescribeMissing(databaseName, tenantIds));
+            }
+
+            return databases;
         }
 
         return await _store.Tenancy.BuildDatabases().ConfigureAwait(false);
     }
+
+    private static void writeMissing(string message) => AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(message)}[/]");
 
     internal static string DescribeMissing(MissingTenantDatabase database)
     {
@@ -53,9 +71,19 @@ internal class MartenDatabaseSource: IDatabaseSource
             ? "the default tenant"
             : $"tenant '{database.TenantId}'";
 
-        return $"Database '{database.DatabaseName}' for {tenant} does not exist. CreateDatabasesForTenants() creates it " +
-               "on db-apply, db-patch, resources setup or when the host starts; db-list, db-assert and db-dump never do.";
+        return $"Database '{database.DatabaseName}' for {tenant} does not exist. " + WhoCreates;
     }
+
+    internal static string DescribeMissing(string databaseName, IReadOnlyList<string> tenantIds)
+    {
+        var tenants = tenantIds.Count == 1 ? "tenant" : "tenants";
+        return $"Database '{databaseName}' for {tenants} {string.Join(", ", tenantIds.Select(x => $"'{x}'"))} does not exist. " +
+               "db-apply, resources setup and the first session for one of its tenants create it; db-list, db-assert, " +
+               "db-patch and db-dump never do.";
+    }
+
+    internal const string WhoCreates =
+        "db-apply, resources setup and starting the host create it; db-list, db-assert, db-patch and db-dump never do.";
 
     public DatabaseCardinality Cardinality => _store.Tenancy.Cardinality;
 

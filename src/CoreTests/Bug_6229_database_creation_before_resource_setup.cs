@@ -203,12 +203,13 @@ public class Bug_6229_database_creation_before_resource_setup: IAsyncLifetime
         (await tableExistsAsync(database, "marker_6229")).ShouldBeTrue();
     }
 
-    // #6229 follow-up: a check or a listing never creates a database, with CreateDatabasesForTenants() configured or
-    // not. Each runs the real command, as `dotnet run -- <args>` would.
+    // #6229 follow-up: a check, a listing or a patch never creates a database, with CreateDatabasesForTenants()
+    // configured or not. Each runs the real command, as `dotnet run -- <args>` would.
     [Theory]
     [InlineData("db-list")]
     [InlineData("db-assert")]
     [InlineData("db-dump", "bug_6229_read_only_dump.sql")]
+    [InlineData("db-patch", "bug_6229_read_only_patch.sql")]
     [InlineData("resources", "check")]
     [InlineData("resources", "statistics")]
     public async Task the_read_only_commands_never_create_a_missing_database(params string[] args)
@@ -273,7 +274,22 @@ public class Bug_6229_database_creation_before_resource_setup: IAsyncLifetime
         var (exitCode, output) = await runCapturingConsoleAsync(hostFor(database, resourceSetupOnStartup: false), "db-assert");
 
         exitCode.ShouldNotBe(0);
-        output.ShouldContain($"Database '{database}' does not exist. db-assert only checks");
+        output.ShouldContain($"Database '{database}' does not exist. db-assert, db-patch and the other read-only commands never create a database");
+        (await databaseExistsAsync(database)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task db_patch_fails_naming_the_missing_database_and_writes_no_patch()
+    {
+        var database = newDatabase();
+        var patch = Path.Combine(AppContext.BaseDirectory, $"bug_6229_{database}.sql");
+
+        var (exitCode, output) =
+            await runCapturingConsoleAsync(hostFor(database, resourceSetupOnStartup: false), "db-patch", patch);
+
+        exitCode.ShouldNotBe(0);
+        output.ShouldContain($"Database '{database}' does not exist. db-assert, db-patch and the other read-only commands never create a database");
+        File.Exists(patch).ShouldBeFalse();
         (await databaseExistsAsync(database)).ShouldBeFalse();
     }
 
@@ -297,7 +313,6 @@ public class Bug_6229_database_creation_before_resource_setup: IAsyncLifetime
     // The commands that change the database still create a missing one
     [Theory]
     [InlineData("db-apply")]
-    [InlineData("db-patch", "bug_6229_mutating_patch.sql")]
     [InlineData("resources", "setup")]
     public async Task the_mutating_commands_create_a_missing_database(params string[] args)
     {
