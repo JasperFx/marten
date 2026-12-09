@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -12,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Shouldly;
+using Spectre.Console;
 using Weasel.Core.Migrations;
 using Xunit;
 
@@ -201,16 +203,147 @@ public class Bug_6229_database_creation_before_resource_setup: IAsyncLifetime
         (await tableExistsAsync(database, "marker_6229")).ShouldBeTrue();
     }
 
+    // #6229 follow-up: a check or a listing never creates a database, with CreateDatabasesForTenants() configured or
+    // not. Each runs the real command, as `dotnet run -- <args>` would.
     [Theory]
     [InlineData("db-list")]
     [InlineData("db-assert")]
-    public async Task the_read_only_commands_still_create_a_missing_database(string command)
+    [InlineData("db-dump", "bug_6229_read_only_dump.sql")]
+    [InlineData("resources", "check")]
+    [InlineData("resources", "statistics")]
+    public async Task the_read_only_commands_never_create_a_missing_database(params string[] args)
     {
         var database = newDatabase();
 
-        await hostFor(database, resourceSetupOnStartup: false).RunJasperFxCommands([command]);
+        await hostFor(database, resourceSetupOnStartup: false).RunJasperFxCommands(args);
+
+        (await databaseExistsAsync(database)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task db_list_names_the_missing_database()
+    {
+        var database = newDatabase();
+
+        var (exitCode, output) = await runCapturingConsoleAsync(hostFor(database, resourceSetupOnStartup: false), "db-list");
+
+        exitCode.ShouldBe(0);
+        output.ShouldContain($"Database '{database}' for the default tenant does not exist");
+        (await databaseExistsAsync(database)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task db_list_names_each_missing_tenant_database()
+    {
+        var tenant1 = newDatabase();
+        var tenant2 = newDatabase();
+        await createDatabaseWithMarkerTableAsync(tenant2);
+
+        var (exitCode, output) = await runCapturingConsoleAsync(Host.CreateDefaultBuilder().ConfigureServices(services =>
+        {
+            services.AddMarten(opts =>
+            {
+                opts.MultiTenantedDatabases(t =>
+                {
+                    t.AddSingleTenantDatabase(connectionStringFor(tenant1), "tenant1");
+                    t.AddSingleTenantDatabase(connectionStringFor(tenant2), "tenant2");
+                });
+                opts.DatabaseSchemaName = "bug_6229";
+                opts.RegisterDocumentType<Target>();
+                opts.CreateDatabasesForTenants(c =>
+                {
+                    c.MaintenanceDatabase(ConnectionSource.ConnectionString);
+                    c.ForTenant("tenant1").CheckAgainstPgDatabase();
+                    c.ForTenant("tenant2");
+                });
+            });
+        }), "db-list");
+
+        exitCode.ShouldBe(0);
+        output.ShouldContain($"Database '{tenant1}' for tenant 'tenant1' does not exist");
+        output.ShouldNotContain($"Database '{tenant2}' for tenant 'tenant2' does not exist");
+        (await databaseExistsAsync(tenant1)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task db_assert_fails_naming_the_missing_database()
+    {
+        var database = newDatabase();
+
+        var (exitCode, output) = await runCapturingConsoleAsync(hostFor(database, resourceSetupOnStartup: false), "db-assert");
+
+        exitCode.ShouldNotBe(0);
+        output.ShouldContain($"Database '{database}' does not exist. db-assert only checks");
+        (await databaseExistsAsync(database)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task asserting_a_missing_database_names_it_and_creates_nothing()
+    {
+        var database = newDatabase();
+
+        using var host = hostFor(database, resourceSetupOnStartup: false).Build();
+
+        // What Weasel's db-assert does: every IDatabaseSource's databases, then assert each
+        var databases = await host.Services.GetServices<IDatabaseSource>().Single().BuildDatabases();
+
+        var ex = await Should.ThrowAsync<InvalidOperationException>(() =>
+            databases.Single().AssertDatabaseMatchesConfigurationAsync());
+
+        ex.Message.ShouldContain($"Database '{database}' does not exist");
+        (await databaseExistsAsync(database)).ShouldBeFalse();
+    }
+
+    // The commands that change the database still create a missing one
+    [Theory]
+    [InlineData("db-apply")]
+    [InlineData("db-patch", "bug_6229_mutating_patch.sql")]
+    [InlineData("resources", "setup")]
+    public async Task the_mutating_commands_create_a_missing_database(params string[] args)
+    {
+        var database = newDatabase();
+
+        var exitCode = await hostFor(database, resourceSetupOnStartup: false).RunJasperFxCommands(args);
+
+        exitCode.ShouldBe(0);
+        (await databaseExistsAsync(database)).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task starting_the_host_creates_a_missing_database(bool resourceSetupOnStartup)
+    {
+        var database = newDatabase();
+
+        using var host = await hostFor(database, resourceSetupOnStartup).StartAsync();
 
         (await databaseExistsAsync(database)).ShouldBeTrue();
+        (await tableExistsAsync(database, "mt_doc_target")).ShouldBeTrue();
+    }
+
+    private static async Task<(int ExitCode, string Output)> runCapturingConsoleAsync(IHostBuilder builder,
+        params string[] args)
+    {
+        var original = AnsiConsole.Console;
+        var writer = new StringWriter();
+        AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Out = new AnsiConsoleOutput(writer), ColorSystem = ColorSystemSupport.NoColors, Interactive = InteractionSupport.No
+        });
+
+        // Wide enough that a message is never wrapped across lines
+        AnsiConsole.Console.Profile.Width = 1000;
+
+        try
+        {
+            var exitCode = await builder.RunJasperFxCommands(args);
+            return (exitCode, writer.ToString());
+        }
+        finally
+        {
+            AnsiConsole.Console = original;
+        }
     }
 
     [Theory]

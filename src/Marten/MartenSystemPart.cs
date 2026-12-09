@@ -10,6 +10,7 @@ using JasperFx.Resources;
 using Spectre.Console;
 using Spectre.Console.Rendering;
 using Weasel.Core.CommandLine;
+using Weasel.Core.Migrations;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Marten;
@@ -44,7 +45,7 @@ internal class MartenSystemPart : SystemPartBase
     public override async ValueTask<IReadOnlyList<IStatefulResource>> FindResources()
     {
         var databases = await _store.Options.Tenancy.BuildDatabases().ConfigureAwait(false);
-        var resources = databases.Select(x => (IStatefulResource)new DatabaseResource(x, SubjectUri)).ToList();
+        var resources = databases.Select(x => (IStatefulResource)new MartenDatabaseResource(x, SubjectUri)).ToList();
 
         // #6229: JasperFx runs every IResourceCreator's EnsureCreatedAsync() before any resource's Setup(), so the
         // databases CreateDatabasesForTenants() creates exist before Marten's (or anyone else's, such as Wolverine's
@@ -97,6 +98,21 @@ internal class MartenDatabaseCreation: IResourceCreator
 
     public Task<IRenderable> DetermineStatus(CancellationToken token)
         => Task.FromResult<IRenderable>(new Markup("Creates the databases configured by CreateDatabasesForTenants()"));
+}
+
+/// <summary>
+///     #6229. Weasel's database resource, except that <c>resources statistics</c> never creates a database configured by
+///     <c>CreateDatabasesForTenants()</c>: its status comes from the database's <c>CreateMigrationAsync()</c>, which
+///     creates a missing database for <c>db-patch</c>.
+/// </summary>
+internal class MartenDatabaseResource: DatabaseResource, IStatefulResource
+{
+    public MartenDatabaseResource(IDatabase database, Uri subjectUri): base(database, subjectUri)
+    {
+    }
+
+    Task<IRenderable> IStatefulResource.DetermineStatus(CancellationToken token)
+        => DocumentStore.WithoutDatabaseCreationAsync(() => DetermineStatus(token));
 }
 
 internal class MartenSystemPart<T>: MartenSystemPart where T : IDocumentStore

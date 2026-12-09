@@ -11,6 +11,11 @@ using Weasel.Postgresql;
 
 namespace Marten.Schema;
 
+/// <summary>
+///     #6229: a database the <c>CreateDatabasesForTenants()</c> rules name that does not exist yet
+/// </summary>
+internal sealed record MissingTenantDatabase(string TenantId, string DatabaseName);
+
 public sealed class DatabaseGenerator: IDatabaseCreationExpressions
 {
     private readonly Dictionary<string, TenantDatabaseCreationExpressions> _configurationPerTenant = new();
@@ -57,7 +62,7 @@ public sealed class DatabaseGenerator: IDatabaseCreationExpressions
     // provided (so an Entra ID / managed-identity token provider is honoured), otherwise open a plain
     // connection from the maintenance connection string. The data source is caller-owned and never
     // disposed here — only the returned connection is disposed by the caller.
-    private NpgsqlConnection createMaintenanceConnection(string maintenanceDb)
+    private NpgsqlConnection createMaintenanceConnection(string? maintenanceDb)
     {
         return _maintenanceDataSource?.CreateConnection() ?? new NpgsqlConnection(maintenanceDb);
     }
@@ -101,6 +106,33 @@ public sealed class DatabaseGenerator: IDatabaseCreationExpressions
         }
     }
 
+    /// <summary>
+    ///     #6229: the databases the <c>CreateDatabasesForTenants()</c> rules name that do not exist yet, found with the
+    ///     same check those rules use (<c>CheckAgainstPgDatabase()</c> or a connection attempt). Creates nothing.
+    ///     The read-only commands (<c>db-list</c>, <c>db-assert</c>) report these instead of creating them.
+    /// </summary>
+    internal async Task<IReadOnlyList<MissingTenantDatabase>> FindMissingDatabasesAsync(
+        ITenancy tenancy,
+        Action<IDatabaseCreationExpressions> configure,
+        CancellationToken ct = default
+    )
+    {
+        configure(this);
+
+        var missing = new List<MissingTenantDatabase>();
+        foreach (var tenantConfig in _configurationPerTenant)
+        {
+            var tenant = await tenancy.GetTenantAsync(tenantConfig.Key).ConfigureAwait(false);
+            var existence = await checkExistenceAsync(tenant, tenantConfig.Value, ct).ConfigureAwait(false);
+            if (existence.Missing)
+            {
+                missing.Add(new MissingTenantDatabase(tenantConfig.Key, existence.Catalog));
+            }
+        }
+
+        return missing;
+    }
+
     private async Task createDbAsync(
         Tenant tenant,
         TenantDatabaseCreationExpressions config,
@@ -108,34 +140,12 @@ public sealed class DatabaseGenerator: IDatabaseCreationExpressions
         CancellationToken ct = default
     )
     {
-        string catalog;
-        var maintenanceDb = _maintenanceDbConnectionString;
+        var (missing, catalog, maintenanceDb) = await checkExistenceAsync(tenant, config, ct).ConfigureAwait(false);
 
-        await using (var t = tenant.Database.CreateConnection())
+        if (missing)
         {
-            catalog = t.Database;
-
-            // A caller-supplied maintenance data source already encodes where to connect, so only
-            // fall back to deriving a 'postgres' maintenance string from the tenant connection when
-            // neither a data source nor an explicit maintenance string was configured.
-            if (maintenanceDb == null && _maintenanceDataSource == null)
-            {
-                var cstringBuilder = new NpgsqlConnectionStringBuilder(t.ConnectionString);
-                cstringBuilder.Database = "postgres";
-                if(cstringBuilder.Host?.Contains(',') == true)
-                    cstringBuilder.TargetSessionAttributes = "Read-Write";
-                maintenanceDb = cstringBuilder.ToString();
-            }
-
-            var noExistingDb = config.CheckAgainstCatalog
-                ? new Func<Task<bool>>(() => IsNotInPgDatabase(catalog, maintenanceDb, ct))
-                : () => cannotConnectDueToInvalidCatalog(t, ct);
-
-            if (await noExistingDb().ConfigureAwait(false))
-            {
-                await CreateDbAsync(catalog, config, false, maintenanceDb, ct).ConfigureAwait(false);
-                return;
-            }
+            await CreateDbAsync(catalog, config, false, maintenanceDb, ct).ConfigureAwait(false);
+            return;
         }
 
         if (config.DropExistingDatabase && applyDropExisting)
@@ -144,7 +154,37 @@ public sealed class DatabaseGenerator: IDatabaseCreationExpressions
         }
     }
 
-    private async Task<bool> IsNotInPgDatabase(string catalog, string maintenanceDb, CancellationToken ct = default)
+    private async Task<(bool Missing, string Catalog, string? MaintenanceDb)> checkExistenceAsync(
+        Tenant tenant,
+        TenantDatabaseCreationExpressions config,
+        CancellationToken ct
+    )
+    {
+        var maintenanceDb = _maintenanceDbConnectionString;
+
+        await using var t = tenant.Database.CreateConnection();
+        var catalog = t.Database;
+
+        // A caller-supplied maintenance data source already encodes where to connect, so only
+        // fall back to deriving a 'postgres' maintenance string from the tenant connection when
+        // neither a data source nor an explicit maintenance string was configured.
+        if (maintenanceDb == null && _maintenanceDataSource == null)
+        {
+            var cstringBuilder = new NpgsqlConnectionStringBuilder(t.ConnectionString);
+            cstringBuilder.Database = "postgres";
+            if(cstringBuilder.Host?.Contains(',') == true)
+                cstringBuilder.TargetSessionAttributes = "Read-Write";
+            maintenanceDb = cstringBuilder.ToString();
+        }
+
+        var missing = config.CheckAgainstCatalog
+            ? await IsNotInPgDatabase(catalog, maintenanceDb, ct).ConfigureAwait(false)
+            : await cannotConnectDueToInvalidCatalog(t, ct).ConfigureAwait(false);
+
+        return (missing, catalog, maintenanceDb);
+    }
+
+    private async Task<bool> IsNotInPgDatabase(string catalog, string? maintenanceDb, CancellationToken ct = default)
     {
         var connection = createMaintenanceConnection(maintenanceDb);
         await using var _ = connection.ConfigureAwait(false);
@@ -185,7 +225,7 @@ public sealed class DatabaseGenerator: IDatabaseCreationExpressions
         string catalog,
         TenantDatabaseCreationExpressions config,
         bool dropExisting,
-        string maintenanceDb,
+        string? maintenanceDb,
         CancellationToken ct = default
     )
     {
@@ -211,7 +251,7 @@ public sealed class DatabaseGenerator: IDatabaseCreationExpressions
     }
 
     private async Task dropCurrentDatabaseAsync(string catalog, TenantDatabaseCreationExpressions config,
-        string maintenanceDb, CancellationToken ct)
+        string? maintenanceDb, CancellationToken ct)
     {
         await using var conn = createMaintenanceConnection(maintenanceDb);
         await conn.OpenAsync(ct).ConfigureAwait(false);
