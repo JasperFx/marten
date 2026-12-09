@@ -1122,16 +1122,23 @@ The read-only tenant lookups changed too ([#6245](https://github.com/JasperFx/ma
 ### Every setup path creates missing tenant databases <Badge type="warning" text="behavior change" />
 
 With `CreateDatabasesForTenants()` configured, the setup paths now create any missing tenant databases before they
-run, as host startup always did ([#6229](https://github.com/JasperFx/marten/issues/6229)): the
-Weasel `db-apply` and `db-patch` commands, `resources setup` and `AddResourceSetupOnStartup()`. In Marten 9 only
-`MartenActivator` created them, so those paths failed on a missing database (`3D000`). The command-line paths never drop
-one: `DropExisting()` applies only when the host starts, which includes `AddResourceSetupOnStartup()`.
+run, as host startup always did ([#6229](https://github.com/JasperFx/marten/issues/6229)): the Weasel `db-apply`
+command, `resources setup` and `AddResourceSetupOnStartup()`. In Marten 9 only `MartenActivator` created them, so those
+paths failed on a missing database (`3D000`). The command-line paths never drop one: `DropExisting()` applies only when
+the host starts, which includes `AddResourceSetupOnStartup()`.
 
 <!-- Jeremy to review -->
-The read-only commands never create a database: `db-assert`, `db-list`, `db-dump`, `resources check` and
-`resources statistics`. `db-list` and `db-assert` name each configured database that is missing, and `db-assert` fails
-on it with a message that says the database does not exist. Run `db-apply` or `resources setup` first if you want the
-check to run against a freshly created database.
+The read-only commands never create a database: `db-assert`, `db-patch`, `db-list`, `db-dump`, `resources check` and
+`resources statistics`. `db-list`, `db-assert` and `db-patch` name each configured database that is missing.
+`db-assert` and `db-patch` then fail on it with a message that says the database does not exist, and `db-patch` writes
+no patch. Run `db-apply` or `resources setup` first if you want the check to run against a freshly created database.
+
+<!-- Jeremy to review -->
+The same rule now holds for `MultiTenantedWithSingleServer()`. It used to create every configured tenant database
+whenever anything discovered the databases, so every `db-*` and `resources` command created them, the read-only ones
+included. Now only `db-apply`, `resources setup` and `AddResourceSetupOnStartup()` create them from the command line or
+resource setup. Runtime use is unchanged: the first session for a tenant still creates its database, and
+`ApplyAllDatabaseChangesOnStartup()` still creates the configured ones when the host starts.
 
 ### The async daemon retries a transient batch failure <Badge type="warning" text="behavior change" /> {#the-async-daemon-retries-a-transient-batch-failure}
 

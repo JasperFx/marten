@@ -151,15 +151,15 @@ The databases are created before anything else sets them up, whichever way that 
 - under JasperFx's `AddResourceSetupOnStartup()`, which starts ahead of Marten's own hosted service. The databases exist
   before any resource is set up, so another tool's storage in the same databases, such as Wolverine's message storage,
   is covered too;
-- from the command line, which never starts the host, by the setup commands: `dotnet run -- resources setup`,
-  `db-apply`, and `db-patch`, which then writes its patch against the new, empty database. `--database` doesn't stop
-  them creating every configured database that is missing, not only the one named.
+- from the command line, which never starts the host, by the setup commands: `dotnet run -- resources setup` and
+  `db-apply`. `--database` doesn't stop `db-apply` creating every configured database that is missing, not only the
+  one named.
 
 <!-- Jeremy to review -->
-The read-only commands never create a database: `db-assert`, `db-list`, `db-dump`, `resources check` and
-`resources statistics`. A check that created what it was checking would hide the problem it exists to find. `db-list`
-and `db-assert` name each configured database that doesn't exist yet, and `db-assert` fails on it, saying the database
-does not exist.
+The read-only commands never create a database: `db-assert`, `db-patch`, `db-list`, `db-dump`, `resources check` and
+`resources statistics`. A check that created what it was checking would hide the problem it exists to find. `db-list`,
+`db-assert` and `db-patch` name each configured database that doesn't exist yet, and `db-assert` and `db-patch` fail on
+it, saying the database does not exist. `db-patch` writes no patch for it.
 
 A database is only ever dropped by starting the host. `DropExisting()` applies on `IHost.StartAsync()` (with or without
 `AddResourceSetupOnStartup()`) and on `IHost.SetupResources()` or `IHost.ResetResourceState()` in a test. The command

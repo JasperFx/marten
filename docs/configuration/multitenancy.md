@@ -98,6 +98,14 @@ to build any missing tenant databases based on the tenant id.
 
 The second out of the box option is to use a separate named database in the same database instance for each individual tenant. In this case, Marten is able to provision new tenant databases on the fly when a new tenant id is encountered for the first time. That will obviously depend on the application having sufficient permissions for this to work. We think this option may be mostly suitable for development and automated testing rather than production usage.
 
+<!-- Jeremy to review -->
+The command line follows the same rule as [`CreateDatabasesForTenants()`](/schema/#create-database)
+<Badge type="tip" text="10.0" />: only `db-apply`, `resources setup` and `AddResourceSetupOnStartup()` create a
+configured tenant database that is missing, and `db-apply --database` creates only the one it names. The read-only
+commands, `db-assert`, `db-patch`, `db-list`, `db-dump`, `resources check` and `resources statistics`, never do.
+`db-list`, `db-assert` and `db-patch` name each configured database that doesn't exist yet, and `db-assert` and
+`db-patch` fail on it. At runtime nothing changed: the first session for a tenant creates its database.
+
 This usage is shown below:
 
 <!-- snippet: sample_using_single_server_multi_tenancy -->
