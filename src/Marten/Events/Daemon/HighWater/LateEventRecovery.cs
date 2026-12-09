@@ -91,23 +91,8 @@ internal sealed class LateEventRecovery
         //    from before 10.0 or had nothing missing, so there is nothing to look at.
         // 3. The late events that one of this store's async single-stream projections has not taken in yet. Each
         //    store tracks its own projections, so two applications sharing the schema do not settle each other's.
-        // Under per-tenant partitioned events every tenant draws its own sequence and only per-tenant marks move
-        // projections (#4913), so a store-global skip says nothing about any one tenant's events
-        var tenantMatch = _graph.UseTenantPartitionedEvents
-            ? "e.tenant_id = s.tenant_id"
-            : $"(s.tenant_id = '{EventProgressionSkippingTable.GlobalTenant}' or e.tenant_id = s.tenant_id)";
-
         var sql = $@"
-insert into {ledger} (seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip_ending_sequence, skip_reason)
-select e.seq_id, e.tenant_id, e.stream_id::varchar, e.type, s.starting_sequence, s.ending_sequence, s.reason
-from {skips} s
-cross join lateral generate_series(1, coalesce(cardinality(s.gaps), 0) - 1, 2) as i(n)
-join {schema}.mt_events e
-  on e.seq_id >= s.gaps[i.n] and e.seq_id <= s.gaps[i.n + 1]
- and {tenantMatch}
-where s.closed_at is null
-on conflict do nothing
-returning seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip_ending_sequence, skip_reason;
+{RecordLateEventsSql(_graph)};
 
 update {skips} set closed_at = transaction_timestamp()
 where closed_at is null
@@ -184,6 +169,34 @@ limit {PendingRepairBatchSize};";
         {
             startRepairs(pending, token);
         }
+    }
+
+    /// <summary>
+    ///     The statement that records every event committed inside a recorded gap of an open skip in
+    ///     <c>mt_high_water_late_events</c>, and returns the ones this call recorded.
+    /// </summary>
+    internal static string RecordLateEventsSql(EventGraph graph)
+    {
+        var schema = graph.DatabaseSchemaName;
+        var skips = $"{schema}.{EventProgressionSkippingTable.Name}";
+        var ledger = $"{schema}.{LateEventsTable.Name}";
+
+        // Under per-tenant partitioned events every tenant draws its own sequence and only per-tenant marks move
+        // projections (#4913), so a store-global skip says nothing about any one tenant's events
+        var tenantMatch = graph.UseTenantPartitionedEvents
+            ? "e.tenant_id = s.tenant_id"
+            : $"(s.tenant_id = '{EventProgressionSkippingTable.GlobalTenant}' or e.tenant_id = s.tenant_id)";
+
+        return $@"insert into {ledger} (seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip_ending_sequence, skip_reason)
+select e.seq_id, e.tenant_id, e.stream_id::varchar, e.type, s.starting_sequence, s.ending_sequence, s.reason
+from {skips} s
+cross join lateral generate_series(1, coalesce(cardinality(s.gaps), 0) - 1, 2) as i(n)
+join {schema}.mt_events e
+  on e.seq_id >= s.gaps[i.n] and e.seq_id <= s.gaps[i.n + 1]
+ and {tenantMatch}
+where s.closed_at is null
+on conflict do nothing
+returning seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip_ending_sequence, skip_reason";
     }
 
     private void report(LateEvent late)
