@@ -298,6 +298,62 @@ public class late_events_in_skipped_ranges: DaemonContext
         metrics.Recorded.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task skips_without_gaps_never_make_the_probe_read_mt_events()
+    {
+        // #6259: skips recorded before 10.0 have no gaps. They give the probe nothing to look at, but it joined them
+        // against mt_events anyway. With the events of many tenants and no statistics on the skip columns 10.0
+        // added, the planner put a seq scan of mt_events on the outside of that join: on a large table the probe
+        // never finished, so the gap-less skips were never closed and every probe started over
+        StoreOptions(opts => opts.Events.TenancyStyle = TenancyStyle.Conjoined);
+        await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+
+        await appendEventsOfManyTenants();
+
+        await recordSkipsFromBefore10(2, 1000);
+
+        (await mtEventsNodesExecutedBy(LateEventRecovery.RecordLateEventsSql(theStore.Events))).ShouldBeEmpty();
+
+        var detector = new HighWaterDetector((MartenDatabase)theStore.Tenancy.Default.Database, theStore.Events,
+            new CapturingLogger(_output));
+        await detector.LateEvents.ProbeAsync(CancellationToken.None);
+
+        (await scalar($"select count(*) from {Schema}.{EventProgressionSkippingTable.Name} where closed_at is null"))
+            .ShouldBe(0);
+        (await scalar($"select count(*) from {Schema}.{LateEventsTable.Name}")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task the_probe_reads_mt_events_only_through_the_recorded_gaps()
+    {
+        StoreOptions(opts =>
+        {
+            opts.Events.TenancyStyle = TenancyStyle.Conjoined;
+            opts.Projections.StaleSequenceThreshold = 250.Milliseconds();
+        });
+        await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+
+        var logger = new CapturingLogger(_output);
+        var streamId = await skipADeadGapByProof(logger);
+
+        await appendEventsOfManyTenants();
+
+        await recordSkipsFromBefore10(10000, 11000);
+
+        await insertCommittedEvent(4, streamId, new LateTallyTicked(3));
+
+        var nodes = await mtEventsNodesExecutedBy(LateEventRecovery.RecordLateEventsSql(theStore.Events));
+        nodes.ShouldNotBeEmpty();
+        nodes.ShouldAllBe(x => x != "Seq Scan");
+
+        // The plan above was rolled back, so the probe still finds the event
+        var detector = new HighWaterDetector((MartenDatabase)theStore.Tenancy.Default.Database, theStore.Events,
+            logger);
+        await detector.LateEvents.ProbeAsync(CancellationToken.None);
+        (await scalarString($"select skip_reason from {Schema}.{LateEventsTable.Name} where seq_id = 4"))
+            .ShouldBe(nameof(HighWaterSkipReason.Proven));
+    }
+
     #region helpers
 
     // Stream with events 1..3, mark at 3, sequence 4 burned by a rolled-back append, 5..6 committed, and a
@@ -343,6 +399,69 @@ public class late_events_in_skipped_ranges: DaemonContext
             .ShouldBe($"{nameof(HighWaterSkipReason.Proven)}:4,4");
 
         return streamId;
+    }
+
+    // 2,000 events over 500 tenants of a conjoined store, so mt_events.tenant_id has as many distinct values as
+    // a real multi-tenant store and the planner takes the probe's tenant match for a selective join
+    private async Task appendEventsOfManyTenants()
+    {
+        await using var session = theStore.LightweightSession();
+        for (var tenant = 0; tenant < 500; tenant++)
+        {
+            session.ForTenant($"tenant{tenant}").Events.StartStream(Guid.NewGuid(), new LateTallyStarted(),
+                new LateTallyTicked(1), new LateTallyTicked(2), new LateTallyTicked(3));
+        }
+
+        await session.SaveChangesAsync();
+    }
+
+    // Skips of (n - 1, n] the way 9.x recorded them, without reason or gaps, and the statistics a database
+    // upgraded from 9.x has: the table was analyzed before 10.0 added tenant_id, reason, gaps and closed_at, and nothing writes to it
+    // afterwards, so autovacuum never analyzes it again and the planner falls back to its default estimates for
+    // those columns
+    private async Task recordSkipsFromBefore10(long from, long to)
+    {
+        var skips = $"{Schema}.{EventProgressionSkippingTable.Name}";
+        await execute($@"
+alter table {skips} set (autovacuum_enabled = off);
+insert into {skips} (ending_sequence, starting_sequence, timestamp)
+select n, n - 1, now() - interval '30 days' from generate_series({from}, {to}) as n;
+analyze {skips} (ending_sequence, starting_sequence, timestamp);
+analyze {Schema}.mt_events;");
+    }
+
+    // The node types of the plan nodes over mt_events (or its partitions) that ran at least once, from an
+    // EXPLAIN ANALYZE of the statement in a transaction that is rolled back
+    private async Task<IReadOnlyList<string>> mtEventsNodesExecutedBy(string sql)
+    {
+        await using var conn = await openConnection();
+        await using var tx = await conn.BeginTransactionAsync();
+        var cmd = conn.CreateCommand($"explain (analyze, format json) {sql}");
+        cmd.Transaction = tx;
+        var json = (string)(await cmd.ExecuteScalarAsync())!;
+        await tx.RollbackAsync();
+
+        _output.WriteLine(json);
+
+        var executed = new List<string>();
+        using var plan = System.Text.Json.JsonDocument.Parse(json);
+        void walk(System.Text.Json.JsonElement node)
+        {
+            if (node.TryGetProperty("Relation Name", out var relation)
+                && relation.GetString()!.StartsWith("mt_events")
+                && node.GetProperty("Actual Loops").GetDouble() > 0)
+            {
+                executed.Add(node.GetProperty("Node Type").GetString()!);
+            }
+
+            if (node.TryGetProperty("Plans", out var children))
+            {
+                foreach (var child in children.EnumerateArray()) walk(child);
+            }
+        }
+
+        walk(plan.RootElement[0].GetProperty("Plan"));
+        return executed;
     }
 
     private async Task<NpgsqlConnection> openConnection()
