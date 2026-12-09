@@ -1121,13 +1121,17 @@ The read-only tenant lookups changed too ([#6245](https://github.com/JasperFx/ma
 <!-- Jeremy to review -->
 ### Every setup path creates missing tenant databases <Badge type="warning" text="behavior change" />
 
-With `CreateDatabasesForTenants()` configured, the Weasel `db-*` commands (`db-apply`, `db-patch`, `db-dump`, and even
-`db-assert` and `db-list`), `resources setup` and `AddResourceSetupOnStartup()` now create any missing tenant databases
-before they run, as host startup always did ([#6229](https://github.com/JasperFx/marten/issues/6229)). In Marten 9 only
-`MartenActivator` created them, so those paths failed on a missing database (`3D000`). The command-line paths never drop one: `DropExisting()` applies only when the host starts, which includes
-`AddResourceSetupOnStartup()`. If you run `db-assert`
-or `db-list` as a read-only check against a server where creating databases is not wanted, run it without
-`CreateDatabasesForTenants()` configured.
+With `CreateDatabasesForTenants()` configured, the setup paths now create any missing tenant databases before they
+run, as host startup always did ([#6229](https://github.com/JasperFx/marten/issues/6229)): the
+Weasel `db-apply` and `db-patch` commands, `resources setup` and `AddResourceSetupOnStartup()`. In Marten 9 only
+`MartenActivator` created them, so those paths failed on a missing database (`3D000`). The command-line paths never drop
+one: `DropExisting()` applies only when the host starts, which includes `AddResourceSetupOnStartup()`.
+
+<!-- Jeremy to review -->
+The read-only commands never create a database: `db-assert`, `db-list`, `db-dump`, `resources check` and
+`resources statistics`. `db-list` and `db-assert` name each configured database that is missing, and `db-assert` fails
+on it with a message that says the database does not exist. Run `db-apply` or `resources setup` first if you want the
+check to run against a freshly created database.
 
 ### The async daemon retries a transient batch failure <Badge type="warning" text="behavior change" /> {#the-async-daemon-retries-a-transient-batch-failure}
 
