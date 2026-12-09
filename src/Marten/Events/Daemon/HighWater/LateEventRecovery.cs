@@ -187,14 +187,26 @@ limit {PendingRepairBatchSize};";
             ? "e.tenant_id = s.tenant_id"
             : $"(s.tenant_id = '{EventProgressionSkippingTable.GlobalTenant}' or e.tenant_id = s.tenant_id)";
 
-        return $@"insert into {ledger} (seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip_ending_sequence, skip_reason)
+        // #6259: the gaps are expanded into (first, last) pairs before mt_events is touched, and each pair is looked
+        // up by seq_id. Joining the skips to mt_events directly let the planner seq-scan all of mt_events against
+        // every open skip, including the gap-less ones from before 10.0 that have nothing to look at: on a large
+        // store with many tenants and no statistics yet on the columns 10.0 added, that probe never finished.
+        return $@"with s as materialized (
+  select s.tenant_id, s.starting_sequence, s.ending_sequence, s.reason,
+         s.gaps[i.n] as first_missing, s.gaps[i.n + 1] as last_missing
+  from {skips} s
+  cross join lateral generate_series(1, cardinality(s.gaps) - 1, 2) as i(n)
+  where s.closed_at is null and cardinality(s.gaps) >= 2
+)
+insert into {ledger} (seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip_ending_sequence, skip_reason)
 select e.seq_id, e.tenant_id, e.stream_id::varchar, e.type, s.starting_sequence, s.ending_sequence, s.reason
-from {skips} s
-cross join lateral generate_series(1, coalesce(cardinality(s.gaps), 0) - 1, 2) as i(n)
-join {schema}.mt_events e
-  on e.seq_id >= s.gaps[i.n] and e.seq_id <= s.gaps[i.n + 1]
- and {tenantMatch}
-where s.closed_at is null
+from s
+join lateral (
+  select e.seq_id, e.tenant_id, e.stream_id, e.type
+  from {schema}.mt_events e
+  where e.seq_id >= s.first_missing and e.seq_id <= s.last_missing
+    and {tenantMatch}
+) e on true
 on conflict do nothing
 returning seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip_ending_sequence, skip_reason";
     }
