@@ -149,7 +149,7 @@ public partial class QuerySession
         }
     }
 
-    public async ValueTask BeginTransactionAsync(CancellationToken token)
+    public async ValueTask BeginTransactionAsync(CancellationToken token = default)
     {
         if (_connection is IAlwaysConnectedLifetime lifetime)
         {

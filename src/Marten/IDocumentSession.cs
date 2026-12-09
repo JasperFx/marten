@@ -29,7 +29,7 @@ public interface IDocumentSession: IDocumentOperations, IDocumentSessionOperatio
     /// </remarks>
     /// <param name="token"></param>
     /// <returns></returns>
-    ValueTask BeginTransactionAsync(CancellationToken token);
+    ValueTask BeginTransactionAsync(CancellationToken token = default);
 
     /// <summary>
     ///     List of all the pending changes to this IDocumentSession

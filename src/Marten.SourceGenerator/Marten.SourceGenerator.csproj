@@ -21,8 +21,10 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
-        <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+        <!-- Built against Roslyn 4.8.0, like the JasperFx generators, so it loads on the .NET 10 SDK too. A generator built
+             against a newer Roslyn than the compiler running it is skipped with CS9057. -->
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="4.8.0" PrivateAssets="all" />
+        <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" VersionOverride="3.3.4" PrivateAssets="all" />
     </ItemGroup>
 
     <ItemGroup>
