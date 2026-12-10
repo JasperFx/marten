@@ -144,15 +144,22 @@ await host.StartAsync();
 
 Databases are checked for existence upon store initialization. By default, connection attempts are made against the databases specified for tenants. If a connection attempt results in an invalid catalog error (3D000), database creation is triggered. `ITenantDatabaseCreationExpressions.CheckAgainstPgDatabase` can be used to alter this behavior to check for database existence from `pg_database`.
 
+<!-- Jeremy to review -->
 The databases are created before anything else sets them up, whichever way that happens <Badge type="tip" text="10.0" />:
 
 - on `IHost.StartAsync()`, with `ApplyAllDatabaseChangesOnStartup()`, as above;
 - under JasperFx's `AddResourceSetupOnStartup()`, which starts ahead of Marten's own hosted service. The databases exist
   before any resource is set up, so another tool's storage in the same databases, such as Wolverine's message storage,
   is covered too;
-- from the command line, which never starts the host: `dotnet run -- resources setup` and every Weasel database
-  command, `db-apply`, `db-assert`, `db-list`, `db-dump` and `db-patch` alike. All of them find their databases through
-  the same discovery, and `--database` only narrows the list after every configured database has been created.
+- from the command line, which never starts the host, by the setup commands: `dotnet run -- resources setup` and
+  `db-apply`. `--database` doesn't stop `db-apply` creating every configured database that is missing, not only the
+  one named.
+
+<!-- Jeremy to review -->
+The read-only commands never create a database: `db-assert`, `db-patch`, `db-list`, `db-dump`, `resources check` and
+`resources statistics`. A check that created what it was checking would hide the problem it exists to find. `db-list`,
+`db-assert` and `db-patch` name each configured database that doesn't exist yet, and `db-assert` and `db-patch` fail on
+it, saying the database does not exist. `db-patch` writes no patch for it.
 
 A database is only ever dropped by starting the host. `DropExisting()` applies on `IHost.StartAsync()` (with or without
 `AddResourceSetupOnStartup()`) and on `IHost.SetupResources()` or `IHost.ResetResourceState()` in a test. The command

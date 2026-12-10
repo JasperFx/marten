@@ -69,13 +69,29 @@ list of what you get.
 - `opts.Projections.IgnoreAdvisoryLockHoldersForGapDetection(lockKey)` keeps another process's advisory lock from
   holding up the high water mark ([details](/events/projections/async-daemon#sequence-gaps-and-the-high-water-mark)).
 - Creating and dropping tenant databases runs under its own, longer command timeout.
+<!-- Jeremy to review -->
 - `opts.RestoreV9Defaults()` puts every changed `StoreOptions` default back in one call, except the daemon's
-  transient retries ([details](#restoring-v9-defaults)).
+  transient retries and the per-projection `MaximumHopperSize` ([details](#restoring-v9-defaults)).
 
 ## Key Changes in 10.0.0
 
 Several of the changes below add tables or columns to an existing Marten 9 schema. Under `AutoCreate.None`, apply the
 generated patch before the first Marten 10 node starts.
+
+<!-- Jeremy to review -->
+::: warning Don't let a Marten 9 node migrate a Marten 10 schema
+Marten 9 builds several event-store objects only when the matching option is on, and its schema migration drops a
+column it doesn't expect. Marten 10 always creates them
+([below](#event-store-objects-that-used-to-depend-on-configuration-are-always-created)). So a Marten 9 node with an
+`AutoCreate` other than `None` (the default is `CreateOrUpdate`) that starts after Marten 10 has migrated the database
+takes the event store back to its 9.x shape the first time it touches it. It drops `mt_events.is_skipped` and whichever
+metadata columns it has turned off, drops `mt_event_progression.parked_count`, narrows `rebuild_threshold` and
+`assigned_node` back to `integer`, puts `mt_high_water_skips` back to its 9.x columns and primary key, and rewrites
+`mt_quick_append_events` and `mt_mark_progression_with_skip`. The Marten 10 nodes then fail with `42703`, the async
+daemon included, because skipped events are filtered by default, and they don't migrate again until they restart. In a
+rolling upgrade, run every Marten 9 node that can still start with `AutoCreate.None`, or stop the Marten 9 nodes before
+the first Marten 10 node starts.
+:::
 
 ### Platform and packages {#platform-and-packages-in-10-0-0}
 
@@ -84,16 +100,24 @@ generated patch before the first Marten 10 node starts.
 
 **The shared Critter Stack packages moved up a major version together:**
 
+<!-- Jeremy to review -->
 | Package | Marten 9 | Marten 10 |
 | --- | --- | --- |
 | `JasperFx`, `JasperFx.Events` | 2.x | 3.x |
-| `Weasel.Postgresql`, `Weasel.Storage` | 9.x | 10.x |
+| `Weasel.Postgresql`, `Weasel.Storage`, `Weasel.EntityFrameworkCore` (for `Marten.EntityFrameworkCore`) | 9.x | 10.x |
 | `Npgsql` (and its plugin packages) | 9.x | 11.x, on both `net10.0` and `net11.0` |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` (for `Marten.EntityFrameworkCore`) | 9.0.x / 10.0.x per TFM | 10.0.x on `net10.0`, 11.0.x on `net11.0` |
 
 You get these transitively from `Marten`. If you reference any of them directly, upgrade them at the same time.
+
+<!-- Jeremy to review -->
+`Patched.DistributedLock.Postgres` (and the `Patched.DistributedLock.Core` it brings) no longer comes in through Weasel, which
+now takes its advisory locks itself ([weasel#908](https://github.com/JasperFx/weasel/issues/908)). If your own code
+used the `Medallion.Threading` types without a package reference of its own, it stops compiling; see Weasel's migration
+guide below.
+
 Every JasperFx 3.x change is listed in the [JasperFx Migration Guide](https://shared-libs.jasperfx.net/migration-guide).
-Marten 10.0 is built on Weasel 10.0.0; Weasel's own changes are in its
+Marten 10.0 is built on Weasel 10.0.1; Weasel's own changes are in its
 [migration guide](https://weasel.jasperfx.net/migration-guide-10). On `net11.0`, `Microsoft.Extensions.*` packages must also be on 11.x, otherwise NuGet reports NU1605. On `net10.0`,
 Npgsql 11 needs `Microsoft.Extensions.DependencyInjection.Abstractions` and `Microsoft.Extensions.Logging.Abstractions`
 11.0.0, so raise those two if you reference them directly.
@@ -136,8 +160,10 @@ can change.
 
 ### JasperFx 3.12 and 3.13: natural keys are checked at startup, and a failed composite rebuild throws <Badge type="warning" text="behavior change" />
 
-Marten 10.0 is built on JasperFx 3.20. Between 3.10 and 3.14.0, these change what you see
-([3.12.1](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-12-1),
+<!-- Jeremy to review -->
+Marten 10.0 is built on JasperFx 3.23. Between 3.10 and 3.14.0, these change what you see
+([3.12.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-12-0),
+[3.12.1](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-12-1),
 [3.13.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-13-0)). JasperFx 3.14.0's change to null
 natural keys is described under [natural keys](#natural-keys-in-10-0-0):
 
@@ -186,8 +212,10 @@ analyzers `JFXEVT010` and `JFXEVT011`; the others are only found when the `Docum
 - **`FetchLatest` by key can return the session's own instance** when `UseIdentityMapForAggregates` is on, as
   `FetchLatest` by stream id does. A fetch by an `int` or `long` key of 0 always queries, since an aggregate whose
   key was never set also reads as 0.
+<!-- Jeremy to review -->
 - **A batched fetch by key can throw the new `NaturalKeyMovedException`** when the key moves to another stream, or is
-  retired, while the batch reads it. Retry the batch. A fetch outside a batch redoes itself.
+  retired, while the batch reads it. Retry the batch. A fetch outside a batch redoes itself, and throws
+  `NaturalKeyMovedException` only if the key keeps moving through every redo.
 
 **If you implement these interfaces yourself:**
 
@@ -207,11 +235,14 @@ Marten 10 takes JasperFx 3.10's parking ([details](https://shared-libs.jasperfx.
 makes it the default for async projections. `opts.Projections.Errors.ApplyErrors` and `SerializationErrors` are now
 `ProjectionErrorAction.Park`; in Marten 9 both errors were skipped and dead-lettered.
 
-- A single-stream projection, and a multi-stream projection grouped with `IdentityFromStream<TEvent>()` or
-  `IdentityFromTag<TTag>()` or kept with `UseSliceIndex()`, parks the identity that failed. Its document stays at the
-  last good state, its later events are held back, and everything else keeps going.
-- Any other projection **pauses** instead of skipping: a multi-stream projection grouped with `Identity()`,
-  `Identities()` or custom grouping, an event projection, a flat table projection and a composite projection. This is
+<!-- Jeremy to review -->
+- A single-stream projection, a multi-stream projection whose every grouping rule is `IdentityFromStream<TEvent>()` or
+  `IdentityFromTag<TTag>()`, and a multi-stream projection kept with `UseSliceIndex()` park the identity that failed.
+  Its document stays at the last good state, its later events are held back, and everything else keeps going.
+- Any other projection **pauses** instead of skipping: a multi-stream projection with any `Identity()`, `Identities()`
+  or custom grouping rule and no `UseSliceIndex()`, an event projection, a flat table projection and a composite
+  projection. So does a multi-stream projection that rolls up by tenant (`RollUpByTenant()`), even with
+  `UseSliceIndex()`, and one that groups across tenants or uses a custom slicer without `UseSliceIndex()`. This is
   the part most likely to surprise you, so check the log line Marten writes for each async projection at startup.
 - Rebuilds still pause on an error, and never park.
 
@@ -427,16 +458,21 @@ Marten 10 shares more of its machinery with Polecat and Fisher. The behavior is 
 assemblies compiled against Marten 9 must be recompiled. What the shared event store abstractions cover is described in
 [Event Store Abstractions](https://shared-libs.jasperfx.net/events/) in the JasperFx documentation.
 
-- `Marten.ITransactionParticipant` is now `ITransactionParticipant<NpgsqlConnection, NpgsqlTransaction>` from
-  `Weasel.Storage`. `BeforeCommitAsync` and `AfterCommitAsync` keep their signatures, so an implementer's source is
-  unchanged.
+<!-- Jeremy to review -->
+- `Marten.ITransactionParticipant` still exists, and is still what `AddTransactionParticipant()` takes, but it now
+  derives from `Weasel.Storage.ITransactionParticipant<NpgsqlConnection, NpgsqlTransaction>`, which declares
+  `BeforeCommitAsync` and `AfterCommitAsync`. Keep implementing Marten's interface. The two methods keep their
+  signatures, so an implicit (public method) implementation is unchanged. An explicit implementation,
+  `Task ITransactionParticipant.BeforeCommitAsync(...)`, no longer compiles (CS0539): name the Weasel interface there
+  instead, or make the methods public.
 - `Marten.ISerializer` also extends `Weasel.Core.ISerializer`, the serializer contract Polecat and Fisher share, so
   a Marten serializer can be passed to code written against it. It gains `FromJson<T>(string)` and
   `FromJson(Type, string)`, default-implemented over the stream overloads. A custom serializer's source is unchanged.
 - `OpenTelemetryOptions` derives from JasperFx's `OpenTelemetryOptions<IChangeSet>`, and Marten uses the process-wide
   `Marten` `ActivitySource`, so a listener on `Marten` hears one source rather than two.
-- `MartenActivator` derives from JasperFx's `StoreActivator`. Behavior changes: databases are built only when apply or
-  assert is opted in (Marten's activator still builds them at startup for master-table tenancy); under
+<!-- Jeremy to review -->
+- `MartenActivator` derives from JasperFx's `StoreActivator`. Marten's activator still builds every database at
+  startup, as it did in 9.x, whether or not apply or assert is opted in. Behavior changes: under
   `ContinueOnFailures`, a database that failed to migrate skips its seeders and rolling-partition pass; a cancelled
   startup is no longer logged as a failed migration; each seeder checks the startup token before it runs. A replica
   that loses the migration lock to another node during a rolling deploy now counts as a failed migration, so under
@@ -496,6 +532,29 @@ behavior changes ([#5864](https://github.com/JasperFx/marten/pull/5864)):
   scope now spans the whole page, the commit included.
 - The step-through and the explorer write state JSON with the store's serializer (its casing and converters), not
   System.Text.Json's PascalCase defaults.
+
+<!-- Jeremy to review -->
+### Interfaces that gained members <Badge type="warning" text="recompile" />
+
+Code that only calls these interfaces is unaffected, and so are Moq or NSubstitute mocks. A class of your own that
+implements one, typically a test fake or a decorator over `session.Events` or a batch query, has to add the new
+members, none of which has a default implementation:
+
+- `Marten.Events.IEventStoreOperations` (`session.Events`): `ProjectLatestForCommit<T>(Guid id)` and
+  `ProjectLatestForCommit<T>(string id)`, each with an optional `CancellationToken`.
+- `IBatchEvents`: the four natural-key fetches listed under [natural keys](#natural-keys-in-10-0-0).
+- `ISingleServerMultiTenancy`: `ProvisioningCommandTimeout` and `TenantsByDatabase()`.
+- `IEventStoreOptions`: two `TagWith<TEvent, TTag>()` overloads and `AddRewriteTransform<T>()`.
+
+<!-- Jeremy to review -->
+### Event queries honour `AnyTenant()`, `TenantIsOneOf()` and archive filters <Badge type="warning" text="behavior change" />
+
+In Marten 9 a typed event query, `session.Events.QueryRawEventDataOnly<T>()`, added its own "not archived" and
+"current tenant" filters on top of yours. So `Where(x => x.IsArchived)`, `MaybeArchived()`, `AnyTenant()` and
+`TenantIsOneOf()` had no effect there, and the query quietly returned only the current tenant's live events (or
+nothing). Now the event mapping adds only the event type filter, and the archive and tenant filters apply only when your
+query doesn't state its own. A typed event query that uses those operators can
+return archived events or other tenants' events where it used to return none.
 
 ### `Store()` checks a numerically revisioned document's revision <Badge type="warning" text="breaking" />
 
@@ -690,9 +749,11 @@ migration.
   the projected value. Member access, arithmetic, string concatenation, `ToUpper()`, `ToLower()`, `Length`,
   `ToString()` of an integer or a `Guid`, widening casts, enum to integer, and anonymous types or DTOs built from
   those translate.
+<!-- Jeremy to review -->
 - A projection with no exact SQL translation, such as a `Math` call, a conditional, decimal division or a narrowing
-  cast, now throws `BadLinqExpressionException` instead of returning the raw rows. So does a `Where()`, `OrderBy()`
-  or `Distinct()` applied after an object projection of a flattened row. Apply those before the `Select()`, or
+  cast, now throws `BadLinqExpressionException` instead of returning the raw rows. So does a `Where()`, `OrderBy()`,
+  `Distinct()` or aggregate such as `Sum()` applied after an object projection of a flattened row, and a `GroupBy()`
+  after a projection of one, such as `Select(v => v % 3).GroupBy(m => m)`. Apply those before the `Select()`, or
   project in memory after `ToListAsync()`. A `SelectMany()` without a `Select()` after it sends exactly the SQL it
   did before.
 
@@ -761,9 +822,10 @@ migration.
 `StoreOptions.UseStickyConnectionLifetimes`, which brought back the Marten 6 behavior of holding one connection open for
 the whole life of every session, has been removed. Sessions use and release connections as they go.
 
-When one session needs to keep one connection, ask for it on that session: `await session.BeginTransactionAsync()` or
-`await session.GetConnectionAsync()` pins the session to a connection until it is disposed, and the serializable
-sessions (`OpenSerializableSessionAsync()`, `QuerySerializableSessionAsync()`) and a caller-supplied connection or
+<!-- Jeremy to review -->
+When one session needs to keep one connection, ask for it on that session: `await session.BeginTransactionAsync(token)`
+(the token is required) or `await session.GetConnectionAsync()` pins the session to a connection until it is disposed,
+and the serializable sessions (`OpenSerializableSessionAsync(options)`, `QuerySerializableSessionAsync()`) and a caller-supplied connection or
 transaction (`SessionOptions.ForConnection()`, `SessionOptions.ForTransaction()`) do the same.
 
 ### Custom data source builders and factories keep Marten's configuration <Badge type="warning" text="behavior change" />
@@ -827,12 +889,14 @@ whole-document index and rebuilds the member-named index over the member.
 
 ### `AutoRegister()` no longer scans compiled queries, and `RegisterCompiledQueryType()` is obsolete
 
+<!-- Jeremy to review -->
 `AutoRegister()` used to register every public compiled query type it found, and threw an
 `ArgumentOutOfRangeException` for one without a parameterless constructor. Nothing has read that list since Marten 9
 removed runtime code generation, so the scan is gone and such an application can use `AutoRegister()`
-([#6192](https://github.com/JasperFx/marten/issues/6192)). `opts.RegisterCompiledQueryType()` has no effect and is marked
-`[Obsolete]`, so a build with warnings as errors fails until you delete the call. Compiled queries need no
-registration.
+([#6192](https://github.com/JasperFx/marten/issues/6192)). `opts.RegisterCompiledQueryType()` no longer does anything
+useful (it still throws `ArgumentOutOfRangeException` for a type that isn't a compiled query or has no parameterless
+constructor) and is marked `[Obsolete]`, so a build with warnings as errors fails until you delete the call. Compiled
+queries need no registration.
 
 ### Stream compaction waits for async projections and subscriptions <Badge type="warning" text="behavior change" />
 
@@ -936,7 +1000,8 @@ See [ProjectLatest](/events/projections/project-latest).
 - `FetchForWriting()` and `FetchLatest()` by natural key on an `Async` aggregate now fold the events after the stored
   snapshot, as the fetch by stream id does. Before, they returned the stored document, which can lag behind, under
   the stream's current version ([#6121](https://github.com/JasperFx/marten/pull/6121)).
-- `FetchForExclusiveWriting<T>(naturalKey)`, and a natural-key fetch in a batch on a session with an open transaction,
+<!-- Jeremy to review -->
+- `FetchForExclusiveWriting<T, TKey>(naturalKey)`, and a natural-key fetch in a batch on a session with an open transaction,
   failed with `A command is already in progress`. They work now
   ([#6133](https://github.com/JasperFx/marten/issues/6133)).
 - A `Live` aggregate fetched by natural key now has its identity set, batched or not.
@@ -978,7 +1043,8 @@ saying you had to call `SaveChangesAsync()` was wrong. See [rebuilding a single 
 
 ### `SubscribeFromPriorVersionMark()` is refused on a new version of an aggregate projection
 
-`Options.SubscribeFromPriorVersionMark()` is new in Marten 10, so this only matters if you used it with a 10.0 alpha
+<!-- Jeremy to review -->
+`Options.SubscribeFromPriorVersionMark(backfillName)` is new in Marten 10, so this only matters if you used it with a 10.0 alpha
 or with 10.0.0-rc.1 or rc.2. Building the `DocumentStore` now throws `InvalidProjectionException` when an async
 single-stream or multi-stream projection with a `Version` above 1 calls it, and when a composite projection at such a
 version calls it and projects an aggregate, directly or through a nested composite
@@ -1035,6 +1101,13 @@ tenant. Now:
   `store.Storage.Database`, `store.Storage.CreateMigrationAsync()` and `store.Advanced.FetchEventStoreStatistics()`.
   Pass a tenant id, or go through `store.Storage.AllDatabases()`.
 
+<!-- Jeremy to review -->
+The same check now runs before the tenant is resolved under every database-per-tenant tenancy, which all turn
+default-tenant usage off. With `MultiTenantedDatabasesWithMasterDatabaseTable()` and `MultiTenantedWithShardedDatabases()`,
+a session, query session or tenant-less bulk insert that names no tenant used to fail inside `Tenancy.Default` with
+`NotSupportedException`. It now throws `DefaultTenantUsageDisabledException`, which doesn't derive from
+`NotSupportedException`, so change a `catch (NotSupportedException)` around one of those calls.
+
 The read-only tenant lookups changed too ([#6245](https://github.com/JasperFx/marten/issues/6245)):
 
 - `TryFindDatabase()`, `IEventStore.FindDatabaseForTenantAsync()` and `QueryAcrossAllDatabasesAsync()` with tenant ids
@@ -1044,6 +1117,28 @@ The read-only tenant lookups changed too ([#6245](https://github.com/JasperFx/ma
   without creating any database ([details](/configuration/multitenancy#single-server-tenants-by-database)).
 - `IsTenantStoredInCurrentDatabase()` and `session.ForTenant()` no longer create a database for a tenant id that isn't
   in the session's database.
+
+<!-- Jeremy to review -->
+### Every setup path creates missing tenant databases <Badge type="warning" text="behavior change" />
+
+With `CreateDatabasesForTenants()` configured, the setup paths now create any missing tenant databases before they
+run, as host startup always did ([#6229](https://github.com/JasperFx/marten/issues/6229)): the Weasel `db-apply`
+command, `resources setup` and `AddResourceSetupOnStartup()`. In Marten 9 only `MartenActivator` created them, so those
+paths failed on a missing database (`3D000`). The command-line paths never drop one: `DropExisting()` applies only when
+the host starts, which includes `AddResourceSetupOnStartup()`.
+
+<!-- Jeremy to review -->
+The read-only commands never create a database: `db-assert`, `db-patch`, `db-list`, `db-dump`, `resources check` and
+`resources statistics`. `db-list`, `db-assert` and `db-patch` name each configured database that is missing.
+`db-assert` and `db-patch` then fail on it with a message that says the database does not exist, and `db-patch` writes
+no patch. Run `db-apply` or `resources setup` first if you want the check to run against a freshly created database.
+
+<!-- Jeremy to review -->
+The same rule now holds for `MultiTenantedWithSingleServer()`. It used to create every configured tenant database
+whenever anything discovered the databases, so every `db-*` and `resources` command created them, the read-only ones
+included. Now only `db-apply`, `resources setup` and `AddResourceSetupOnStartup()` create them from the command line or
+resource setup. Runtime use is unchanged: the first session for a tenant still creates its database, and
+`ApplyAllDatabaseChangesOnStartup()` still creates the configured ones when the host starts.
 
 ### The async daemon retries a transient batch failure <Badge type="warning" text="behavior change" /> {#the-async-daemon-retries-a-transient-batch-failure}
 
@@ -1093,6 +1188,14 @@ helper still registers the explicit coordinator, and nothing runs until the test
 There is also a new `AddMartenAsyncDaemonHealthCheck<TStore>()` for a store added with `AddMartenStore<TStore>()`. See
 [Async Daemon HealthChecks](/events/projections/healthchecks).
 
+<!-- Jeremy to review -->
+The check itself is now JasperFx's shared `ProjectionLagHealthCheck` (JasperFx 3.22,
+[#6247](https://github.com/JasperFx/marten/issues/6247)). `AsyncDaemonHealthCheck`, `AsyncDaemonHealthCheckSettings` and
+`ProjectionStateTracker` derive from the JasperFx types, so recompile anything that derives from or constructs them.
+The registration carries its own settings and tracker, so a `ProjectionStateTracker` you resolve from the container is
+not the one the check uses, and `LastProjectionsChecks` is keyed by database identifier and shard rather than by shard
+name alone. The Healthy and Unhealthy messages are unchanged.
+
 ### Default changes in 10.0 and how to restore Marten 9 behavior
 
 | Change | Restore Marten 9 behavior |
@@ -1120,8 +1223,9 @@ restore for them: [archived-stream partitioning](#archived-stream-partitioning-i
 [`StartIndexesByTenantId` on conjoined documents](#conjoined-indexes-and-tenant-id). Each section says what turning it
 on buys, including what CritterWatch uses it for.
 
+<!-- Jeremy to review -->
 `opts.RestoreV9Defaults()` is the single opt-out for every `StoreOptions` default flipped in 10.0, except the daemon's
-transient retries ([details](#restoring-v9-defaults)).
+transient retries and the per-projection `MaximumHopperSize` in the table above ([details](#restoring-v9-defaults)).
 
 Defaults that already turned on during 9.x minors, for readers coming from an older 9.x: the daemon's connection
 governors (`MaxConcurrentEventLoadsPerDatabase` and `MaxConcurrentBatchWritesPerDatabase`, both 4, since 9.13;
@@ -1146,10 +1250,11 @@ Marten 9 had [`RestoreV8Defaults()`](#restoring-v8-defaults). It does not call `
 | System.Text.Json `AllowOutOfOrderMetadataProperties` | `false` | [JSON Serialization](/configuration/json) |
 | `Projections.Errors.ApplyErrors` and `Projections.Errors.SerializationErrors` | `Skip` | [Async Projection Daemon](/events/projections/async-daemon#parking-a-failing-identity) |
 
+<!-- Jeremy to review -->
 The side-effect gate is a per-projection setting in JasperFx, so `RestoreV9Defaults()` turns it off for every
 projection registered when the store is built, overriding a projection's own value. The serializer setting is applied to the serializer Marten builds and to
-one you pass in, whichever comes first, and a `configure` callback given to `UseSystemTextJsonForSerialization()` still
-wins.
+one you pass in, whichever comes first, and a `configure` callback given to `UseSystemTextJsonForSerialization()`
+after `RestoreV9Defaults()` still wins. One given before it is overridden.
 
 Call `RestoreV9Defaults()` first, then add your own settings. It assigns every setting in the table above, so it
 overwrites anything you set before it, such as `EnableStrictStreamIdentityEnforcement = true` or a `DcbConflictScope`:
@@ -1161,8 +1266,10 @@ opts.RestoreV9Defaults();
 opts.Events.EnableStrictStreamIdentityEnforcement = true;
 ```
 
-It doesn't touch event or document metadata or `StartIndexesByTenantId`, which kept their Marten 9 defaults, or the
-daemon's transient retries, which you turn off with `opts.ConfigureDaemonPolly(_ => { })`.
+<!-- Jeremy to review -->
+It doesn't touch event or document metadata or `StartIndexesByTenantId`, which kept their Marten 9 defaults, the
+daemon's transient retries, which you turn off with `opts.ConfigureDaemonPolly(_ => { })`, or the async daemon's
+`MaximumHopperSize`, which you set on each projection's async options.
 
 ### Event-store objects that used to depend on configuration are always created <Badge type="warning" text="schema change" /> {#event-store-objects-that-used-to-depend-on-configuration-are-always-created}
 
@@ -1181,8 +1288,10 @@ The first schema apply after upgrading adds whichever of these were missing. Add
 only written and selected when its flag is on. Skipping is now [on by default](#event-skipping-is-on-by-default),
 though, so under `AutoCreate.None` apply the migration before deploying.
 
-Deliberately still conditional, because they are expensive or change the table's shape: tenant partitioning of
-`mt_events`, table fillfactor, and the DCB `hstore` tags column and its GIN index.
+<!-- Jeremy to review -->
+Deliberately still conditional, because they are expensive or change the table's shape: tenant partitioning and
+archived-stream partitioning of the event tables, the `mt_streams_identity` table (only with strict stream identity
+enforcement), table fillfactor, and the DCB `hstore` tags column and its GIN index.
 
 ### New `mt_event_range_marks` table <Badge type="warning" text="schema change" /> {#new-mt-event-range-marks-table}
 
@@ -1321,9 +1430,11 @@ opts.Events.MetadataConfig.UserNameEnabled = false;
 
 ### `StreamLockedException` now lives in `JasperFx.Events` and derives from `ConcurrencyException`
 
+<!-- Jeremy to review -->
 `Marten.Exceptions.StreamLockedException` is gone; Marten now throws `JasperFx.Events.StreamLockedException`, the
-type shared with Polecat so that Wolverine.Http can map both to one `409 Conflict`. The message is unchanged, and the
-stream id is available as `StreamId` (and `ConcurrencyException.Id`).
+type shared with Polecat so that Wolverine.Http can map both to one `409 Conflict`. The message now ends with a remedy
+hint ("retry the operation, or reduce the number of concurrent writers") and a link to its error reference page, so
+match on the type, not the message. The stream id is available as `StreamId` (and `ConcurrencyException.Id`).
 
 - It derives from `JasperFx.ConcurrencyException`, so `catch (ConcurrencyException)` now also catches a lock timeout.
 - It no longer derives from `MartenException`, so `catch (MartenException)` no longer sees it.
@@ -1354,6 +1465,16 @@ on all three stores:
   `UseMandatoryStreamTypeDeclaration`. Match on the type and its members, not on the message.
 - Source that names the old types needs `using JasperFx.Events;` (or `using JasperFx;` for `BadLinqExpressionException`),
   and assemblies compiled against Marten 9 must be recompiled.
+
+<!-- Jeremy to review -->
+### Exception messages end with a link to their error page <Badge type="warning" text="behavior change" />
+
+Marten's own exceptions (`MartenCommandException`, `ConcurrentUpdateException`, `DocumentIdTypeMismatchException`,
+`DefaultTenantUsageDisabledException`, `InvalidStreamOperationException`, the `BadLinqExpressionException` Marten throws
+and others) now set `HelpLink` to a page under `https://martendb.io/errors/` and end their `Message` with a line
+pointing to it ([#6223](https://github.com/JasperFx/marten/issues/6223)). The shared JasperFx and JasperFx.Events
+exceptions end with a `See https://shared-libs.jasperfx.net/errors/...` line the same way. A test or an alert that
+compares a whole exception message has to allow for that last line; match on the type, or on part of the message.
 
 ### A failed save reports the failing operation's exception <Badge type="warning" text="behavior change" />
 
@@ -1456,8 +1577,10 @@ opts.Events.EnableSideEffectsOnInlineProjections = false;
 
 ### Archived-stream partitioning stays opt-in {#archived-stream-partitioning-is-opt-in}
 
+<!-- Jeremy to review -->
 `opts.Events.UseArchivedStreamPartitioning` is off by default, as it was in Marten 9
-([Hot/Cold Storage Partitioning](/events/archiving#hot-cold-storage-partitioning)). The 10.0 alphas turned it on by
+([Hot/Cold Storage Partitioning](/events/archiving#hot-cold-storage-partitioning)).
+The 10.0 alphas from alpha.2 turned it on by
 default. That was reversed before 10.0.0-rc.1 because partitioning costs something on every write, which only pays off
 for a system that archives streams.
 
@@ -1506,8 +1629,10 @@ If you already run Marten 9 with `UseArchivedStreamPartitioning = true`, the fir
 opts.Events.EnableStrictStreamIdentityEnforcement = false;
 ```
 
+<!-- Jeremy to review -->
 ::: warning If you ran a 10.0 alpha with the default
-A database created or migrated by a Marten 10.0 alpha with the default settings already has partitioned event tables.
+A database created or migrated by Marten 10.0.0-alpha.2 through alpha.7 with the default settings already has
+partitioned event tables.
 Set `opts.Events.UseArchivedStreamPartitioning = true` to keep them. Otherwise the next schema migration takes
 `mt_events` and `mt_streams` back to unpartitioned tables, which Weasel does by rebuilding them and copying every row
 ([weasel#871](https://github.com/JasperFx/weasel/issues/871)).
@@ -1523,9 +1648,10 @@ which partitions the same tables by tenant, and strict stream identity stays off
 
 ### Document metadata stays opt-in {#document-metadata-stays-opt-in}
 
+<!-- Jeremy to review -->
 The `correlation_id`, `causation_id`, `headers` and `last_modified_by` document metadata columns are off by default, as
-in Marten 9 ([Marten Metadata](/documents/metadata)). The 10.0 alphas turned them on for every document type. That was
-reverted before 10.0.0 because they were about half of what Marten 10 still cost on projection rebuilds, and because
+in Marten 9 ([Marten Metadata](/documents/metadata)). The 10.0 alphas from alpha.2, and 10.0.0-rc.1, turned them on
+for every document type. That was reverted in rc.2 because they were about half of what Marten 10 still cost on projection rebuilds, and because
 they added four columns to every document table on upgrade
 ([#6144](https://github.com/JasperFx/marten/issues/6144)).
 
@@ -1556,9 +1682,10 @@ set to; if that's a person's name or login and you have data-retention rules, de
 
 ### Computed indexes on conjoined documents don't start with `tenant_id` unless you ask {#conjoined-indexes-and-tenant-id}
 
+<!-- Jeremy to review -->
 `StartIndexesByTenantId` is off by default, as in Marten 9
-([details](/documents/multi-tenancy#make-all-documents-start-their-index-by-tenant-id)). The 10.0 alphas turned it on for
-every conjoined (multi-tenanted) document. That was reverted before 10.0.0, because as a default it dropped and recreated
+([details](/documents/multi-tenancy#make-all-documents-start-their-index-by-tenant-id)). The 10.0 alphas from alpha.2,
+and 10.0.0-rc.1, turned it on for every conjoined (multi-tenanted) document. That was reverted in rc.2, because as a default it dropped and recreated
 every computed index on every conjoined table during the upgrade, blocking writes while each index was rebuilt
 ([#6144](https://github.com/JasperFx/marten/issues/6144)).
 
@@ -1581,9 +1708,10 @@ leads with `tenant_id` when the setting is on, instead of ending with it.
 
 ### Event metadata stays opt-in {#event-metadata-stays-opt-in}
 
+<!-- Jeremy to review -->
 `opts.Events.MetadataConfig` has `CausationIdEnabled`, `CorrelationIdEnabled`, `HeadersEnabled` and `UserNameEnabled`
-all `false` by default, as in Marten 9 ([Event Metadata](/events/metadata)). The 10.0 alphas turned all four on. That
-was reverted before 10.0.0 because, once archived-stream partitioning was off again, it was most of what Marten 10
+all `false` by default, as in Marten 9 ([Event Metadata](/events/metadata)). The 10.0 alphas from alpha.2, and
+10.0.0-rc.1, turned all four on. That was reverted in rc.2 because, once archived-stream partitioning was off again, it was most of what Marten 10
 still cost on appends: about 11 KB more allocated per append and about 5% lower daemon append throughput on the
 CritterStackScalability RC rig ([#6144](https://github.com/JasperFx/marten/issues/6144)).
 
