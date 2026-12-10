@@ -72,6 +72,14 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
 
     private ImHashMap<string, Tenant> _tenants = ImHashMap<string, Tenant>.Empty;
 
+    private readonly INpgsqlDataSourceFactory _dataSourceFactory;
+    private readonly string _masterConnectionString;
+
+    // #6229: configured databases the read-only commands found missing, built here without CREATE DATABASE so that
+    // db-assert can fail on them and db-list can list them. Creating one (db-apply, resources setup) publishes this
+    // same instance into the base collection's cache, through buildDatabase().
+    private readonly Dictionary<string, MartenDatabase> _notYetCreated = new();
+
     public SingleServerMultiTenancy(
         INpgsqlDataSourceFactory dataSourceFactory,
         string masterConnectionString,
@@ -79,6 +87,8 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
     ): base(dataSourceFactory, masterConnectionString)
     {
         _options = options;
+        _dataSourceFactory = dataSourceFactory;
+        _masterConnectionString = masterConnectionString;
         Cleaner = new CompositeDocumentCleaner(this, options);
 
         _masterDataSource =
@@ -107,6 +117,7 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
     public void Dispose()
     {
         foreach (var database in AllDatabases()) database.Dispose();
+        foreach (var database in takeNotYetCreated()) database.Dispose();
     }
 
     // #4874: async teardown mirror of Dispose() so DocumentStore.DisposeAsync() runs each tenant
@@ -116,6 +127,21 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
         foreach (var database in AllDatabases())
         {
             await database.DisposeAsync().ConfigureAwait(false);
+        }
+
+        foreach (var database in takeNotYetCreated())
+        {
+            await database.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private MartenDatabase[] takeNotYetCreated()
+    {
+        lock (_notYetCreated)
+        {
+            var databases = _notYetCreated.Values.ToArray();
+            _notYetCreated.Clear();
+            return databases;
         }
     }
 
@@ -327,6 +353,78 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
         return AllDatabases();
     }
 
+    /// <summary>
+    ///     #6229: the read-only twin of <see cref="BuildDatabases" />, for the command line and the stateful resources.
+    ///     Every configured database, and every one this process has built, without creating any: a configured database
+    ///     that does not exist yet is built here without <c>CREATE DATABASE</c> and named in <c>Missing</c>.
+    ///     <see cref="CreateConfiguredDatabasesAsync" /> or <see cref="EnsureCreatedAsync" /> creates it later, for
+    ///     <c>db-apply</c> and <c>resources setup</c>. Runtime use (sessions, <see cref="BuildDatabases" />) is unchanged.
+    /// </summary>
+    internal async Task<(IReadOnlyList<IDatabase> Databases, IReadOnlyList<string> Missing)> BuildDatabasesWithoutCreatingAsync()
+    {
+        var missing = new List<string>();
+        var notYetCreated = new List<IDatabase>();
+
+        foreach (var databaseName in _tenantToDatabase.Values.Distinct())
+        {
+            if (AllDatabases().Any(x => x.Identifier == databaseName)) continue;
+
+            if (await databaseExistsAsync(databaseName).ConfigureAwait(false))
+            {
+                // It exists, so this only builds this process's MartenDatabase for it
+                await base.FindOrCreateDatabase(databaseName, CancellationToken.None).ConfigureAwait(false);
+                continue;
+            }
+
+            missing.Add(databaseName);
+            notYetCreated.Add(notYetCreatedDatabase(databaseName));
+        }
+
+        return (AllDatabases().Cast<IDatabase>().Concat(notYetCreated).ToList(), missing);
+    }
+
+    /// <summary>
+    ///     #6229: create every configured database that is missing. <c>resources setup</c>, <c>db-apply</c> (through
+    ///     <see cref="EnsureCreatedAsync" />) and <c>AddResourceSetupOnStartup()</c> come here.
+    /// </summary>
+    internal async Task CreateConfiguredDatabasesAsync()
+    {
+        await BuildDatabases().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     #6229: create the database behind one that <see cref="BuildDatabasesWithoutCreatingAsync" /> found missing,
+    ///     before <c>db-apply</c> migrates it. A no-op for any database that exists.
+    /// </summary>
+    internal async Task EnsureCreatedAsync(MartenDatabase database, CancellationToken token)
+    {
+        bool notYetCreated;
+        lock (_notYetCreated)
+        {
+            notYetCreated = _notYetCreated.TryGetValue(database.Identifier, out var pending) &&
+                            ReferenceEquals(pending, database);
+        }
+
+        if (notYetCreated)
+        {
+            await base.FindOrCreateDatabase(database.Identifier, token).ConfigureAwait(false);
+        }
+    }
+
+    private MartenDatabase notYetCreatedDatabase(string databaseName)
+    {
+        lock (_notYetCreated)
+        {
+            if (!_notYetCreated.TryGetValue(databaseName, out var database))
+            {
+                database = newDatabase(databaseName, _dataSourceFactory.Create(_masterConnectionString, databaseName));
+                _notYetCreated[databaseName] = database;
+            }
+
+            return database;
+        }
+    }
+
     public PostgresqlDatabase TenantDatabase
     {
         get
@@ -352,6 +450,27 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
     }
 
     protected override MartenDatabase buildDatabase(string databaseName, NpgsqlDataSource npgsqlDataSource)
+    {
+        // #6229: a database the read-only commands built before it existed becomes the one this process uses
+        lock (_notYetCreated)
+        {
+            if (_notYetCreated.Remove(databaseName, out var pending))
+            {
+                // The factory usually caches data sources by connection string, so this is most likely the one the
+                // pending database already holds
+                if (!ReferenceEquals(npgsqlDataSource, pending.DataSource) && OwnsDataSource(npgsqlDataSource))
+                {
+                    npgsqlDataSource.Dispose();
+                }
+
+                return pending;
+            }
+        }
+
+        return newDatabase(databaseName, npgsqlDataSource);
+    }
+
+    private MartenDatabase newDatabase(string databaseName, NpgsqlDataSource npgsqlDataSource)
     {
         var database = new MartenDatabase(_options, npgsqlDataSource, databaseName);
 

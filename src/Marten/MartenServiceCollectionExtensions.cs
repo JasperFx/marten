@@ -350,7 +350,7 @@ public static class MartenServiceCollectionExtensions
         services.AddScoped(s => s.GetRequiredService<ISessionFactory>().OpenSession());
 
         services.AddSingleton<IDatabaseSource>(s =>
-            Marten.Storage.DatabaseCreatingSource.For(s.GetRequiredService<IDocumentStore>().As<DocumentStore>()));
+            Marten.Storage.MartenDatabaseSource.For(s.GetRequiredService<IDocumentStore>().As<DocumentStore>()));
 
         return new MartenConfigurationExpression(services, null);
     }
@@ -440,7 +440,7 @@ public static class MartenServiceCollectionExtensions
             services.AddSingleton(stores);
         }
 
-        services.AddSingleton<IDatabaseSource>(s => Marten.Storage.DatabaseCreatingSource.For(s.GetRequiredService<T>().As<DocumentStore>()));
+        services.AddSingleton<IDatabaseSource>(s => Marten.Storage.MartenDatabaseSource.For(s.GetRequiredService<T>().As<DocumentStore>()));
 
         var config = new SecondaryStoreConfig<T>(configure);
         stores.Add(config);

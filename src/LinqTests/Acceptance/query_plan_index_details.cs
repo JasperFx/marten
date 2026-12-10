@@ -79,7 +79,19 @@ public class query_plan_index_details: OneOffConfigurationsContext
         // A GIN index is only ever read through a bitmap scan
         await storeDocuments(opts => opts.Schema.For<PlannedDoc>().GinIndexJsonData());
 
-        var plan = await theSession.Query<PlannedDoc>().Where(x => x.Tags.Contains("tag7")).ExplainAsync();
+        // Even after ANALYZE the planner sometimes costs a sequential scan below the bitmap scan for an @>
+        // containment over one-element arrays (#6264). This test is about mapping a bitmap scan's keys, not
+        // about the planner's choice, so take the sequential scan off the table for this one EXPLAIN. SET LOCAL
+        // inside the session's own transaction, which is rolled back on dispose, so nothing rides a pooled
+        // connection out of the test
+        await using var session = theStore.LightweightSession();
+        await session.BeginTransactionAsync();
+        await using (var noSeqScan = new NpgsqlCommand("SET LOCAL enable_seqscan = off", await session.GetConnectionAsync()))
+        {
+            await noSeqScan.ExecuteNonQueryAsync();
+        }
+
+        var plan = await session.Query<PlannedDoc>().Where(x => x.Tags.Contains("tag7")).ExplainAsync();
 
         var heap = allNodes(plan).Single(x => x.NodeType == "Bitmap Heap Scan");
         heap.RecheckCondition.ShouldContain("data @>");
