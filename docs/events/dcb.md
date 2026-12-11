@@ -1037,7 +1037,7 @@ Choose on the shape of your data, not on speed: since 10.0 the two modes perform
 - **Pick HStore** if you would rather keep one GIN index on `mt_events` than a table per tag type. It is a little faster for tagged appends.
 - **Stay where you are** on an existing store. Neither mode is a reason to migrate.
 
-The harness at `src/DcbLoadTest` measures both, and `src/DcbLoadTest/RESULTS-10.0.md` has the full 10.0 results. The numbers below were measured against PostgreSQL 17 with the default `QuickWithServerTimestamps` append mode; reads use a store of **1,000,000** tagged events.
+The harness at `src/DcbLoadTest` measures both, and `src/DcbLoadTest/RESULTS-10.0.md` has a fuller 10.0 run, measured before the HStore and two-tag-type query fixes ([#5896](https://github.com/JasperFx/marten/issues/5896), [#5897](https://github.com/JasperFx/marten/issues/5897)); its HStore numbers are out of date. The numbers below were measured against PostgreSQL 17 with the default `QuickWithServerTimestamps` append mode; reads use a store of **1,000,000** tagged events.
 
 | Scenario | TagTables | HStore |
 | -------- | --------: | -----: |

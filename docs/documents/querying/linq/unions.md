@@ -88,6 +88,7 @@ Marten throws `BadLinqExpressionException` rather than return rows that look rig
 - A case that is itself a union.
 - The union itself compared to a value other than `null`, ordered by, or used as a `GroupBy()` key.
 - A member read off `Value` without a cast that names the case.
+- A read of an enum case, such as `(Status)x.Payment.Value`. Test the case instead: `x.Payment.Value is Status`.
 - A union inside a child collection predicate, such as `x.Lines.Any(l => l.Payment.Value is Card)`.
 - A patch path through a case, such as `Set(x => ((Card)x.Payment.Value).Last4, "2222")`. Patch the whole union
   instead.
