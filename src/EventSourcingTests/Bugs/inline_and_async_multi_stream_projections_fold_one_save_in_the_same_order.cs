@@ -20,6 +20,16 @@ public class inline_and_async_multi_stream_projections_fold_one_save_in_the_same
         [EventAppendMode.QuickWithServerTimestamps]
     ];
 
+    // jasperfx#1399: under a Quick append the inline pass runs before Postgres assigns sequences, so every
+    // IEvent.Sequence is still 0 there. A grouping that builds an event by hand and copies another event's Sequence
+    // copies that 0, and the copy can't be told apart from a brand-new synthetic event: compare
+    // a_new_event_added_after_the_save, which wants the opposite placement for an identical-looking event. Only
+    // Rich append, which assigns sequences before the inline pass, can honor a hand-copied Sequence.
+    public static IEnumerable<object[]> AppendModesThatKnowSequencesInline() =>
+    [
+        [EventAppendMode.Rich]
+    ];
+
     //////////////////////////////////////////////////////////////////////////
     // Case for interleaved events in batch                                 //
     //////////////////////////////////////////////////////////////////////////
@@ -150,7 +160,7 @@ public class inline_and_async_multi_stream_projections_fold_one_save_in_the_same
     // c has b's sequence, so the daemon sorts: a, b, c                     //
     //////////////////////////////////////////////////////////////////////////
     [Theory]
-    [MemberData(nameof(AppendModes))]
+    [MemberData(nameof(AppendModesThatKnowSequencesInline))]
     public async Task an_event_with_the_later_events_sequence(EventAppendMode appendMode)
     {
         StoreOptions(opts =>
@@ -192,7 +202,7 @@ public class inline_and_async_multi_stream_projections_fold_one_save_in_the_same
     // Case for grouping adding a copy of the earlier event                 //
     //////////////////////////////////////////////////////////////////////////
     [Theory]
-    [MemberData(nameof(AppendModes))]
+    [MemberData(nameof(AppendModesThatKnowSequencesInline))]
     public async Task an_event_with_the_earlier_events_sequence(EventAppendMode appendMode)
     {
         StoreOptions(opts =>
