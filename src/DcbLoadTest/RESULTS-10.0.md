@@ -1,5 +1,11 @@
 # DCB load test: Marten 10.0 (#5887 / PR #5892)
 
+> **Pre-fix run.** These numbers were measured on 2026-11-13, before the HStore and two-tag-type query fixes
+> (#5896, #5897) landed on 2026-11-14. The HStore decision latency (61-68 ms) and the recommendation against HStore for
+> write-heavy DCB in recommendation 4 below describe that pre-fix state and no longer apply to Marten 10.0.0. For the
+> post-fix numbers, see the DCB performance table in `docs/events/dcb.md`. The `TagValueAndEventType` and fillfactor
+> findings are unaffected by those fixes. (#6267)
+
 Measured 2026-11-13 on branch `fix/5887-dcb-conflict-check-10.0` (`718061b9d`) with this harness, in Release on .NET 10.0.14, on an 18-core Apple-silicon Mac. The database was a dedicated PostgreSQL 17.10 container built from the repo's image (`shm_size 512m`, `max_connections 500`, everything else default, including autovacuum, `shared_buffers=128MB` and `deadlock_timeout=1s`). Nothing else used that server, and every number here comes from a single TFM. Append mode is the default, `QuickWithServerTimestamps`. Reproduce any table with the command above it.
 
 Docker on a laptop is no stand-in for production hardware, so read the **ratios** between configurations rather than the absolute rates.

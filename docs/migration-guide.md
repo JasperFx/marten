@@ -161,7 +161,7 @@ can change.
 ### JasperFx 3.12 and 3.13: natural keys are checked at startup, and a failed composite rebuild throws <Badge type="warning" text="behavior change" />
 
 <!-- Jeremy to review -->
-Marten 10.0 is built on JasperFx 3.23. Between 3.10 and 3.14.0, these change what you see
+Marten 10.0 is built on JasperFx 3.24. Between 3.10 and 3.14.0, these change what you see
 ([3.12.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-12-0),
 [3.12.1](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-12-1),
 [3.13.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-13-0)). JasperFx 3.14.0's change to null
@@ -282,8 +282,9 @@ generators write into your project is compiled by your project, so your own comp
 ### Synchronous data access is gone {#synchronous-data-access-is-gone-in-10-0-0}
 
 ::: warning Breaking change
-This is the change most applications hit first when they move to Marten 10. It compiles cleanly where LINQ is
-concerned, so a missed call only shows up at runtime.
+Synchronous LINQ operators already threw in Marten 9, so working Marten 9 code is unaffected by that part; only the
+exception message changed. What Marten 10 adds is the removal of the remaining synchronous session members, which
+fails at compile time.
 :::
 
 Marten 9 made the synchronous data-access methods throw ([Synchronous data access removed](#synchronous-data-access-removed)).
@@ -295,7 +296,8 @@ that were left are deleted, and every synchronous LINQ operator on a Marten quer
 
 Calling a synchronous LINQ operator on a Marten query (`ToList()`, `ToArray()`, `ToDictionary()`, `First()`,
 `Single()`, `Count()`, `Any()`, `Sum()`, `foreach` and the rest) still compiles, because the operators come from
-.NET's `System.Linq`, but it throws when it runs. Before:
+.NET's `System.Linq`, but it throws when it runs. Marten 9 threw here too; Marten 10 changes the message so it names
+the asynchronous operator to use. Before:
 
 ```cs
 var users = session.Query<User>().Where(x => x.Active).ToList();
@@ -823,8 +825,8 @@ migration.
 the whole life of every session, has been removed. Sessions use and release connections as they go.
 
 <!-- Jeremy to review -->
-When one session needs to keep one connection, ask for it on that session: `await session.BeginTransactionAsync(token)`
-(the token is required) or `await session.GetConnectionAsync()` pins the session to a connection until it is disposed,
+When one session needs to keep one connection, ask for it on that session: `await session.BeginTransactionAsync()`
+(the token is optional) or `await session.GetConnectionAsync()` pins the session to a connection until it is disposed,
 and the serializable sessions (`OpenSerializableSessionAsync(options)`, `QuerySerializableSessionAsync()`) and a caller-supplied connection or
 transaction (`SessionOptions.ForConnection()`, `SessionOptions.ForTransaction()`) do the same.
 
