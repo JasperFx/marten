@@ -63,6 +63,20 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
     /// </summary>
     public List<ISchemaObject> ExtendedSchemaObjects { get; } = new();
 
+    /// <summary>
+    ///     #6273: whether a unit of work carrying an operation that reports <paramref name="featureType" /> as its
+    ///     document type has any storage to check at runtime. Queued SQL (<c>QueueSqlCommand</c>), flat table
+    ///     writes and natural key claims all report <see cref="StorageFeatures" />, whose only schema objects are
+    ///     <see cref="ExtendedSchemaObjects" />. With none of those there is nothing to create, and
+    ///     <see cref="AllActiveFeatures" /> leaves this feature out, so an eager apply never marks it checked.
+    ///     Asking Weasel anyway cost a migration with zero objects behind the in-process migration lock on the
+    ///     first commit of every process, which timed out other committing threads when the database stalled.
+    /// </summary>
+    internal bool HasRuntimeStorageFor(Type featureType)
+    {
+        return featureType != typeof(StorageFeatures) || ExtendedSchemaObjects.Count > 0;
+    }
+
     private readonly List<Weasel.Postgresql.Tables.Table> _tablesPartitionedPerTenant = new();
 
     /// <summary>
