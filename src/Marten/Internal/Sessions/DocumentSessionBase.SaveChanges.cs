@@ -223,12 +223,13 @@ public abstract partial class DocumentSessionBase
     {
         // Single-pass HashSet so we don't enumerate Operations() twice (once for
         // Select, once for the Distinct hash) and don't allocate intermediate
-        // LINQ enumerator chains on every SaveChanges.
+        // LINQ enumerator chains on every SaveChanges. #6273: StorageFeatures is left out when it has no
+        // extended schema objects, because there is no storage behind it to check.
         var types = new HashSet<Type>();
         foreach (var op in _workTracker.Operations())
         {
             var documentType = op.DocumentType;
-            if (documentType != null)
+            if (documentType != null && Options.Storage.HasRuntimeStorageFor(documentType))
             {
                 types.Add(documentType);
             }
@@ -302,6 +303,9 @@ public abstract partial class DocumentSessionBase
         {
             foreach (var documentType in batch.DocumentTypes())
             {
+                // #6273: queued SQL with no extended schema objects has nothing to create
+                if (!Options.Storage.HasRuntimeStorageFor(documentType)) continue;
+
                 await Database.EnsureStorageExistsAsync(documentType, token).ConfigureAwait(false);
             }
         }
