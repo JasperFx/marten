@@ -99,6 +99,7 @@
   <Project Path="EventAppenderPerfTester/EventAppenderPerfTester.csproj" />
   <Project Path="Marten.AotRuntimeSmoke/Marten.AotRuntimeSmoke.csproj" />
   <Project Path="Marten.AotSmoke/Marten.AotSmoke.csproj" />
+  <Project Path="Marten.ReadyToRunSmoke/Marten.ReadyToRunSmoke.csproj" />
   <Project Path="Marten.Newtonsoft/Marten.Newtonsoft.csproj" />
   <Project Path="Marten/Marten.csproj" />
 </Solution>

@@ -527,6 +527,92 @@ jobs:
         run: ./build.sh test-aot-runtime
         shell: bash
 
+  # The ReadyToRun gate for runtime-async (#6246), the same check Wolverine added under GH-6393 (wolverine#6468).
+  # Its own job for the same reason as aot-runtime: it publishes and runs a binary instead of a test host. A
+  # PublishReadyToRun=true publish of a net11.0 app runs crossgen2 over every Marten assembly, which is where
+  # runtime-async code failed before (#6222, dotnet/runtime#137734), then the binary drives Marten against Postgres.
+  ready-to-run:
+    name: ReadyToRun (net11, PGlatest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:latest
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: marten_testing
+          NAMEDATALEN: 150
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+          --user postgres
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: publish ReadyToRun and run
+        run: ./build.sh test-ready-to-run
+        shell: bash
+
+  # #6246 watch: the same ReadyToRun publish and smoke with runtime-async ON. NOT a gate (continue-on-error):
+  # crossgen2 11.0.0 still fails on Marten's runtime-async code (#6222's duplicate key), so this job is expected to
+  # be red. It is here to notice the day a .NET 11 servicing SDK fixes it. Once it goes green, MartenRuntimeAsync
+  # can default on (Directory.Build.props) and #6246 can close; then delete this job, because ready-to-run above
+  # will be checking the same thing as a gate.
+  ready-to-run-runtime-async-watch:
+    name: ready-to-run (runtime-async watch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+
+    services:
+      postgres:
+        image: postgres:latest
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: marten_testing
+          NAMEDATALEN: 150
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+          --user postgres
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      # MartenRuntimeAsync=true also defines MARTEN_RUNTIME_ASYNC in the smoke, which then requires Marten.dll to
+      # carry runtime-async methods, so a green run proves the flag really applied
+      - name: publish ReadyToRun with runtime-async on, and run
+        run: |
+          dotnet publish src/Marten.ReadyToRunSmoke/Marten.ReadyToRunSmoke.csproj -c Release -f net11.0 \
+            --use-current-runtime --self-contained false -p:PublishReadyToRun=true -p:MartenRuntimeAsync=true \
+            -o ./artifacts/ready-to-run-runtime-async
+          ./artifacts/ready-to-run-runtime-async/Marten.ReadyToRunSmoke expect-ready-to-run
+        shell: bash
+
   # The roll-up. Per-job counts answer "is this job flaky"; only the aggregate answers "which
   # suites are costing us", which is the question that decides where the next fix goes.
   flakiness:
