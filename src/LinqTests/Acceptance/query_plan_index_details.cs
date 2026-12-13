@@ -76,22 +76,24 @@ public class query_plan_index_details: OneOffConfigurationsContext
     [Fact]
     public async Task a_bitmap_scan_names_the_index_and_the_recheck_condition()
     {
-        // A GIN index is only ever read through a bitmap scan
-        await storeDocuments(opts => opts.Schema.For<PlannedDoc>().GinIndexJsonData());
+        // A GIN index is only ever read through a bitmap scan, but the planner can still prefer a sequential
+        // scan (or a full scan of the primary key) over it for an @> containment on one-element arrays, even
+        // after ANALYZE (#6264, #6281). This test is about mapping a bitmap scan's keys, not about the planner's
+        // choice, so this store's connections start with sequential and plain index scans disabled, which leaves
+        // the bitmap scan as the only plan. ExplainAsync() opens its own connection from the store rather than
+        // using the session's, so the settings have to ride the connection string: a SET LOCAL in the session's
+        // transaction never reaches the EXPLAIN (that was #6264's fix, and why it still flaked). A connection
+        // string of its own also means its own pool, so nothing leaks to other tests
+        var builder = new NpgsqlConnectionStringBuilder(ConnectionSource.ConnectionString);
+        builder.Options = $"{builder.Options} -c enable_seqscan=off -c enable_indexscan=off".Trim();
 
-        // Even after ANALYZE the planner sometimes costs a sequential scan below the bitmap scan for an @>
-        // containment over one-element arrays (#6264). This test is about mapping a bitmap scan's keys, not
-        // about the planner's choice, so take the sequential scan off the table for this one EXPLAIN. SET LOCAL
-        // inside the session's own transaction, which is rolled back on dispose, so nothing rides a pooled
-        // connection out of the test
-        await using var session = theStore.LightweightSession();
-        await session.BeginTransactionAsync();
-        await using (var noSeqScan = new NpgsqlCommand("SET LOCAL enable_seqscan = off", await session.GetConnectionAsync()))
+        await storeDocuments(opts =>
         {
-            await noSeqScan.ExecuteNonQueryAsync();
-        }
+            opts.Connection(builder.ConnectionString);
+            opts.Schema.For<PlannedDoc>().GinIndexJsonData();
+        });
 
-        var plan = await session.Query<PlannedDoc>().Where(x => x.Tags.Contains("tag7")).ExplainAsync();
+        var plan = await theSession.Query<PlannedDoc>().Where(x => x.Tags.Contains("tag7")).ExplainAsync();
 
         var heap = allNodes(plan).Single(x => x.NodeType == "Bitmap Heap Scan");
         heap.RecheckCondition.ShouldContain("data @>");
