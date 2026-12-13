@@ -527,6 +527,45 @@ jobs:
         run: ./build.sh test-aot-runtime
         shell: bash
 
+  # The ReadyToRun gate for runtime-async (#6246), the same check Wolverine added under GH-6393 (wolverine#6468).
+  # Its own job for the same reason as aot-runtime: it publishes and runs a binary instead of a test host. A
+  # PublishReadyToRun=true publish of a net11.0 app runs crossgen2 over every Marten assembly, which is where
+  # runtime-async code failed before (#6222, dotnet/runtime#137734), then the binary drives Marten against Postgres.
+  ready-to-run:
+    name: ReadyToRun (net11, PGlatest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:latest
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: marten_testing
+          NAMEDATALEN: 150
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+          --user postgres
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: publish ReadyToRun and run
+        run: ./build.sh test-ready-to-run
+        shell: bash
+
   # The roll-up. Per-job counts answer "is this job flaky"; only the aggregate answers "which
   # suites are costing us", which is the question that decides where the next fix goes.
   flakiness:

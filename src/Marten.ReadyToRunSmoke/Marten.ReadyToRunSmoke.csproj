@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <!--
+        #6246. ReadyToRun smoke for runtime-async, the same check Wolverine added under GH-6393 (wolverine#6468)
+        and Polecat under polecat#1189.
+
+        Marten's net11.0 assemblies are compiled with the C# runtime-async feature only when MartenRuntimeAsync says
+        so (Directory.Build.props). It is off because crossgen2 11.0.0 failed every PublishReadyToRun=true publish of
+        a net11.0 app referencing Marten (#6222, and dotnet/runtime#137734 for JasperFx). `./build.sh
+        test-ready-to-run` (the ready-to-run job in tests.yml) publishes this project for net11.0 with
+        PublishReadyToRun=true, so a crossgen2 failure on any Marten assembly referenced below fails the publish.
+        Then it runs the binary with expect-ready-to-run, which asserts the assemblies really are ReadyToRun images
+        (and, when Marten is built with runtime-async, that they carry runtime-async methods), and drives documents,
+        LINQ and events against PostgreSQL.
+
+        Inherits net10.0;net11.0 from Directory.Build.props so the solution builds on either framework; only the
+        net11.0 publish is the check. The references beyond Marten are here only so crossgen2 compiles them too.
+        -->
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>false</IsPackable>
+        <InvariantGlobalization>true</InvariantGlobalization>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Marten\Marten.csproj" />
+        <ProjectReference Include="..\Marten.AspNetCore\Marten.AspNetCore.csproj" />
+        <ProjectReference Include="..\Marten.EntityFrameworkCore\Marten.EntityFrameworkCore.csproj" />
+        <ProjectReference Include="..\Marten.Newtonsoft\Marten.Newtonsoft.csproj" />
+        <ProjectReference Include="..\Marten.NodaTime\Marten.NodaTime.csproj" />
+        <PackageReference Include="JasperFx.Events.SourceGenerator" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    </ItemGroup>
+
+</Project>

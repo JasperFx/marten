@@ -63,7 +63,8 @@ partial class Build : NukeBuild
         .DependsOn(TestCompiledQueries)
         .DependsOn(TestSourceGenerator)
         .DependsOn(TestAotRuntimeJit)
-        .DependsOn(TestAotRuntime);
+        .DependsOn(TestAotRuntime)
+        .DependsOn(TestReadyToRun);
 
     Target TestExtensions => _ => _
         .DependsOn(TestNodaTime)
@@ -332,6 +333,42 @@ partial class Build : NukeBuild
     Target TestAotRuntimeJit => _ => _
         .ProceedAfterFailure()
         .Executes(() => runAotRuntimeSmokeUnderJit(Configuration, Environment.GetEnvironmentVariable("marten_testing_database")));
+
+    /// <summary>
+    /// The ReadyToRun gate for runtime-async (#6246; the same check Wolverine added under GH-6393, wolverine#6468).
+    /// Publishes src/Marten.ReadyToRunSmoke for net11.0 with PublishReadyToRun=true, so the publish fails if crossgen2
+    /// rejects a Marten assembly (#6222, dotnet/runtime#137734), then runs the binary against the ordinary test
+    /// database with expect-ready-to-run, which asserts the assemblies really are ReadyToRun images and drives
+    /// documents, LINQ and events through them. The ready-to-run job in tests.yml runs it.
+    /// </summary>
+    Target TestReadyToRun => _ => _
+        .ProceedAfterFailure()
+        .Executes(() =>
+        {
+            const string projectName = "Marten.ReadyToRunSmoke";
+            var output = RootDirectory / "artifacts" / "ready-to-run-smoke";
+
+            DotNetPublish(s => s
+                .SetProject($"src/{projectName}/{projectName}.csproj")
+                .SetConfiguration(Configuration.Release)
+                .SetFramework("net11.0")
+                .SetRuntime(RuntimeInformation.RuntimeIdentifier)
+                .SetSelfContained(false)
+                .SetProperty("PublishReadyToRun", "true")
+                .SetOutput(output)
+                .SetProcessEnvironmentVariable("MSBUILDDISABLENODEREUSE", "1"));
+
+            var executable = output / (OperatingSystem.IsWindows() ? $"{projectName}.exe" : projectName);
+            var environment = new Dictionary<string, string>(EnvironmentInfo.Variables);
+            if (!environment.ContainsKey("marten_testing_database"))
+            {
+                environment["marten_testing_database"] = ConnectionString;
+            }
+
+            ProcessTasks.StartProcess(executable, "expect-ready-to-run", workingDirectory: RootDirectory,
+                    environmentVariables: environment)
+                .AssertZeroExitCode();
+        });
 
     const string AotRuntimeSmokeProject = "src/Marten.AotRuntimeSmoke/Marten.AotRuntimeSmoke.csproj";
 

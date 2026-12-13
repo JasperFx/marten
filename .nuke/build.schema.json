@@ -68,6 +68,7 @@
         "TestPatching",
         "TestPgVector",
         "TestPostGIS",
+        "TestReadyToRun",
         "TestSourceGenerator",
         "TestStress",
         "TestTenantPartitionedEvents",
