@@ -37,13 +37,24 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
     private readonly Lazy<PoolLookupDatabase> _poolDatabase;
     private readonly string _schemaName;
 
-    // tenant_id -> (MartenDatabase, databaseId)
+    // tenant_id -> (MartenDatabase, databaseId). Read lock-free on every session; written only through
+    // swapTenants, a compare-and-swap loop, so a concurrent write never loses another one (#6291).
     private ImHashMap<string, MartenDatabase> _tenantToDatabase = ImHashMap<string, MartenDatabase>.Empty;
-    // database_id -> MartenDatabase
-    private ImHashMap<string, MartenDatabase> _databasesById = ImHashMap<string, MartenDatabase>.Empty;
 
-    private bool _hasAppliedChanges;
-    private bool _hasSeeded;
+    // database_id -> MartenDatabase. Read lock-free; written only by findOrAddDatabase under _databasesLock,
+    // so each shard gets exactly one MartenDatabase per store (#6291).
+    private ImHashMap<string, MartenDatabase> _databasesById = ImHashMap<string, MartenDatabase>.Empty;
+    private readonly Lock _databasesLock = new();
+
+    // Bumped by DisableTenantAsync and RemoveTenantAsync between their database write and their cache eviction.
+    // Anything that read an assignment as active and then caches it checks this afterwards, so a resolution that
+    // overlapped a disable or removal can never put the tenant back into the cache (#6291).
+    private long _tenantRemovals;
+
+    private volatile bool _hasAppliedChanges;
+    private volatile bool _hasSeeded;
+    private readonly SemaphoreSlim _applyingChanges = new(1, 1);
+    private readonly SemaphoreSlim _seeding = new(1, 1);
 
     // Advisory lock key for tenant assignment serialization
     private const int AdvisoryLockKey = 4173_0001; // Unique to sharded tenancy
@@ -224,13 +235,9 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
             return null;
         }
 
-        if (_databasesById.TryFind(databaseId, out database))
-        {
-            return database;
-        }
-
-        var corrected = _configuration.CorrectedConnectionString(connectionString);
-        return new MartenDatabase(_options, _options.NpgsqlDataSourceFactory.Create(corrected), databaseId);
+        // Cached like every other shard database, so repeated lookups share one data source instead of each
+        // building a MartenDatabase that nobody disposes. Caching an object changes nothing in the database.
+        return findOrAddDatabase(databaseId, _configuration.CorrectedConnectionString(connectionString));
     }
 
     public async ValueTask<IMartenDatabase> FindDatabase(DatabaseId id)
@@ -281,74 +288,19 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
                 if (_databasesById.TryFind(databaseId, out _)) continue;
 
                 var connectionString = await poolReader.GetFieldValueAsync<string>(1).ConfigureAwait(false);
-                connectionString = _configuration.CorrectedConnectionString(connectionString);
-
-                var database = new MartenDatabase(_options,
-                    _options.NpgsqlDataSourceFactory.Create(connectionString), databaseId);
-
-                _databasesById = _databasesById.AddOrUpdate(databaseId, database);
+                findOrAddDatabase(databaseId, _configuration.CorrectedConnectionString(connectionString));
             }
 
             await poolReader.CloseAsync().ConfigureAwait(false);
 
-            // Load all tenant assignments — only active (non-disabled). Disabled
-            // tenants are excluded from the in-memory tenant→database cache so
-            // GetTenantAsync surfaces UnknownTenantIdException for them, mirroring
-            // MasterTableTenancy's soft-delete semantics (#4607).
-            await using var assignReader = await ((DbCommand)conn
-                    .CreateCommand($"select tenant_id, database_id from {_schemaName}.{TenantAssignmentTable.TableName} where {MartenTenantAssignmentTable.DisabledColumn} = false"))
-                .ExecuteReaderAsync().ConfigureAwait(false);
-
-            // #4868: the fresh assignment read below is the single source of truth for
-            // "which active tenants live on which shard" — collect it so the in-memory
-            // registry can be RECONCILED against it (shrunk, not just grown) afterwards.
-            var activeAssignments = new Dictionary<string, string>(StringComparer.Ordinal);
-
-            while (await assignReader.ReadAsync().ConfigureAwait(false))
+            // #6291: a disable or removal that overlapped the read below may have evicted a tenant this pass then
+            // cached again from the older read. Read again until no removal overlapped the pass.
+            while (true)
             {
-                var tenantId = await assignReader.GetFieldValueAsync<string>(0).ConfigureAwait(false);
-                tenantId = _options.TenantIdStyle.MaybeCorrectTenantId(tenantId);
-                var databaseId = await assignReader.GetFieldValueAsync<string>(1).ConfigureAwait(false);
+                var removals = Volatile.Read(ref _tenantRemovals);
+                await reconcileTenantAssignmentsAsync(conn).ConfigureAwait(false);
 
-                activeAssignments[tenantId] = databaseId;
-
-                if (_databasesById.TryFind(databaseId, out var database))
-                {
-                    database.TenantIds.Fill(tenantId);
-                    _tenantToDatabase = _tenantToDatabase.AddOrUpdate(tenantId, database);
-                }
-            }
-
-            await assignReader.CloseAsync().ConfigureAwait(false);
-
-            // #4868: reconcile the in-memory registry against the fresh read. TenantIds /
-            // _tenantToDatabase used to be add-only (`Fill`), so a running store's usage
-            // descriptor (DescribeDatabasesAsync → TryCreateUsage) never shrank after
-            // RemoveTenantAsync / DisableTenantAsync — locally OR from another node — and
-            // hosts that retire per-tenant daemon agents off the descriptor's supported-set
-            // diff (Wolverine-managed distribution, per-cycle) could never see a tenant
-            // leave until a process restart. Pruning here makes every BuildDatabases /
-            // DescribeDatabasesAsync call a fresh-read re-enumeration, mirroring #4864's
-            // rationale for the single-database path: one source, invalidation-free.
-            foreach (var pair in _databasesById.Enumerate())
-            {
-                var staleTenantIds = pair.Value.TenantIds
-                    .Where(t => !activeAssignments.TryGetValue(t, out var assignedDb) ||
-                                !assignedDb.EqualsIgnoreCase(pair.Key))
-                    .ToArray();
-
-                foreach (var stale in staleTenantIds)
-                {
-                    pair.Value.TenantIds.Remove(stale);
-                }
-            }
-
-            foreach (var pair in _tenantToDatabase.Enumerate().ToArray())
-            {
-                if (!activeAssignments.ContainsKey(pair.Key))
-                {
-                    _tenantToDatabase = _tenantToDatabase.Remove(pair.Key);
-                }
+                if (Volatile.Read(ref _tenantRemovals) == removals) break;
             }
         }
         finally
@@ -359,6 +311,91 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
         var list = _databasesById.Enumerate().Select(x => x.Value).OfType<IDatabase>().ToList();
         list.Insert(0, _poolDatabase.Value);
         return list;
+    }
+
+    private async Task reconcileTenantAssignmentsAsync(NpgsqlConnection conn)
+    {
+        // #6291: only what was cached before the read can be judged stale by it. A tenant that a concurrent
+        // resolution assigns and caches while the read runs is missing from the read, not removed.
+        var cachedBefore = Volatile.Read(ref _tenantToDatabase);
+        var tenantIdsBefore = _databasesById.Enumerate()
+            .ToDictionary(pair => pair.Key, pair => tenantIdsOf(pair.Value), StringComparer.Ordinal);
+
+        // Load all tenant assignments — only active (non-disabled). Disabled
+        // tenants are excluded from the in-memory tenant→database cache so
+        // GetTenantAsync surfaces UnknownTenantIdException for them, mirroring
+        // MasterTableTenancy's soft-delete semantics (#4607).
+        await using var assignReader = await ((DbCommand)conn
+                .CreateCommand($"select tenant_id, database_id from {_schemaName}.{TenantAssignmentTable.TableName} where {MartenTenantAssignmentTable.DisabledColumn} = false"))
+            .ExecuteReaderAsync(CancellationToken.None).ConfigureAwait(false);
+
+        // #4868: the fresh assignment read below is the single source of truth for
+        // "which active tenants live on which shard" — collect it so the in-memory
+        // registry can be RECONCILED against it (shrunk, not just grown) afterwards.
+        var activeAssignments = new Dictionary<string, string>(StringComparer.Ordinal);
+        var cachable = new List<(string TenantId, MartenDatabase Database)>();
+
+        while (await assignReader.ReadAsync(CancellationToken.None).ConfigureAwait(false))
+        {
+            var tenantId = await assignReader.GetFieldValueAsync<string>(0, CancellationToken.None).ConfigureAwait(false);
+            tenantId = _options.TenantIdStyle.MaybeCorrectTenantId(tenantId);
+            var databaseId = await assignReader.GetFieldValueAsync<string>(1, CancellationToken.None).ConfigureAwait(false);
+
+            activeAssignments[tenantId] = databaseId;
+
+            if (_databasesById.TryFind(databaseId, out var database))
+            {
+                addTenantId(database, tenantId);
+                cachable.Add((tenantId, database));
+            }
+        }
+
+        await assignReader.CloseAsync().ConfigureAwait(false);
+
+        // #4868: reconcile the in-memory registry against the fresh read. TenantIds /
+        // _tenantToDatabase used to be add-only (`Fill`), so a running store's usage
+        // descriptor (DescribeDatabasesAsync → TryCreateUsage) never shrank after
+        // RemoveTenantAsync / DisableTenantAsync — locally OR from another node — and
+        // hosts that retire per-tenant daemon agents off the descriptor's supported-set
+        // diff (Wolverine-managed distribution, per-cycle) could never see a tenant
+        // leave until a process restart. Pruning here makes every BuildDatabases /
+        // DescribeDatabasesAsync call a fresh-read re-enumeration, mirroring #4864's
+        // rationale for the single-database path: one source, invalidation-free.
+        foreach (var pair in _databasesById.Enumerate())
+        {
+            if (!tenantIdsBefore.TryGetValue(pair.Key, out var before)) continue;
+
+            var staleTenantIds = before
+                .Where(t => !activeAssignments.TryGetValue(t, out var assignedDb) ||
+                            !assignedDb.EqualsIgnoreCase(pair.Key))
+                .ToArray();
+
+            foreach (var stale in staleTenantIds)
+            {
+                removeTenantId(pair.Value, stale);
+            }
+        }
+
+        var staleTenants = cachedBefore.Enumerate()
+            .Where(pair => !activeAssignments.ContainsKey(pair.Key))
+            .Select(pair => pair.Key)
+            .ToArray();
+
+        // One swap for the whole read. DescribeDatabasesAsync polls through here, so a tenant already cached on
+        // the same database is left alone rather than rewritten on every call.
+        swapTenants(x =>
+        {
+            foreach (var (tenantId, database) in cachable)
+            {
+                if (!x.TryFind(tenantId, out var cached) || !ReferenceEquals(cached, database))
+                {
+                    x = x.AddOrUpdate(tenantId, database);
+                }
+            }
+
+            foreach (var stale in staleTenants) x = x.Remove(stale);
+            return x;
+        });
     }
 
     #endregion
@@ -410,11 +447,11 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
             .With("conn", connectionString)
             .ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
-        // Create and cache the MartenDatabase
-        var corrected = _configuration.CorrectedConnectionString(connectionString);
-        var database = new MartenDatabase(_options,
-            _options.NpgsqlDataSourceFactory.Create(corrected), databaseId);
-        _databasesById = _databasesById.AddOrUpdate(databaseId, database);
+        // Create and cache the MartenDatabase, unless this store already has one for the id. #6291: replacing it
+        // used to orphan the cached instance, along with every tenant already recorded on it, and a burst of
+        // first resolutions seeded (and replaced) each shard once per caller. A changed connection string for a
+        // shard this process has already cached is in the pool row now and is picked up by the next process.
+        findOrAddDatabase(databaseId, _configuration.CorrectedConnectionString(connectionString));
     }
 
     public async ValueTask MarkDatabaseFullAsync(string databaseId, CancellationToken ct)
@@ -456,6 +493,9 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
         AdvancedOperations.AssertTenantIdSafeForDdl(tenantId);
         await maybeApplyChanges().ConfigureAwait(false);
         await maybeSeedDatabases().ConfigureAwait(false);
+
+        // Read before the assignment is written, for publishTenant below
+        var removals = Volatile.Read(ref _tenantRemovals);
 
         await using var conn = _dataSource.Value.CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
@@ -520,8 +560,9 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
         // sight of an already-assigned tenant, so both AddTenantToShardAsync overloads honor it.
         if (_databasesById.TryFind(databaseId, out var database))
         {
-            database.TenantIds.Fill(tenantId);
-            _tenantToDatabase = _tenantToDatabase.AddOrUpdate(tenantId, database);
+            // When a disable or removal overlapped this call the tenant is left uncached, and the next resolution
+            // reads its assignment again. The partitions are created either way: the assignment was made.
+            publishTenant(tenantId, database, removals);
 
             await createPartitionsForTenant(database, tenantId, ct).ConfigureAwait(false);
         }
@@ -604,11 +645,10 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
 
         // #4868: shrink the in-memory registry so DescribeDatabasesAsync stops reporting the
         // tenant on THIS node immediately (other nodes shrink via BuildDatabases' fresh read).
-        _tenantToDatabase = _tenantToDatabase.Remove(tenantId);
-        if (databaseId != null && _databasesById.TryFind(databaseId, out var cached))
-        {
-            cached.TenantIds.Remove(tenantId);
-        }
+        // #6291: after the row is gone and before the eviction, see _tenantRemovals.
+        Interlocked.Increment(ref _tenantRemovals);
+        _databasesById.TryFind(databaseId ?? string.Empty, out var cached);
+        unpublishTenant(tenantId, cached);
     }
 
     /// <summary>
@@ -719,7 +759,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
     Task ITenantedSource<string>.RefreshAsync()
     {
         // Reset the cached tenant→database map so next lookup re-reads from the pool tables.
-        _tenantToDatabase = ImHashMap<string, MartenDatabase>.Empty;
+        swapTenants(_ => ImHashMap<string, MartenDatabase>.Empty);
         return Task.CompletedTask;
     }
 
@@ -783,20 +823,18 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
         // Evict from cache (and dispose only if no other tenant is using the same
         // shared shard database — sharded tenancy reuses one MartenDatabase per
         // assigned shard across tenants, unlike MasterTableTenancy's per-tenant DBs).
-        _tenantToDatabase = _tenantToDatabase.Remove(tenantId);
+        // #4868: also shrink the shard's in-memory TenantIds so this store's usage descriptor
+        // (DescribeDatabasesAsync → TryCreateUsage) stops reporting the disabled tenant —
+        // hosts that retire per-tenant daemon agents off the descriptor's supported-set
+        // diff converge without a restart. All data, partitions, and progression rows are
+        // RETAINED (soft-delete) — EnableTenantAsync restores everything in place.
+        // #6291: after the row is updated and before the eviction, see _tenantRemovals.
+        Interlocked.Increment(ref _tenantRemovals);
+        _databasesById.TryFind(databaseId ?? string.Empty, out var database);
+        unpublishTenant(tenantId, database);
 
         if (databaseId != null)
         {
-            // #4868: shrink the shard's in-memory TenantIds so this store's usage descriptor
-            // (DescribeDatabasesAsync → TryCreateUsage) stops reporting the disabled tenant —
-            // hosts that retire per-tenant daemon agents off the descriptor's supported-set
-            // diff converge without a restart. All data, partitions, and progression rows are
-            // RETAINED (soft-delete) — EnableTenantAsync restores everything in place.
-            if (_databasesById.TryFind(databaseId, out var database))
-            {
-                database.TenantIds.Remove(tenantId);
-            }
-
             // Disabled tenants are excluded from assignment ranking (AssignTenantAsync's
             // recompute filters on disabled = false), so keep tenant_count in step here too.
             await _dataSource.Value.CreateCommand(
@@ -817,6 +855,9 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
         tenantId = _options.TenantIdStyle.MaybeCorrectTenantId(tenantId);
         await maybeApplyChanges().ConfigureAwait(false);
 
+        // Read before the assignment is written, for publishTenant below
+        var removals = Volatile.Read(ref _tenantRemovals);
+
         var databaseId = (await _dataSource.Value
             .CreateCommand(
                 $"update {_schemaName}.{TenantAssignmentTable.TableName} set {MartenTenantAssignmentTable.DisabledColumn} = false where tenant_id = :id returning database_id")
@@ -831,8 +872,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
             // back into the assignment-ranking count.
             if (_databasesById.TryFind(databaseId, out var database))
             {
-                database.TenantIds.Fill(tenantId);
-                _tenantToDatabase = _tenantToDatabase.AddOrUpdate(tenantId, database);
+                publishTenant(tenantId, database, removals);
             }
 
             await _dataSource.Value.CreateCommand(
@@ -924,26 +964,10 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
             throw new AssignedShardNotFoundException(tenantId, databaseId);
         }
 
-        connectionString = _configuration.CorrectedConnectionString(connectionString);
-        var loaded = new MartenDatabase(_options, _options.NpgsqlDataSourceFactory.Create(connectionString),
-            databaseId);
-
-        // Publish it unless a concurrent resolution got there first, so every caller shares one instance
-        while (true)
-        {
-            var current = _databasesById;
-            if (current.TryFind(databaseId, out database))
-            {
-                await loaded.DisposeAsync().ConfigureAwait(false);
-                return database;
-            }
-
-            if (ReferenceEquals(Interlocked.CompareExchange(ref _databasesById,
-                    current.AddOrUpdate(databaseId, loaded), current), current))
-            {
-                return loaded;
-            }
-        }
+        // Every caller shares one instance. #6291: this used to build one per caller and dispose the losers,
+        // but the default data source factory hands out one cached NpgsqlDataSource per connection string, so
+        // disposing a loser disposed the data source of the instance that won.
+        return findOrAddDatabase(databaseId, _configuration.CorrectedConnectionString(connectionString));
     }
 
     private async Task<MartenDatabase> findOrAssignTenantDatabaseAsync(string tenantId)
@@ -956,6 +980,24 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
 
         await maybeApplyChanges().ConfigureAwait(false);
         await maybeSeedDatabases().ConfigureAwait(false);
+
+        // #6291: an attempt that overlapped a disable or removal un-caches the tenant and answers null. Resolve it
+        // again from a fresh read, which throws for a disabled tenant and provisions a removed one anew.
+        while (true)
+        {
+            var database = await tryFindOrAssignTenantDatabaseAsync(tenantId).ConfigureAwait(false);
+            if (database != null) return database;
+        }
+    }
+
+    /// <summary>
+    /// One attempt of <see cref="findOrAssignTenantDatabaseAsync"/>. Null when a tenant was disabled or removed
+    /// while this attempt read its assignment, in which case it has left the tenant uncached.
+    /// </summary>
+    private async Task<MartenDatabase?> tryFindOrAssignTenantDatabaseAsync(string tenantId)
+    {
+        // Read before the assignment is, for publishTenant
+        var removals = Volatile.Read(ref _tenantRemovals);
 
         // #4942: remember whether THIS process had already resolved the tenant before this call.
         // The existing-assignment repair below runs only on first sight per process — the callers
@@ -976,8 +1018,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
             // than falling through to Step 2, which used to re-run the assignment strategy and move the tenant.
             database = await findOrLoadAssignedShardAsync(null, tenantId, databaseId).ConfigureAwait(false);
 
-            database.TenantIds.Fill(tenantId);
-            _tenantToDatabase = _tenantToDatabase.AddOrUpdate(tenantId, database);
+            if (!publishTenant(tenantId, database, removals)) return null;
 
             // #4942: an existing assignment row is NOT proof the tenant was fully provisioned —
             // AssignTenantAsync/this method commit the registry row BEFORE the (idempotent,
@@ -1008,6 +1049,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
         // at Step 1) — those tenants get the same guarded repair as Step 1 instead of the
         // unconditional fresh-assignment provisioning.
         var foundExistingAssignment = false;
+        var published = true;
 
         try
         {
@@ -1053,8 +1095,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
                 // new tenant cannot leave it on two shards.
                 database = await findOrLoadAssignedShardAsync(conn, tenantId, existingDbId).ConfigureAwait(false);
 
-                database.TenantIds.Fill(tenantId);
-                _tenantToDatabase = _tenantToDatabase.AddOrUpdate(tenantId, database);
+                published = publishTenant(tenantId, database, removals);
                 foundExistingAssignment = true;
             }
             else
@@ -1107,8 +1148,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
                     }
                 }
 
-                database.TenantIds.Fill(tenantId);
-                _tenantToDatabase = _tenantToDatabase.AddOrUpdate(tenantId, database);
+                published = publishTenant(tenantId, database, removals);
             }
         }
         finally
@@ -1117,6 +1157,8 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
                 .ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
             await conn.CloseAsync().ConfigureAwait(false);
         }
+
+        if (!published) return null;
 
         // Partition DDL outside the global registry lock — same rationale as AssignTenantAsync above:
         // the lock guards the registry rows, not the tenant's shard-local (idempotent) DDL, and holding
@@ -1161,6 +1203,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
         // The same guard findOrAssignTenantDatabaseAsync applies before anything else
         AdvancedOperations.AssertTenantIdSafeForDdl(tenantId);
 
+        var removals = Volatile.Read(ref _tenantRemovals);
         var previouslyKnown = _tenantToDatabase.TryFind(tenantId, out _);
 
         var databaseId = findDatabaseForTenantSynchronously(tenantId);
@@ -1169,9 +1212,12 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
             return findOrAssignTenantDatabaseAsync(tenantId).GetAwaiter().GetResult();
         }
 
-        // Step 1 of findOrAssignTenantDatabaseAsync, with the repair skipped when it would change nothing
-        database.TenantIds.Fill(tenantId);
-        _tenantToDatabase = _tenantToDatabase.AddOrUpdate(tenantId, database);
+        // Step 1 of findOrAssignTenantDatabaseAsync, with the repair skipped when it would change nothing. A
+        // disable or removal that overlapped the read sends it to the asynchronous path, which reads again.
+        if (!publishTenant(tenantId, database, removals))
+        {
+            return findOrAssignTenantDatabaseAsync(tenantId).GetAwaiter().GetResult();
+        }
 
         if (!previouslyKnown && !isProvisionedSynchronously(database, tenantId))
         {
@@ -1262,12 +1308,23 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
         // ShardedTenancyOptions.AutoCreate overrides the store's setting for the master database tables, so
         // it has to choose the mode they are migrated under, not only whether they are migrated.
         var autoCreate = _configuration.AutoCreate ?? _options.AutoCreateSchemaObjects;
-        if (!_hasAppliedChanges && autoCreate != AutoCreate.None)
+        if (_hasAppliedChanges || autoCreate == AutoCreate.None) return;
+
+        // #6291: once, however many first resolutions arrive together. A failure leaves the flag unset, so the
+        // next caller tries again.
+        await _applyingChanges.WaitAsync().ConfigureAwait(false);
+        try
         {
+            if (_hasAppliedChanges) return;
+
             await _poolDatabase.Value
                 .ApplyAllConfiguredChangesToDatabaseAsync(autoCreate)
                 .ConfigureAwait(false);
             _hasAppliedChanges = true;
+        }
+        finally
+        {
+            _applyingChanges.Release();
         }
     }
 
@@ -1275,13 +1332,124 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
     {
         if (_hasSeeded || _configuration.SeedDatabases.Count == 0) return;
 
-        foreach (var (databaseId, connectionString) in _configuration.SeedDatabases)
+        // #6291: _hasSeeded used to be set only after the awaits below, so a burst of first tenant resolutions
+        // seeded the pool once per caller, and each pass replaced every shard's MartenDatabase.
+        await _seeding.WaitAsync().ConfigureAwait(false);
+        try
         {
-            await AddDatabaseAsync(databaseId, connectionString, CancellationToken.None)
-                .ConfigureAwait(false);
-        }
+            if (_hasSeeded) return;
 
-        _hasSeeded = true;
+            foreach (var (databaseId, connectionString) in _configuration.SeedDatabases)
+            {
+                await AddDatabaseAsync(databaseId, connectionString, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+
+            _hasSeeded = true;
+        }
+        finally
+        {
+            _seeding.Release();
+        }
+    }
+
+    /// <summary>
+    /// The one <see cref="MartenDatabase"/> this store keeps for a shard, built on first use. Creating one does no
+    /// I/O, so creation and publication happen under one lock and there is never a second instance to dispose.
+    /// </summary>
+    /// <remarks>
+    /// #6291. Not a compare-and-swap that disposes the losers: the default data source factory hands out one cached
+    /// <see cref="NpgsqlDataSource"/> per connection string, so a losing instance shares its data source with the
+    /// winner, and disposing it would dispose the winner's.
+    /// </remarks>
+    private MartenDatabase findOrAddDatabase(string databaseId, string correctedConnectionString)
+    {
+        if (_databasesById.TryFind(databaseId, out var database)) return database;
+
+        lock (_databasesLock)
+        {
+            if (_databasesById.TryFind(databaseId, out database)) return database;
+
+            database = new MartenDatabase(_options,
+                _options.NpgsqlDataSourceFactory.Create(correctedConnectionString), databaseId);
+            Volatile.Write(ref _databasesById, _databasesById.AddOrUpdate(databaseId, database));
+            return database;
+        }
+    }
+
+    /// <summary>
+    /// Every write to <see cref="_tenantToDatabase"/>. A compare-and-swap loop, so a concurrent write to another
+    /// tenant can never lose this one: as plain swaps, the eviction of a disabled tenant could be overwritten by
+    /// a resolution of some other tenant that started from the older map (#6291).
+    /// </summary>
+    private void swapTenants(Func<ImHashMap<string, MartenDatabase>, ImHashMap<string, MartenDatabase>> change)
+    {
+        while (true)
+        {
+            var current = Volatile.Read(ref _tenantToDatabase);
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _tenantToDatabase, change(current), current), current))
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Cache a tenant whose assignment was read as active. False when a disable or removal ran between that read
+    /// and now: the tenant is then evicted again, since the read may be older than the disable.
+    /// </summary>
+    /// <param name="removalsBefore"><see cref="_tenantRemovals"/>, read before the assignment was</param>
+    /// <remarks>
+    /// DisableTenantAsync and RemoveTenantAsync write the database, then bump <see cref="_tenantRemovals"/>, then
+    /// evict. Either the bump happens before the check below, which sees it and evicts, or it happens after, and
+    /// then so does their own eviction. The counter is store-wide, so an unrelated removal costs a re-read, never
+    /// a wrong answer.
+    /// </remarks>
+    private bool publishTenant(string tenantId, MartenDatabase database, long removalsBefore)
+    {
+        addTenantId(database, tenantId);
+        swapTenants(x => x.AddOrUpdate(tenantId, database));
+
+        if (Volatile.Read(ref _tenantRemovals) == removalsBefore) return true;
+
+        unpublishTenant(tenantId, database);
+        return false;
+    }
+
+    private void unpublishTenant(string tenantId, MartenDatabase? database)
+    {
+        swapTenants(x => x.Remove(tenantId));
+
+        if (database != null)
+        {
+            removeTenantId(database, tenantId);
+        }
+    }
+
+    // #6291: TenantIds is Weasel's plain List<string>. Every read and write of it here takes the lock that
+    // MartenDatabase.Describe and SingleServerMultiTenancy already take, until Weasel makes the list safe.
+    private static void addTenantId(MartenDatabase database, string tenantId)
+    {
+        lock (database.TenantIds)
+        {
+            database.TenantIds.Fill(tenantId);
+        }
+    }
+
+    private static void removeTenantId(MartenDatabase database, string tenantId)
+    {
+        lock (database.TenantIds)
+        {
+            database.TenantIds.Remove(tenantId);
+        }
+    }
+
+    private static string[] tenantIdsOf(MartenDatabase database)
+    {
+        lock (database.TenantIds)
+        {
+            return database.TenantIds.ToArray();
+        }
     }
 
 #pragma warning restore MA0032
@@ -1295,21 +1463,11 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
     {
         await BuildDatabases().ConfigureAwait(false);
 
-        var list = _databasesById.Enumerate().Select(pair =>
-        {
-            // MartenDatabase.Describe() already copies TenantIds onto the descriptor —
-            // Fill (not AddRange) so each tenant id appears exactly once. The BuildDatabases
-            // call above reconciled TenantIds against a fresh assignment read (#4868), so
-            // the descriptor shrinks after RemoveTenantAsync/DisableTenantAsync — including
-            // removals made from other nodes — without a restart.
-            var descriptor = pair.Value.Describe();
-            foreach (var tenantId in pair.Value.TenantIds)
-            {
-                descriptor.TenantIds.Fill(tenantId);
-            }
-
-            return descriptor;
-        }).ToList();
+        // MartenDatabase.Describe() copies TenantIds onto the descriptor, under the list's lock (#6291), with
+        // Fill so each tenant id appears exactly once. The BuildDatabases call above reconciled TenantIds against
+        // a fresh assignment read (#4868), so the descriptor shrinks after RemoveTenantAsync/DisableTenantAsync —
+        // including removals made from other nodes — without a restart.
+        var list = _databasesById.Enumerate().Select(pair => pair.Value.Describe()).ToList();
 
         return new DatabaseUsage
         {
