@@ -208,17 +208,24 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
             _buildingList.Value = new List<Type>();
         }
 
-        _buildingList.Value.Add(type);
-
         if (_builders.Value.TryFind(type, out var builder))
         {
-            var mapping = builder.Build(options);
-            _options.applyPostPolicies(mapping);
-            _buildingList.Value.Remove(type);
-            return mapping;
+            _buildingList.Value.Add(type);
+
+            // The list is per thread and outlives this call. A build that throws has to take its
+            // type back out, or the next build of that type on this thread is reported as a cycle.
+            try
+            {
+                var mapping = builder.Build(options);
+                _options.applyPostPolicies(mapping);
+                return mapping;
+            }
+            finally
+            {
+                _buildingList.Value.Remove(type);
+            }
         }
 
-        _buildingList.Value.Remove(type);
         var fallbackBuilder = typeof(DocumentMappingBuilder<>)
             .CloseAndBuildAs<IDocumentMappingBuilder>(type);
         var m = fallbackBuilder.Build(options);
