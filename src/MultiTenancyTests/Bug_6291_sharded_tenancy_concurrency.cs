@@ -144,6 +144,15 @@ public class Bug_6291_sharded_tenancy_concurrency: IClassFixture<Bug6291ShardFix
         return store;
     }
 
+    // Each store keeps a connection pool per shard, and every racing resolution holds connections while it waits
+    // on an advisory lock. CI's Postgres has the stock 100 connections, shared by two test workers, so the bursts
+    // here stay small and a test's earlier attempts give their pools back before the next one starts.
+    private async Task disposeAsync(DocumentStore store)
+    {
+        _stores.Remove(store);
+        await store.DisposeAsync();
+    }
+
     /// <summary>
     /// Runs every action at once, on threads released together by a barrier, and rethrows the first failure.
     /// </summary>
@@ -194,11 +203,12 @@ public class Bug_6291_sharded_tenancy_concurrency: IClassFixture<Bug6291ShardFix
     [Fact]
     public async Task concurrent_first_resolutions_build_one_database_per_shard()
     {
-        var tenantIds = Enumerable.Range(0, 48).Select(i => $"burst_{i:00}").ToArray();
+        var tenantIds = Enumerable.Range(0, 10).Select(i => $"burst_{i:00}").ToArray();
 
-        // The duplicate needs two seedings to overlap, which one store does most of the time; three do nearly always.
+        // The duplicate needs two seedings to overlap, which one store does about one time in five; twenty do nearly
+        // always.
         // Later attempts find the tenants assigned already, and still seed on their first resolutions.
-        for (var attempt = 0; attempt < 3; attempt++)
+        for (var attempt = 0; attempt < 20; attempt++)
         {
             var factory = new RecordingDataSourceFactory();
             var store = buildStore(seedPool: true, factory);
@@ -233,6 +243,8 @@ public class Bug_6291_sharded_tenancy_concurrency: IClassFixture<Bug6291ShardFix
                 .ShouldBe(_fixture.Shards.OrderBy(x => x).ToArray());
             usage.Databases.SelectMany(x => x.TenantIds).OrderBy(x => x)
                 .ShouldBe(tenantIds.OrderBy(x => x).ToArray());
+
+            await disposeAsync(store);
         }
     }
 
@@ -243,14 +255,14 @@ public class Bug_6291_sharded_tenancy_concurrency: IClassFixture<Bug6291ShardFix
         // shard. That used to build one MartenDatabase per caller and dispose the losers, and with Marten's default
         // data source factory a loser's data source is the winner's.
         var admin = buildStore(seedPool: true);
-        var tenantIds = Enumerable.Range(0, 30).Select(i => $"cold_{i:00}").ToArray();
+        var tenantIds = Enumerable.Range(0, 8).Select(i => $"cold_{i:00}").ToArray();
         foreach (var tenantId in tenantIds)
         {
             await admin.Advanced.AddTenantToShardAsync(tenantId, CancellationToken.None);
         }
 
-        // Two loads of one shard have to overlap, which one cold store does about half the time
-        for (var attempt = 0; attempt < 5; attempt++)
+        // Two loads of one shard have to overlap, which one cold store does about a third of the time
+        for (var attempt = 0; attempt < 10; attempt++)
         {
             var store = buildStore(seedPool: false);
             var tenancy = (ShardedTenancy)store.Options.Tenancy;
@@ -263,27 +275,32 @@ public class Bug_6291_sharded_tenancy_concurrency: IClassFixture<Bug6291ShardFix
                 await using var session = store.QuerySession(tenantId);
                 (await session.Query<Bug6291Doc>().CountAsync()).ShouldBe(0);
             }
+
+            await disposeAsync(store);
         }
     }
 
     [Fact]
     public async Task disable_or_remove_concurrent_with_resolution_never_resurrects_a_tenant()
     {
-        // Assigns the tenants, so that the store under test has not resolved any of them yet
-        var admin = buildStore(seedPool: true);
         var store = buildStore(seedPool: true);
         var tenancy = (ShardedTenancy)store.Options.Tenancy;
 
         // Warm up the store: schema checks and seeding are done before the first round
         await tenancy.BuildDatabases();
 
-        for (var round = 0; round < 15; round++)
+        for (var round = 0; round < 50; round++)
         {
-            var tenantIds = Enumerable.Range(0, 8).Select(i => $"r{round:00}_{i}").ToArray();
+            // Assigns the round's tenants, so that the store under test has not resolved any of them yet. A new one
+            // each round, disposed straight away, so its pools are not held through the race.
+            var admin = buildStore(seedPool: true);
+            var tenantIds = Enumerable.Range(0, 4).Select(i => $"r{round:00}_{i}").ToArray();
             foreach (var tenantId in tenantIds)
             {
                 await admin.Advanced.AddTenantToShardAsync(tenantId, CancellationToken.None);
             }
+
+            await disposeAsync(admin);
 
             var disabled = tenantIds.Where((_, i) => i % 2 == 0).ToArray();
             var removed = tenantIds.Where((_, i) => i % 2 == 1).ToArray();
