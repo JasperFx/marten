@@ -44,6 +44,9 @@ public class MasterTableTenancy: MasterTableTenancyBase<MartenDatabase, NpgsqlDa
     {
         _options = options;
 
+        // #6297 (weasel#942): any control-table DDL the base runs goes where the rest of Marten's DDL goes
+        MigrationLogger = options;
+
         Cleaner = new CompositeDocumentCleaner(this, _options);
 
         _tenantDatabase = new Lazy<TenantLookupDatabase>(() =>
@@ -61,7 +64,7 @@ public class MasterTableTenancy: MasterTableTenancyBase<MartenDatabase, NpgsqlDa
     {
         var database = new MartenDatabase(_options, _options.NpgsqlDataSourceFactory.Create(connectionString),
             tenantId);
-        database.TenantIds.Fill(tenantId);
+        database.AddTenantId(tenantId);
         return database;
     }
 
@@ -165,6 +168,9 @@ public class MasterTableTenancy: MasterTableTenancyBase<MartenDatabase, NpgsqlDa
             using var conn = MasterDataSource.OpenConnection();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = sql;
+
+            // #6297: reported like the asynchronous path's migration of the control table
+            MigrationLogger?.SchemaChange(sql);
             cmd.ExecuteNonQuery();
 
             return true;

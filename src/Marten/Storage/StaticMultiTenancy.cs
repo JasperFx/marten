@@ -211,7 +211,7 @@ public class StaticMultiTenancy: Tenancy, ITenancy, IStaticMultiTenancy, IAsyncD
             foreach (var tenantId in tenantIds)
             {
                 var tenant = new Tenant(tenantId, _database);
-                _database.TenantIds.Fill(tenantId);
+                _database.AddTenantId(tenantId);
                 _parent._tenants = _parent._tenants.AddOrUpdate(tenantId, tenant);
             }
 

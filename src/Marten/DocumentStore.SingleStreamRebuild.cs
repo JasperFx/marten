@@ -22,6 +22,16 @@ public partial class DocumentStore
 
     bool IEventStore.SupportsSingleStreamRebuild => true;
 
+    /// <summary>jasperfx#1420: <c>Advanced.RebuildSingleTagAsync&lt;T&gt;</c> rebuilds one tag value's document.</summary>
+    bool IEventStore.SupportsSingleTagRebuild => true;
+
+    /// <summary>
+    /// jasperfx#1420: <c>Advanced.RebuildSingleTagAsync&lt;T&gt;</c> for a document type known only as a <see cref="Type" />.
+    /// </summary>
+    Task IEventStore.RebuildSingleTagAsync(Type documentType, object tagValue, string? tenantId,
+        CancellationToken token)
+        => Advanced.RebuildSingleTagAsync(documentType, tagValue, tenantId, token);
+
     /// <summary>
     /// marten#6214: <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c> for a document type known only as a
     /// <see cref="Type" />. The same three paths (marten#6071): through this process's daemon when it runs the shard,

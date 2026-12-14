@@ -319,7 +319,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
         // resolution assigns and caches while the read runs is missing from the read, not removed.
         var cachedBefore = Volatile.Read(ref _tenantToDatabase);
         var tenantIdsBefore = _databasesById.Enumerate()
-            .ToDictionary(pair => pair.Key, pair => tenantIdsOf(pair.Value), StringComparer.Ordinal);
+            .ToDictionary(pair => pair.Key, pair => pair.Value.TenantIdsSnapshot, StringComparer.Ordinal);
 
         // Load all tenant assignments — only active (non-disabled). Disabled
         // tenants are excluded from the in-memory tenant→database cache so
@@ -345,7 +345,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
 
             if (_databasesById.TryFind(databaseId, out var database))
             {
-                addTenantId(database, tenantId);
+                database.AddTenantId(tenantId);
                 cachable.Add((tenantId, database));
             }
         }
@@ -372,7 +372,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
 
             foreach (var stale in staleTenantIds)
             {
-                removeTenantId(pair.Value, stale);
+                pair.Value.RemoveTenantId(stale);
             }
         }
 
@@ -1407,7 +1407,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
     /// </remarks>
     private bool publishTenant(string tenantId, MartenDatabase database, long removalsBefore)
     {
-        addTenantId(database, tenantId);
+        database.AddTenantId(tenantId);
         swapTenants(x => x.AddOrUpdate(tenantId, database));
 
         if (Volatile.Read(ref _tenantRemovals) == removalsBefore) return true;
@@ -1420,36 +1420,8 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
     {
         swapTenants(x => x.Remove(tenantId));
 
-        if (database != null)
-        {
-            removeTenantId(database, tenantId);
-        }
-    }
-
-    // #6291: TenantIds is Weasel's plain List<string>. Every read and write of it here takes the lock that
-    // MartenDatabase.Describe and SingleServerMultiTenancy already take, until Weasel makes the list safe.
-    private static void addTenantId(MartenDatabase database, string tenantId)
-    {
-        lock (database.TenantIds)
-        {
-            database.TenantIds.Fill(tenantId);
-        }
-    }
-
-    private static void removeTenantId(MartenDatabase database, string tenantId)
-    {
-        lock (database.TenantIds)
-        {
-            database.TenantIds.Remove(tenantId);
-        }
-    }
-
-    private static string[] tenantIdsOf(MartenDatabase database)
-    {
-        lock (database.TenantIds)
-        {
-            return database.TenantIds.ToArray();
-        }
+        // #6297: Weasel's thread-safe tenant id surface (weasel#941) replaces the interim lock #6291 took here
+        database?.RemoveTenantId(tenantId);
     }
 
 #pragma warning restore MA0032
@@ -1463,8 +1435,8 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
     {
         await BuildDatabases().ConfigureAwait(false);
 
-        // MartenDatabase.Describe() copies TenantIds onto the descriptor, under the list's lock (#6291), with
-        // Fill so each tenant id appears exactly once. The BuildDatabases call above reconciled TenantIds against
+        // MartenDatabase.Describe() copies TenantIdsSnapshot onto the descriptor (#6297), with Fill so each tenant
+        // id appears exactly once. The BuildDatabases call above reconciled TenantIds against
         // a fresh assignment read (#4868), so the descriptor shrinks after RemoveTenantAsync/DisableTenantAsync —
         // including removals made from other nodes — without a restart.
         var list = _databasesById.Enumerate().Select(pair => pair.Value.Describe()).ToList();

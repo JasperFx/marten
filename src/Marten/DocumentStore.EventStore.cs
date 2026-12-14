@@ -855,17 +855,11 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         }
 
         // DCB tag-type registrations — flatten ITagTypeRegistration onto the
-        // wire-friendly TagTypeDescriptor (4 strings; configuration shape only,
-        // no row counts).
+        // wire-friendly TagTypeDescriptor (configuration shape only, no row counts).
+        // jasperfx#1419: the shared factory fills every field, IsStreamIdentity included.
         foreach (var registration in Options.EventGraph.TagTypes)
         {
-            usage.TagTypes.Add(new TagTypeDescriptor
-            {
-                TagType = registration.TagType.FullName ?? registration.TagType.Name,
-                SimpleType = registration.SimpleType.FullName ?? registration.SimpleType.Name,
-                TableSuffix = registration.TableSuffix,
-                AggregateType = registration.AggregateType?.FullName,
-            });
+            usage.TagTypes.Add(TagTypeDescriptor.For(registration));
 
             // Richer descriptor used by the event store explorer's tag-list view —
             // carries the strong TypeDescriptor and an operator-facing description

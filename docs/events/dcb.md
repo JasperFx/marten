@@ -592,6 +592,151 @@ A few things to know:
 Grouping by a tag also lets the daemon park, replay and rebuild one document at a time. See
 [Grouping Multi-Stream Projections by Tags](/events/projections/grouping-by-tags).
 
+### One Document per Tag Value with `SingleTagProjection` <Badge type="tip" text="10.2" /> {#single-tag-projection}
+
+When a projection's only grouping is a tag, `SingleTagProjection` says so in one line. It is a `MultiStreamProjection`
+whose constructor declares `IdentityFromTag<TTag>()` for you, so everything above applies: the tag type has to be
+registered, an event tagged with several values folds into each of their documents, an event with no tag of that type
+reaches no document, and the async daemon can park, replay and rebuild one document by its tag.
+
+Key the document by the value the tag wraps with `SingleTagProjection<TDoc, TTag, TId>`:
+
+<!-- snippet: sample_marten_single_tag_projection -->
+<a id='snippet-sample_marten_single_tag_projection'></a>
+```cs
+// A room's events are spread over many streams: bookings, cleanings, repairs
+public record RoomBooked(int Nights);
+public record RoomCleaned;
+public record RoomRetired;
+
+public class Room
+{
+    public int Id { get; set; }
+    public int Nights { get; set; }
+    public int Cleanings { get; set; }
+}
+
+// One Room document per RoomNumber tag value, keyed by the int the tag wraps
+public partial class RoomProjection: SingleTagProjection<Room, RoomNumber, int>
+{
+    public Room Create(RoomBooked e) => new() { Nights = e.Nights };
+
+    public void Apply(RoomBooked e, Room room) => room.Nights += e.Nights;
+
+    public void Apply(RoomCleaned e, Room room) => room.Cleanings++;
+
+    public bool ShouldDelete(RoomRetired e) => true;
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L16-L42' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_marten_registering_a_single_tag_projection -->
+<a id='snippet-sample_marten_registering_a_single_tag_projection'></a>
+```cs
+opts.Events.RegisterTagType<RoomNumber>("room");
+opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Inline);
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L151-L156' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Or by the tag itself with `SingleTagProjection<TDoc, TTag>`. A Marten document identity has to be an `int`, `long`,
+`Guid`, `string` or a [strong-typed identifier](/documents/identity#strong-typed-identifiers), which is a `struct`, so
+this form needs a struct tag type. Key a document by the value a class tag wraps instead:
+
+<!-- snippet: sample_marten_single_tag_projection_keyed_by_the_tag -->
+<a id='snippet-sample_marten_single_tag_projection_keyed_by_the_tag'></a>
+```cs
+// A tag that is a strong-typed identifier struct can be the document's identity itself
+public record struct SuiteNumber(int Value);
+
+public class SuiteCard
+{
+    public SuiteNumber Id { get; set; }
+    public int Nights { get; set; }
+}
+
+public partial class SuiteCardProjection: SingleTagProjection<SuiteCard, SuiteNumber>
+{
+    public SuiteCard Create(RoomBooked e) => new() { Nights = e.Nights };
+
+    public void Apply(RoomBooked e, SuiteCard card) => card.Nights += e.Nights;
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L44-L62' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_single_tag_projection_keyed_by_the_tag' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The document's identity has to be the tag type or the value it wraps. Anything else is refused with an
+`InvalidProjectionException` when the projection is built.
+
+#### `[AggregateByTag]` documents
+
+A self-aggregating document can carry the grouping itself, with no projection class at all. Mark it
+`[AggregateByTag(typeof(TTag))]` and register it with `Snapshot<T>()`, inline or async, or inside a composite with
+`composite.Snapshot<T>()`:
+
+<!-- snippet: sample_marten_aggregate_by_tag_document -->
+<a id='snippet-sample_marten_aggregate_by_tag_document'></a>
+```cs
+// No projection class at all: the document says which tag groups its events
+[AggregateByTag(typeof(RoomNumber))]
+public class Housekeeping
+{
+    // Marten needs an identity member: the value the tag wraps, or the tag itself
+    public int Id { get; set; }
+    public int Cleanings { get; set; }
+
+    public static Housekeeping Create(RoomBooked e) => new();
+
+    public void Apply(RoomCleaned e) => Cleanings++;
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L64-L79' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_marten_registering_an_aggregate_by_tag_document -->
+<a id='snippet-sample_marten_registering_an_aggregate_by_tag_document'></a>
+```cs
+opts.Events.RegisterTagType<RoomNumber>("room");
+opts.Projections.Snapshot<Housekeeping>(SnapshotLifecycle.Inline);
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L196-L201' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_an_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Marten builds the closed `SingleTagProjection` over the document's identity member. Every Marten document needs one,
+so an `[AggregateByTag]` document without an `Id` is refused when it is registered; other JasperFx stores can key such a
+document by the tag alone.
+
+#### Rebuilding one tag value's document
+
+`Advanced.RebuildSingleTagAsync<T>()` folds one tag value's document again from nothing, over every event in the tenant
+that carries the tag value, and commits it. It is the tag-keyed sibling of
+[`RebuildSingleStreamAsync<T>()`](/events/projections/rebuilding#rebuilding-a-single-stream). Pass the tag or the value it
+wraps, and a tenant id when the store is multi-tenanted:
+
+<!-- snippet: sample_marten_rebuilding_one_tag_value -->
+<a id='snippet-sample_marten_rebuilding_one_tag_value'></a>
+```cs
+// The tag, or the int it wraps
+await theStore.Advanced.RebuildSingleTagAsync<Room>(new RoomNumber(101));
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L253-L258' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_rebuilding_one_tag_value' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+It takes the same three paths as the single-stream rebuild for an async projection:
+
+- When a daemon in this process runs the projection's shard, the rebuild goes through it and is bound to the shard's next
+  batch, which reads the tag value's events back from the tag tables.
+- When the shard is live on another node, it's refused with `IdentityRebuildRefusedException`.
+- Otherwise it is folded and stored right here. For an async projection that fold only reads events up to the shard's
+  committed position, so the daemon does not apply the later ones twice when it runs again. An inline projection is
+  folded over every committed event.
+
+A tag value whose events fold to nothing, or to a delete, leaves no document. A document type no single-tag projection
+produces is an `ArgumentException`, and a value that is neither the tag, the value it wraps nor the document's identity is
+an `ArgumentOutOfRangeException`. `IEventStore.RebuildSingleTagAsync(Type, object, string?, CancellationToken)` is the
+store-agnostic entry point, and `IEventStore.SupportsSingleTagRebuild` is `true` on Marten.
+
 ### Identity-less Boundary Aggregates
 
 `StudentCourseEnrollment` above carries a single-stream `Id`, so it doubles as an ordinary aggregate. A **pure boundary aggregate** has no single-stream identity at all — it exists only as the projection of the events selected by a tag query, spanning many streams. Mark such a type with `[BoundaryAggregate]` so the source generator still emits a dispatcher for it even though it has no `Id` property and no `[AggregateIdentity]`:
@@ -1065,3 +1210,76 @@ The check shape no longer depends on `DcbStorageMode`. Both `TagTables` and `HSt
 Events appended via `IEventBoundary.AppendOne()` are automatically routed to streams based on their tags. Each tag value becomes the stream identity, so events with the same tag value end up in the same stream.
 
 An event appended to a boundary with no tags of its own gets them by inference. Marten looks for public properties whose type is exactly a registered tag type, and tags the event with each value it finds. Inference only runs on the `IEventBoundary` path. An event with no tags that infers none is refused, because a boundary has no stream to put it in. For ordinary appends, use `WithTag` or a [tag rule](#tag-rules).
+
+
+### A Tag Type That Is a Stream Identity <Badge type="tip" text="10.2" /> {#stream-identity-tags}
+
+When a tag's value **is** the identity of a stream, say so when you register it, and every event a boundary appends with
+that tag goes to the stream its value keys:
+
+<!-- snippet: sample_marten_stream_identity_tag_types -->
+<a id='snippet-sample_marten_stream_identity_tag_types'></a>
+```cs
+// A folio's tag: its value IS the identity of the folio's stream
+public record FolioId(Guid Value);
+
+// A guest's tag, a second stream identity, for the ambiguity rule
+public record GuestId(Guid Value);
+
+// A room's tag: an int can't key a stream, so it stays a plain tag
+public record RoomNumber(int Value);
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/stream_identity_tags.cs#L16-L27' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_stream_identity_tag_types' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_marten_registering_a_stream_identity_tag -->
+<a id='snippet-sample_marten_registering_a_stream_identity_tag'></a>
+```cs
+// Events a DCB boundary appends with a FolioId tag go to the folio's stream
+opts.Events.RegisterTagType<FolioId>("folio").AsStreamIdentity();
+opts.Events.RegisterTagType<GuestId>("guest").AsStreamIdentity();
+
+// A plain tag, as before
+opts.Events.RegisterTagType<RoomNumber>("room");
+
+// So Folio can be an ordinary snapshot of that stream
+opts.Projections.Snapshot<Folio>(SnapshotLifecycle.Inline);
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/stream_identity_tags.cs#L70-L82' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_a_stream_identity_tag' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The decision is still a DCB decision over the folio's tag, and the events land in the folio's stream, where an ordinary
+`Snapshot<Folio>()` sees them:
+
+<!-- snippet: sample_marten_appending_through_a_stream_identity_tag -->
+<a id='snippet-sample_marten_appending_through_a_stream_identity_tag'></a>
+```cs
+await using var session = theStore.LightweightSession();
+
+var boundary = await session.Events.FetchForWritingByTags<FolioBalance>(new EventTagQuery().Or<FolioId>(folio));
+
+// Tagged with the folio and with a plain room tag: the folio's tag picks the stream
+boundary.AppendOne(session.Events.BuildEvent(new FolioCharged(25m)).WithTag(folio, new RoomNumber(101)));
+boundary.AppendOne(session.Events.BuildEvent(new FolioSettled(125m)).WithTag(folio));
+
+await session.SaveChangesAsync();
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/stream_identity_tags.cs#L104-L116' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_appending_through_a_stream_identity_tag' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The rules come from JasperFx's shared `EventBoundary<T>`, which is what Marten's boundary is:
+
+- Only a tag whose value can key a stream can be a stream identity: one wrapping a `Guid`, or a `string` on a store with
+  `StreamIdentity.AsString`. `AsStreamIdentity()` on a tag wrapping an `int` throws, so keep such a tag plain and project it
+  with a [`SingleTagProjection`](#single-tag-projection). A string tag on a `Guid` store is refused when the
+  `DocumentStore` is built.
+- An event with several distinct stream-identity values is refused with `AmbiguousTagStreamException`, unless exactly one
+  of their tag types is marked `AsStreamIdentity(primary: true)`. The same value tagged twice is fine.
+- A stream-identity tag routes before any `ForAggregate()` tag. Events without one route exactly as before.
+- The append to the tag's stream carries no expected version, and creates the stream if it doesn't exist. What guards the
+  decision is the boundary's own check at `SaveChangesAsync()`: a second decision over the same tag fails with
+  `DcbConcurrencyException`. The stream's version goes up by one per event, so a writer holding the stream through
+  `FetchForWriting()` still fails its own version check.
+
+The store's usage description (what CritterWatch shows) marks each stream-identity tag type with `IsStreamIdentity` and
+`IsPrimaryStreamIdentity`.
