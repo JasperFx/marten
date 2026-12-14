@@ -80,6 +80,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>: IAggregateFetchPlan<TDoc, TId>
     ///                           exists (select 1 from mt_streams as s where s.id = :id) as stream_exists)
     ///     select [event columns], floor.version, floor.stream_exists
     ///     from floor left outer join mt_events as d on d.stream_id = :id and d.version > floor.version
+    ///         [and d.is_skipped = false]
     ///     order by d.seq_id
     ///     </code>
     ///     With no events, the left join still returns one row, so the floor always comes back.
@@ -122,6 +123,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>: IAggregateFetchPlan<TDoc, TId>
         builder.Append(".mt_events as d on d.stream_id = ");
         builder.AppendParameter(id);
         builder.Append(" and d.version > floor.version");
+        appendSkippedFilter(builder);
 
         // You must do this for performance even if the stream ids were
         // magically unique across tenants
@@ -241,6 +243,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>: IAggregateFetchPlan<TDoc, TId>
 
         builder.Append(" and d.version > ");
         builder.AppendParameter(baselineVersion);
+        appendSkippedFilter(builder);
 
         // You must do this for performance even if the stream ids were
         // magically unique across tenants
@@ -252,6 +255,8 @@ internal partial class FetchAsyncPlan<TDoc, TId>: IAggregateFetchPlan<TDoc, TId>
 
         builder.Append(" order by d.seq_id");
     }
+
+    private void appendSkippedFilter(ICommandBuilder builder) => CachedAggregateSql.WriteNotSkipped(builder, _events);
 
     /// <summary>
     ///     Composes the cache key for a stream. Getting the tenant or database wrong here would be a

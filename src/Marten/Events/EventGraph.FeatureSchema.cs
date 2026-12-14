@@ -28,18 +28,36 @@ public partial class EventGraph: IFeatureSchema
     // operations like ApplyAllConfiguredChangesToDatabaseAsync or the CLI
     // tools, but the IFeatureSchema.Objects getter is reachable from
     // dependency-graph traversal at boot. Compute once on first read.
-    private Lazy<ISchemaObject[]>? _objectsCache;
+    //
+    // #6298: cached per published Projections.All, the way the inline projections are. The natural-key
+    // auto-registration adds a projection, and so a natural key table, after the store is built; a cache computed
+    // once before that (by the first save) left the table out of every later migration, so it was never created.
+    private SchemaObjectSet? _objectsCache;
+
+    private sealed record SchemaObjectSet(object Source, ISchemaObject[] Objects);
 
     IEnumerable<Type> IFeatureSchema.DependentTypes()
     {
         yield return typeof(DeadLetterEvent);
     }
 
-    ISchemaObject[] IFeatureSchema.Objects =>
-        (_objectsCache ??= new Lazy<ISchemaObject[]>(
-            () => createAllSchemaObjects().ToArray(),
-            LazyThreadSafetyMode.ExecutionAndPublication))
-        .Value;
+    ISchemaObject[] IFeatureSchema.Objects
+    {
+        get
+        {
+            var all = Options.Projections.All;
+            var current = Volatile.Read(ref _objectsCache);
+            if (current != null && ReferenceEquals(current.Source, all)) return current.Objects;
+
+            var built = new SchemaObjectSet(all, createAllSchemaObjects().ToArray());
+            var witnessed = Interlocked.CompareExchange(ref _objectsCache, built, current);
+
+            // Lost the race: share the winner's objects when it was built from the same list
+            return witnessed != current && witnessed != null && ReferenceEquals(witnessed.Source, all)
+                ? witnessed.Objects
+                : built.Objects;
+        }
+    }
 
     Type IFeatureSchema.StorageType => typeof(EventGraph);
     string IFeatureSchema.Identifier { get; } = "eventstore";

@@ -321,6 +321,22 @@ case, the probe doesn't read `mt_events` at all. Otherwise it reads `mt_events` 
 the primary key. If the lead shard is stopped or paused, nothing records late events or closes skips until it runs
 again.
 
+**How long the rows are kept** <Badge type="tip" text="10.2" />. The same node, the one running the lead shard,
+deletes old rows from `mt_high_water_skips` and `mt_high_water_late_events` about once an hour, whether detection is on
+or off:
+
+```cs
+// The default. Set it to null to keep every row
+opts.Projections.HighWaterSkipRetention = 7.Days();
+```
+
+* A skip goes once it was closed longer ago than the retention. While detection is on, an open skip is never
+  deleted. While it's off, nothing closes a skip, so a skip recorded longer ago than the retention goes too.
+* A late event goes once it was detected longer ago than the retention, every async single-stream projection of the
+  store has taken it in, and no open skip still covers it.
+
+A retention shorter than `LateEventDetectionWindow` is treated as the window.
+
 ## Projection Distribution
 
 With HotCold, Marten takes one leadership lock per projection (or, with
@@ -1461,7 +1477,8 @@ lose is the periodic refresh of `heartbeat` on a shard that is quietly making pr
 Marten writes every time the high water detection has to "skip" over stale data to a table called
 `mt_high_water_skips`. This is on by default since Marten 9.0. The table is the ledger that the
 [late event recovery](#events-that-commit-late) reads, and you can use it to know which streams and projections a
-skip may have affected.
+skip may have affected. Rows are kept for `HighWaterSkipRetention`, 7 days by default
+(see [how long the rows are kept](#events-that-commit-late)).
 
 To turn it off, set `EnableAdvancedAsyncTracking` to false, or call `opts.RestoreV8Defaults()`:
 

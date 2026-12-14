@@ -125,6 +125,40 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     /// </summary>
     public TimeSpan LateEventProbeInterval { get; set; } = 10.Seconds();
 
+    private TimeSpan? _highWaterSkipRetention = 7.Days();
+
+    /// <summary>
+    ///     #6312: how long the rows of <c>mt_high_water_skips</c> and <c>mt_high_water_late_events</c> are kept. Default
+    ///     is 7 days. Set it to null to keep every row, as before 10.2.
+    /// </summary>
+    /// <remarks>
+    ///     The node that runs the database's lead shard (the same node that owns late event detection) deletes, about
+    ///     once an hour:
+    ///     <list type="bullet">
+    ///         <item>the skips closed longer ago than this. With <see cref="EnableLateEventDetection" /> off nothing
+    ///         ever closes a skip or reads an open one, so skips recorded longer ago than this go too;</item>
+    ///         <item>the late events detected longer ago than this, once every async single-stream projection of the
+    ///         store has taken them in, and while no open skip still covers them.</item>
+    ///     </list>
+    ///     An open skip is never deleted while detection is on, so the compaction guard and the probe always see it.
+    ///     A retention shorter than <see cref="LateEventDetectionWindow" /> is treated as the window. Requires
+    ///     <c>Events.EnableAdvancedAsyncTracking</c>, without which nothing is recorded.
+    /// </remarks>
+    public TimeSpan? HighWaterSkipRetention
+    {
+        get => _highWaterSkipRetention;
+        set
+        {
+            if (value <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value,
+                    "HighWaterSkipRetention must be positive, or null to keep every row.");
+            }
+
+            _highWaterSkipRetention = value;
+        }
+    }
+
     private readonly List<long> _ignoredGapDetectionLockKeys = new();
 
     /// <summary>
@@ -232,15 +266,20 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         }
     }
 
-    internal IInlineProjection<IDocumentOperations>[] BuildInlineProjections(DocumentStore store)
+    /// <summary>
+    ///     #6298: the inline projections of one published <see cref="ProjectionGraph{TProjection,TOperations,TQuerySession}.All" />,
+    ///     read once so the list can't change underneath the build.
+    /// </summary>
+    internal IInlineProjection<IDocumentOperations>[] BuildInlineProjections(
+        IReadOnlyList<IProjectionSource<IDocumentOperations, IQuerySession>> all)
     {
-        var projections = All
+        var projections = all
             .Where(x => x.Lifecycle == ProjectionLifecycle.Inline)
             .Select(x => x.BuildForInline())
             .ToList();
 
         // Auto-register NaturalKeyProjection for any aggregate that has a NaturalKeyDefinition
-        foreach (var aggregate in All.OfType<IAggregateProjection>())
+        foreach (var aggregate in all.OfType<IAggregateProjection>())
         {
             if (aggregate.NaturalKeyDefinition != null)
             {
@@ -314,6 +353,14 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         Action<AsyncOptions>? asyncConfiguration = null
     ) where T : notnull where TId : notnull
     {
+        // jasperfx#1420: a document keyed by a DCB tag folds every event carrying the tag, not one stream's
+        if (AggregateByTagProjections.FindAttribute(typeof(T)) is { } byTag)
+        {
+            _options.Schema.For<T>();
+            return register<T>(AggregateByTagProjections.Build(typeof(T), byTag.TagType, typeof(TId)),
+                lifecycle.Map(), configureProjection, asyncConfiguration);
+        }
+
         return register<T>(new SingleStreamProjection<T, TId>(), lifecycle.Map(), configureProjection,
             asyncConfiguration);
     }
@@ -376,7 +423,11 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         _options.Schema.For<T>();
 
         var identityType = new DocumentMapping(typeof(T), _options).IdType;
-        var source = typeof(SingleStreamProjection<,>).CloseAndBuildAs<ProjectionBase>(typeof(T), identityType);
+
+        // jasperfx#1420: an [AggregateByTag] document is a single-tag projection over its identity member
+        var source = AggregateByTagProjections.FindAttribute(typeof(T)) is { } byTag
+            ? AggregateByTagProjections.Build(typeof(T), byTag.TagType, identityType)
+            : typeof(SingleStreamProjection<,>).CloseAndBuildAs<ProjectionBase>(typeof(T), identityType);
 
         return register<T>(source, lifecycle, configureProjection, asyncConfiguration);
     }
@@ -399,10 +450,19 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
 
         source.AssembleAndAssertValidity();
 
-        All.Add((IProjectionSource<IDocumentOperations, IQuerySession>)source);
+        // #6298: published as a new All rather than appended in place, because the natural-key auto-registration
+        // (EventStore.tryAutoRegisterNaturalKeyProjection) reaches this after the store is built, while other
+        // threads read All (jasperfx#1413)
+        appendProjectionSource((IProjectionSource<IDocumentOperations, IQuerySession>)source);
 
         return expression;
     }
+
+    /// <summary>
+    ///     #6298: taken by a registration made after the store is built (the natural-key auto-registration), so two
+    ///     first fetches can't both find no projection and both register one.
+    /// </summary>
+    internal readonly System.Threading.Lock RuntimeRegistrationLock = new();
 
 
     /// <summary>

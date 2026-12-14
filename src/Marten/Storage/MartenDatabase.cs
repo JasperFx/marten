@@ -235,18 +235,12 @@ public partial class MartenDatabase: PostgresqlDatabase, IMartenDatabase, IProje
 
     public override DatabaseDescriptor Describe()
     {
-        DatabaseDescriptor descriptor;
+        var descriptor = base.Describe();
 
-        // #6245: the single-server tenancy adds a tenant to TenantIds under this lock when it resolves one, so the
-        // copy here and the one in base.Describe() never read the list while it changes
-        lock (TenantIds)
+        // #6297: an immutable snapshot (weasel#941), so a tenant resolved while this runs (#6245) can't tear the copy
+        foreach (var tenantId in TenantIdsSnapshot)
         {
-            descriptor = base.Describe();
-
-            foreach (var tenantId in TenantIds)
-            {
-                descriptor.TenantIds.Fill(tenantId);
-            }
+            descriptor.TenantIds.Fill(tenantId);
         }
 
         descriptor.SubjectUri = MartenSystemPart.MartenStoreUri;

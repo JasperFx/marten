@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx;
+using JasperFx.Core;
 using JasperFx.Events;
 using JasperFx.Events.Aggregation;
 using JasperFx.Events.Daemon;
@@ -65,6 +66,9 @@ internal sealed class LateEventRecovery
     private int _ownerProbes;
     private int _repairOnlyProbes;
 
+    private long _nextPurgeTicks;
+    private int _purges;
+
     public LateEventRecovery(MartenDatabase database, EventGraph graph, ILogger logger)
     {
         _database = database;
@@ -99,6 +103,17 @@ internal sealed class LateEventRecovery
             return ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
         }
     }
+
+    /// <summary>
+    ///     #6312: how many retention purges this node ran as the owner.
+    /// </summary>
+    internal int Purges => Volatile.Read(ref _purges);
+
+    /// <summary>
+    ///     #6312: how often the owner purges the skips and late events past
+    ///     <see cref="Projections.ProjectionOptions.HighWaterSkipRetention" />. Settable for tests.
+    /// </summary>
+    internal TimeSpan PurgeInterval { get; set; } = 1.Hours();
 
     internal static bool IsEnabled(EventGraph graph)
         => graph.EnableAdvancedAsyncTracking && graph.Options.Projections.EnableLateEventDetection;
@@ -137,6 +152,138 @@ internal sealed class LateEventRecovery
             _logger.LogError(e, "Unable to check the skipped high water ranges of database {Database} for late events",
                 _database.Identifier);
         }
+    }
+
+    /// <summary>
+    ///     #6312: called on every high water poll, whether late event detection is on or off. The owner of the
+    ///     database purges the skips and late events past the retention, the first time it polls and then once per
+    ///     <see cref="PurgeInterval" />. Costs a clock read between purges.
+    /// </summary>
+    public async Task PurgeIfDueAsync(CancellationToken token)
+    {
+        if (!_graph.EnableAdvancedAsyncTracking || _graph.Options.Projections.HighWaterSkipRetention == null) return;
+
+        var now = DateTimeOffset.UtcNow.UtcTicks;
+        var due = Interlocked.Read(ref _nextPurgeTicks);
+        if (due != 0 && now < due) return;
+
+        // A node that is not the owner checks again an interval later rather than on every poll
+        if (Interlocked.CompareExchange(ref _nextPurgeTicks, now + PurgeInterval.Ticks, due) != due) return;
+        if (!IsOwner()) return;
+
+        try
+        {
+            Interlocked.Increment(ref _purges);
+            await PurgeAsync(token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (!token.IsCancellationRequested)
+        {
+            // Never fail a high water poll over this. The rows are only kept a little longer.
+            _logger.LogError(e,
+                "Unable to purge the high water skips and late events past their retention on database {Database}",
+                _database.Identifier);
+        }
+    }
+
+    /// <summary>
+    ///     #6312: the retention a purge applies, never shorter than the detection window, or null when rows are kept.
+    /// </summary>
+    internal static TimeSpan? EffectiveRetention(EventGraph graph)
+    {
+        var retention = graph.Options.Projections.HighWaterSkipRetention;
+        if (retention == null) return null;
+
+        var window = graph.Options.Projections.LateEventDetectionWindow;
+        return retention.Value < window ? window : retention.Value;
+    }
+
+    /// <summary>
+    ///     #6312: deletes the skips and late events past <see cref="Projections.ProjectionOptions.HighWaterSkipRetention" />,
+    ///     with the rules of <see cref="PurgeSql" />. Returns how many of each it deleted.
+    /// </summary>
+    internal async Task<(int Skips, int LateEvents)> PurgeAsync(CancellationToken token)
+    {
+        var retention = EffectiveRetention(_graph);
+        if (retention == null) return (0, 0);
+
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(token).ConfigureAwait(false);
+
+        await using var cmd = conn.CreateCommand(PurgeSql(_graph));
+        cmd.Parameters.Add(new NpgsqlParameter("retention", NpgsqlDbType.Interval) { Value = retention.Value });
+        cmd.Parameters.Add(new NpgsqlParameter("repairs", NpgsqlDbType.Array | NpgsqlDbType.Varchar)
+        {
+            Value = repairableProjectionNames()
+        });
+
+        await using var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
+
+        var lateEvents = 0;
+        if (await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            lateEvents = (int)await reader.GetFieldValueAsync<long>(0, token).ConfigureAwait(false);
+        }
+
+        await reader.NextResultAsync(token).ConfigureAwait(false);
+
+        var skips = 0;
+        if (await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            skips = (int)await reader.GetFieldValueAsync<long>(0, token).ConfigureAwait(false);
+        }
+
+        if (skips > 0 || lateEvents > 0)
+        {
+            _logger.LogInformation(
+                "Purged {Skips} high water skip(s) and {LateEvents} late event(s) older than {Retention} from database {Database}",
+                skips, lateEvents, retention.Value, _database.Identifier);
+        }
+
+        return (skips, lateEvents);
+    }
+
+    /// <summary>
+    ///     #6312: the two deletes of a retention purge, each returning its count. Parameters: <c>retention</c> and
+    ///     <c>repairs</c>, this store's async single-stream projections.
+    ///     <list type="bullet">
+    ///         <item>A late event goes once it was detected longer ago than the retention, every projection of
+    ///         <c>repairs</c> has taken it in, and no open skip still covers it. That last rule keeps an event the
+    ///         probe could find again from being recorded, and reported, a second time.</item>
+    ///         <item>A skip goes once it was closed longer ago than the retention. With late event detection off, nothing
+    ///         closes a skip and nothing reads an open one, so a skip recorded longer ago than the retention goes too.
+    ///         With it on, an open skip is never deleted: the probe and the compaction guard still need it.</item>
+    ///     </list>
+    ///     The late events go first, so the open skips they are checked against are the ones before this purge.
+    /// </summary>
+    internal static string PurgeSql(EventGraph graph)
+    {
+        var schema = graph.DatabaseSchemaName;
+        var skips = $"{schema}.{EventProgressionSkippingTable.Name}";
+        var ledger = $"{schema}.{LateEventsTable.Name}";
+
+        var tenantMatch = graph.UseTenantPartitionedEvents
+            ? "s.tenant_id = l.tenant_id"
+            : $"(s.tenant_id = '{EventProgressionSkippingTable.GlobalTenant}' or s.tenant_id = l.tenant_id)";
+
+        var expired = IsEnabled(graph)
+            ? "closed_at is not null and closed_at < transaction_timestamp() - :retention"
+            : "coalesce(closed_at, timestamp) < transaction_timestamp() - :retention";
+
+        return $@"with purged as (
+  delete from {ledger} l
+  where l.detected_at < transaction_timestamp() - :retention
+    and coalesce(l.repaired_projections, '{{}}') @> :repairs
+    and not exists (
+      select 1 from {skips} s
+      where s.closed_at is null and l.seq_id > s.starting_sequence and l.seq_id <= s.ending_sequence and {tenantMatch})
+  returning 1)
+select count(*) from purged;
+
+with purged as (
+  delete from {skips}
+  where {expired}
+  returning 1)
+select count(*) from purged;";
     }
 
     /// <summary>

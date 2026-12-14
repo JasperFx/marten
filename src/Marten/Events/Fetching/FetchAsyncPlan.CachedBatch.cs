@@ -29,6 +29,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>
     ///                           usable.hit as hit from usable)
     ///     select [event columns], floor.version, floor.stream_exists, floor.hit
     ///     from floor left outer join mt_events as d on d.stream_id = :id and d.version > floor.version
+    ///         [and d.is_skipped = false]
     ///     order by d.seq_id;
     ///     select [snapshot] where id = :id and not [usable]
     ///     </code>
@@ -70,6 +71,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>
         builder.Append(".mt_events as d on d.stream_id = ");
         builder.AppendParameter(id);
         builder.Append(" and d.version > floor.version");
+        appendSkippedFilter(builder);
         appendTenant(builder, "d", tenant);
         builder.Append(" order by d.seq_id");
 

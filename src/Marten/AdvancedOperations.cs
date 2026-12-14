@@ -5,7 +5,9 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx;
+using JasperFx.Core.Reflection;
 using JasperFx.Events;
+using JasperFx.Events.Aggregation;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Protected;
@@ -604,6 +606,126 @@ public class AdvancedOperations
         }
 
         await session.SaveChangesAsync(token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     jasperfx#1420: rebuild the <typeparamref name="T" /> document one DCB tag value keys in a single-tag projection
+    ///     (a <see cref="Marten.Events.Projections.SingleTagProjection{TDoc,TTag,TId}" />, or an
+    ///     <see cref="JasperFx.Events.Aggregation.AggregateByTagAttribute" /> document registered with
+    ///     <c>Snapshot&lt;T&gt;()</c>), folding it from nothing over every event in the tenant that carries the tag value,
+    ///     and commit it. The tag-keyed sibling of <see cref="RebuildSingleStreamAsync{T}(Guid, CancellationToken)" />.
+    /// </summary>
+    /// <param name="tagValue">The tag (<c>new RoomNumber(101)</c>), the simple value it wraps (<c>101</c>), or the document's identity.</param>
+    /// <param name="tenantId">The tenant whose document to rebuild. Null means the default tenant.</param>
+    /// <param name="token"></param>
+    /// <remarks>
+    ///     <para>
+    ///         The same three paths as <see cref="RebuildSingleStreamAsync{T}(Guid, CancellationToken)" />, for an
+    ///         asynchronous projection: through this process's daemon when it runs the projection's shard (the daemon
+    ///         reads one tag value's events back from the tag tables), refused with
+    ///         <see cref="IdentityRebuildRefusedException" /> when the shard is live on another node, and otherwise folded
+    ///         and stored here. Folded here, an asynchronous projection only reads events up to its shard's committed
+    ///         position, so the daemon does not apply the later ones a second time when it next runs. An inline
+    ///         projection is folded over every committed event.
+    ///     </para>
+    ///     <para>
+    ///         A tag value whose events fold to nothing, or to a delete, leaves no document.
+    ///     </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">No single-tag projection produces <typeparamref name="T" />.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="tagValue" /> is neither the projection's tag, the value it wraps, nor the document's identity.
+    /// </exception>
+    /// <exception cref="IdentityRebuildRefusedException">The projection's shard is running on another node.</exception>
+    public Task RebuildSingleTagAsync<T>(object tagValue, string? tenantId = null, CancellationToken token = default)
+        where T : notnull
+        => RebuildSingleTagAsync(typeof(T), tagValue, tenantId, token);
+
+    /// <summary>
+    ///     jasperfx#1420: <see cref="RebuildSingleTagAsync{T}" /> for a document type known only as a <see cref="Type" />,
+    ///     which <c>IEventStore.RebuildSingleTagAsync</c> forwards to.
+    /// </summary>
+    internal async Task RebuildSingleTagAsync(Type documentType, object tagValue, string? tenantId,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(documentType);
+        ArgumentNullException.ThrowIfNull(tagValue);
+
+        var (source, projection) = singleTagProjectionFor(documentType);
+
+        // Refuses a value of the wrong type before anything is read or written
+        var identity = projection.ToIdentity(tagValue);
+
+        var options = new SessionOptions { ConcurrencyChecks = ConcurrencyChecks.Disabled };
+        if (tenantId != null)
+        {
+            options.TenantId = tenantId;
+        }
+
+        await using var session = (DocumentSessionBase)_store.LightweightSession(options);
+
+        var ceiling = long.MaxValue;
+        if (source.Lifecycle == ProjectionLifecycle.Async)
+        {
+            if (await _store.TryRebuildIdentityThroughDaemonAsync(source, session.Database, session.TenantId,
+                    identity, token).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            ceiling = await committedPositionAsync(source, (MartenDatabase)session.Database, session.TenantId, token)
+                .ConfigureAwait(false);
+        }
+
+        var events = await ((IEventStore<IDocumentOperations, IQuerySession>)_store).LoadEventsForIdentityAsync(
+            (MartenDatabase)session.Database,
+            new IdentityEventLoadRequest(IdentityEventSource.Tag, session.TenantId, identity, 0, ceiling, int.MaxValue)
+            {
+                TagType = projection.TagType,
+                EventTypes = source is EventFilterable filterable ? filterable.IncludedEventTypes : [],
+                IncludeArchivedEvents = source is EventFilterable { IncludeArchivedEvents: true },
+                IncludeTags = true
+            }, token).ConfigureAwait(false);
+
+        await ((ISingleTagProjection<IDocumentOperations>)projection)
+            .RebuildIdentityAsync(session, session.TenantId, tagValue, events, token).ConfigureAwait(false);
+
+        await session.SaveChangesAsync(token).ConfigureAwait(false);
+    }
+
+    private (IProjectionSource<IDocumentOperations, IQuerySession> Source, ISingleTagProjection Projection)
+        singleTagProjectionFor(Type documentType)
+    {
+        var matches = _store.Options.Projections.All
+            .Where(x => x is ISingleTagProjection p && p.DocumentType == documentType)
+            .ToArray();
+
+        return matches.Length switch
+        {
+            1 => (matches[0], (ISingleTagProjection)matches[0]),
+            0 => throw new ArgumentException(
+                $"No single-tag projection of this store produces {documentType.FullNameInCode()}. Register a SingleTagProjection for it, "
+                + "or mark it [AggregateByTag] and register it with Snapshot<T>().", nameof(documentType)),
+            _ => throw new ArgumentException(
+                $"Several single-tag projections produce {documentType.FullNameInCode()} "
+                + $"({string.Join(", ", matches.Select(x => x.Name))}), so which one to rebuild is ambiguous.",
+                nameof(documentType))
+        };
+    }
+
+    // The lowest position the projection's shards committed, for this tenant's shard too under per-tenant partitioning.
+    // A shard that never committed reads as zero.
+    private async Task<long> committedPositionAsync(IProjectionSource<IDocumentOperations, IQuerySession> source,
+        MartenDatabase database, string tenantId, CancellationToken token)
+    {
+        var shards = source.Shards().Select(x => x.Name).ToList();
+        if (_store.Options.Events.UseTenantPartitionedEvents)
+        {
+            shards.AddRange(shards.Select(x => x.ForTenant(tenantId)).ToArray());
+        }
+
+        var progression = await database.FetchProjectionProgressFor(shards.ToArray(), token).ConfigureAwait(false);
+        return progression.Count == 0 ? 0 : progression.Min(x => x.Sequence);
     }
 
     /// <summary>

@@ -176,6 +176,26 @@ public interface IBatchEvents
     Task<bool> EventsExist(EventTagQuery query);
 
     /// <summary>
+    ///     Read-only: the events matching a tag query, in sequence order, as
+    ///     <c>IQuerySession.Events.QueryByTagsAsync()</c> reads them. Unlike <see cref="FetchForWritingByTags{T}" />,
+    ///     nothing is checked at SaveChangesAsync time, and it works in a batch from a query session too.
+    /// </summary>
+    /// <param name="query"></param>
+    /// <returns></returns>
+    Task<IReadOnlyList<IEvent>> QueryByTags(EventTagQuery query);
+
+    /// <summary>
+    ///     Read-only: the events matching a tag query aggregated into type T, or null when no event matches, as
+    ///     <c>IQuerySession.Events.AggregateByTagsAsync&lt;T&gt;()</c> builds it. Unlike
+    ///     <see cref="FetchForWritingByTags{T}" />, nothing is checked at SaveChangesAsync time, and it works in a
+    ///     batch from a query session too.
+    /// </summary>
+    /// <param name="query"></param>
+    /// <typeparam name="T"></typeparam>
+    /// <returns></returns>
+    Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class;
+
+    /// <summary>
     ///     Fetch events matching a tag query and aggregate them into type T with a DCB consistency boundary.
     ///     At SaveChangesAsync time, will throw DcbConcurrencyException if new matching events were appended.
     /// </summary>

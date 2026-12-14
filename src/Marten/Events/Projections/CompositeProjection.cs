@@ -72,7 +72,11 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
         var expression = _options.Schema.For<T>();
 
         var identityType = new DocumentMapping(typeof(T), _options).IdType;
-        var source = typeof(SingleStreamProjection<,>).CloseAndBuildAs<ProjectionBase>(typeof(T), identityType);
+
+        // jasperfx#1420: an [AggregateByTag] document is a single-tag projection over its identity member
+        var source = AggregateByTagProjections.FindAttribute(typeof(T)) is { } byTag
+            ? AggregateByTagProjections.Build(typeof(T), byTag.TagType, identityType)
+            : typeof(SingleStreamProjection<,>).CloseAndBuildAs<ProjectionBase>(typeof(T), identityType);
         source.Lifecycle = ProjectionLifecycle.Async;
 
         source.AssembleAndAssertValidity();

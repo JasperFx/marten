@@ -90,6 +90,20 @@ internal static class CachedAggregateSql
         builder.Append(')');
     }
 
+    /// <summary>
+    ///     #6302: <c> and d.is_skipped = false</c> when skipped events are left out
+    ///     (<see cref="EventGraph.EnableEventSkippingInProjectionsOrSubscriptions" />), as the Live plan, the async
+    ///     daemon and a rebuild leave them out. The Async plans folded them without it, so an event that fails to apply
+    ///     blocked every write to its stream even after it was marked skipped.
+    /// </summary>
+    public static void WriteNotSkipped(ICommandBuilder builder, EventGraph events)
+    {
+        if (events.EnableEventSkippingInProjectionsOrSubscriptions)
+        {
+            builder.Append(" and d.is_skipped = false");
+        }
+    }
+
     /// <summary>The event columns, as selected from <c>mt_events as d</c>.</summary>
     public static string EventFields(IEventStorage selector)
         => selector.SelectFields().Select(x => "d." + x).Join(", ");

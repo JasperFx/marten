@@ -657,6 +657,12 @@ PlanRows: 377
 PlanWidth: 36
 ```
 
+`ExplainAsync()` runs the EXPLAIN through the session's own connection, as the query itself would run
+<Badge type="tip" text="10.2" />. In a session with an open transaction, whether you began it with
+`BeginTransactionAsync()` or handed the session one through `SessionOptions`, the plan sees what the session sees:
+its uncommitted writes, and any `SET LOCAL` or other setting on that connection. With `Analyze()` the query really
+runs, inside that transaction. Before 10.2 it opened a connection of its own.
+
 A plan is a tree: the child nodes are in `QueryPlan.Plans`. Each node also says how it found its rows:
 
 | Member | What it holds |

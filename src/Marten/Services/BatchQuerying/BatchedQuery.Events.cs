@@ -246,6 +246,20 @@ internal partial class BatchedQuery: IBatchEvents
         return AddItem(handler);
     }
 
+    public Task<IReadOnlyList<IEvent>> QueryByTags(EventTagQuery query)
+    {
+        _documentTypes.Add(typeof(IEvent));
+        var handler = new QueryByTagsHandler((DocumentStore)Parent.DocumentStore, query);
+        return AddItem(handler);
+    }
+
+    public Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class
+    {
+        _documentTypes.Add(typeof(IEvent));
+        var handler = new AggregateByTagsHandler<T>((DocumentStore)Parent.DocumentStore, query);
+        return AddItem(handler);
+    }
+
     public Task<IEventBoundary<T>> FetchForWritingByTags<T>(EventTagQuery query) where T : class
     {
         Parent.AssertIsDocumentSession();

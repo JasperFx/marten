@@ -208,10 +208,7 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
     {
         // #6245: as MasterTableTenancy does, so the database says which tenants it holds. The configured ones are
         // filled when the database is built.
-        lock (database.TenantIds)
-        {
-            database.TenantIds.Fill(tenantId);
-        }
+        database.AddTenantId(tenantId);
 
         var tenant = new Tenant(tenantId, database);
         _tenants = _tenants.AddOrUpdate(tenantId, tenant);
@@ -477,7 +474,7 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
         // #6245: every tenant configured into this database. A dynamic tenant is added when it is resolved.
         foreach (var pair in _tenantToDatabase.Where(x => x.Value == databaseName))
         {
-            database.TenantIds.Fill(pair.Key);
+            database.AddTenantId(pair.Key);
         }
 
         return database;
