@@ -125,6 +125,40 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     /// </summary>
     public TimeSpan LateEventProbeInterval { get; set; } = 10.Seconds();
 
+    private TimeSpan? _highWaterSkipRetention = 7.Days();
+
+    /// <summary>
+    ///     #6312: how long the rows of <c>mt_high_water_skips</c> and <c>mt_high_water_late_events</c> are kept. Default
+    ///     is 7 days. Set it to null to keep every row, as before 10.2.
+    /// </summary>
+    /// <remarks>
+    ///     The node that runs the database's lead shard (the same node that owns late event detection) deletes, about
+    ///     once an hour:
+    ///     <list type="bullet">
+    ///         <item>the skips closed longer ago than this. With <see cref="EnableLateEventDetection" /> off nothing
+    ///         ever closes a skip or reads an open one, so skips recorded longer ago than this go too;</item>
+    ///         <item>the late events detected longer ago than this, once every async single-stream projection of the
+    ///         store has taken them in, and while no open skip still covers them.</item>
+    ///     </list>
+    ///     An open skip is never deleted while detection is on, so the compaction guard and the probe always see it.
+    ///     A retention shorter than <see cref="LateEventDetectionWindow" /> is treated as the window. Requires
+    ///     <c>Events.EnableAdvancedAsyncTracking</c>, without which nothing is recorded.
+    /// </remarks>
+    public TimeSpan? HighWaterSkipRetention
+    {
+        get => _highWaterSkipRetention;
+        set
+        {
+            if (value <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value,
+                    "HighWaterSkipRetention must be positive, or null to keep every row.");
+            }
+
+            _highWaterSkipRetention = value;
+        }
+    }
+
     private readonly List<long> _ignoredGapDetectionLockKeys = new();
 
     /// <summary>

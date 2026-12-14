@@ -674,6 +674,7 @@ on conflict on constraint {EventProgressionSkippingTable.PrimaryKeyConstraint} d
         }
 
         await _lateEvents.ProbeIfDueAsync(token).ConfigureAwait(false);
+        await _lateEvents.PurgeIfDueAsync(token).ConfigureAwait(false);
 
         return statistics;
     }
@@ -707,6 +708,7 @@ on conflict on constraint {EventProgressionSkippingTable.PrimaryKeyConstraint} d
 
         // #6007: the store-global Detect() is not polled under per-tenant partitioning (#4913)
         await _lateEvents.ProbeIfDueAsync(token).ConfigureAwait(false);
+        await _lateEvents.PurgeIfDueAsync(token).ConfigureAwait(false);
 
         return new HighWaterVector(stats);
     }
