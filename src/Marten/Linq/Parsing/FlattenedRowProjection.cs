@@ -1,4 +1,5 @@
 #nullable enable
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -159,6 +160,8 @@ internal sealed class FlattenedRowProjection
     /// Translate an object projection -- <c>new { ... }</c>, a constructor or an object initializer -- whose
     /// every member is a translatable scalar into a <c>jsonb_build_object(...)</c>.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2075",
+        Justification = "Reads the public properties of the type a Select() constructs, matched to the constructor parameters the expression tree calls. That type is the projection's result type, which Marten registers through MartenLinqQueryable<T> (#5624), and System.Text.Json needs the same properties to deserialize the row.")]
     public static bool TryTranslateObject(Expression body, IQueryableMemberCollection members, ISerializer serializer,
         out NewObject newObject, out string reason)
     {

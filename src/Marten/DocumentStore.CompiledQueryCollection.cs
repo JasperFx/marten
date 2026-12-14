@@ -32,6 +32,8 @@ internal class CompiledQueryCollection
 
     [UnconditionalSuppressMessage("AOT", "IL3050",
         Justification = "Uses Type.MakeGenericType / MethodInfo.MakeGenericMethod / Activator.CreateInstance / FastExpressionCompiler — runtime code generation. AOT consumers supply source-generator-backed serializer impls per the AOT publishing guide.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "RuntimeCompiledQueryDescriptorFactory is the fallback for a compiled query type with no source-generated descriptor. The AOT guide requires Marten.SourceGenerator and [JasperFxAssembly] for compiled queries, which register a descriptor at module load, so the fallback is not reached there.")]
     internal ICompiledQuerySource GetCompiledQuerySourceFor<TDoc, TOut>(ICompiledQuery<TDoc, TOut> query,
         QuerySession session) where TDoc : notnull
     {

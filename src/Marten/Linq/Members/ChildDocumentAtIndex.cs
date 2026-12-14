@@ -78,6 +78,8 @@ internal class ChildDocumentAtIndex: QueryableMember, IQueryableMemberCollection
     /// <summary>
     ///     #5949: this element is itself an array, <c>x.Grid[1]</c>, and is indexed again, <c>x.Grid[1][0]</c>.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2072",
+        Justification = "Closes() only asks whether a type that a LINQ expression tree uses implements IDictionary<,> (or IReadOnlyDictionary<,>). Those interfaces are named statically here, so the trimmer keeps their implementations on every type it keeps; a type that lost one is not used as a dictionary, and false is the right answer.")]
     private IQueryableMember findIndexedElement(ArrayIndexMember index)
     {
         var key = $"ArrayIndex[{index.Index}]";

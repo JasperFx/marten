@@ -373,6 +373,8 @@ internal partial class EventStore: IEventIdentityStrategy<Guid>, IEventIdentityS
         return plan;
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "ValueTypeInfo.UnWrapper<TOuter, TInner>() uses FastExpressionCompiler only when dynamic code is supported. Under Native AOT it takes a reflective fallback, and its own warning message calls the warning conservative.")]
     private IAggregateFetchPlan<TDoc, TId> determineFetchPlan<TDoc, TId>(StoreOptions options) where TDoc : class where TId : notnull
     {
         // Every fetch API comes through here, session and batch alike. A null key can never match a

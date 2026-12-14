@@ -1,4 +1,5 @@
 #nullable enable
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -39,6 +40,8 @@ internal sealed class ClosedShapeBulkLoader<TDoc, TId>: BulkLoader<TDoc, TId>
     private readonly Func<TDoc, Guid>? _versionGetter;
     private readonly Func<TDoc, long>? _revisionGetter;
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "LambdaBuilder's accessors (and the Weasel identification types built on them) use FastExpressionCompiler only when dynamic code is supported; under Native AOT they take a reflective fallback, which JasperFx marks as trim-safe and the RUC warning as conservative. The member comes from the document mapping, found by reflecting over a document type the AOT guide roots (TrimmerRootAssembly).")]
     public ClosedShapeBulkLoader(IDocumentStorage<TDoc, TId> storage,
         DocumentStorageDescriptor<TDoc, TId> descriptor,
         DocumentMapping mapping)

@@ -1,4 +1,5 @@
 #nullable enable
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Collections.Concurrent;
 using System.Reflection;
@@ -63,6 +64,10 @@ internal static class ValueTypeIdRegistry
     /// <summary>
     ///     Roots every instantiation the identity path needs for one document type and its strong-typed id.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "This method is the AOT path: every closed type is named statically here. Under Native AOT, ValueTypeIdentification's accessors take the reflective fallbacks of LambdaBuilder and ValueTypeInfo, and its nullable-wrapper accessor compiles with the expression interpreter. Marten.AotRuntimeSmoke runs it natively.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "This method is the AOT path: every closed type is named statically here. Under Native AOT, ValueTypeIdentification's accessors take the reflective fallbacks of LambdaBuilder and ValueTypeInfo, and its nullable-wrapper accessor compiles with the expression interpreter. Marten.AotRuntimeSmoke runs it natively.")]
     public static void Register<TDoc, TWrapper, TInner>()
         where TDoc : notnull
         where TWrapper : struct

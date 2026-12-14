@@ -87,6 +87,8 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
     // Roots EventMapping<>'s constructor for trimming / Native AOT. Without this root the constructor metadata is trimmed
     // and Activator throws MissingMethodException at StoreOptions construction.
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicConstructors, typeof(EventMapping<>))]
+    [UnconditionalSuppressMessage("Trimming", "IL2067",
+        Justification = "The [DynamicDependency] on this constructor keeps EventMapping<>'s public constructor, which is the one Activator.CreateInstance calls on the closed type.")]
     internal EventGraph(StoreOptions options)
     {
         StreamIdentity = StreamIdentity.AsGuid;
