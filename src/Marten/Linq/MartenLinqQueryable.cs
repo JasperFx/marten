@@ -243,12 +243,12 @@ internal class MartenLinqQueryable<T> : IOrderedQueryable<T>, IMartenQueryable<T
         CancellationToken token = default, Action<IConfigureExplainExpressions>? configureExplain = null)
     {
         var command = ToPreviewCommand(fetchType);
+        CommandRunnerExtensions.PrefixWithExplain(command, configureExplain);
 
-        await using var conn = Session.Database.CreateConnection();
-        await conn.OpenAsync(token).ConfigureAwait(false);
-        command.Connection = conn;
-        command.CommandTimeout = Session._connection.CommandTimeout;
-        return (await conn.ExplainQueryAsync(Session.Serializer, command, configureExplain, token).ConfigureAwait(false))!;
+        // #6283: through the session's own connection, like the query itself, so the EXPLAIN sees what the session
+        // sees: its open transaction and uncommitted writes, and any SET LOCAL or other setting on its connection
+        await using var reader = await Session.ExecuteReaderAsync(command, token).ConfigureAwait(false);
+        return (await CommandRunnerExtensions.ReadQueryPlanAsync(reader, command, token).ConfigureAwait(false))!;
     }
 
     public IMartenQueryable<T> Stats(out QueryStatistics stats)

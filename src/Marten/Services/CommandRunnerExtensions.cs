@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Data.Common;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,14 +29,34 @@ public static class CommandRunnerExtensions
     public static async Task<QueryPlan?> ExplainQueryAsync(this NpgsqlConnection conn, ISerializer serializer, NpgsqlCommand cmd,
         Action<IConfigureExplainExpressions>? configureExplain = null, CancellationToken token = default)
     {
+        PrefixWithExplain(cmd, configureExplain);
+        cmd.Connection = conn;
+
+        await using var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
+        return await ReadQueryPlanAsync(reader, cmd, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     Turns <paramref name="cmd" /> into <c>explain ([options] format json) [its sql]</c>.
+    /// </summary>
+    internal static void PrefixWithExplain(NpgsqlCommand cmd, Action<IConfigureExplainExpressions>? configureExplain)
+    {
         var config = new ConfigureExplainExpressions();
         configureExplain?.Invoke(config);
 
         cmd.CommandText = string.Concat($"explain ({config} format json) ", cmd.CommandText);
-        cmd.Connection = conn;
+    }
 
-        await using var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
-
+    /// <summary>
+    ///     Reads the plan of an <c>explain (format json)</c> that <paramref name="cmd" /> ran.
+    /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "QueryPlan is deserialized by Marten's own System.Text.Json options, not the user's serializer; QueryPlan and QueryPlanContainer are Marten types preserved with the assembly.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "QueryPlan is deserialized by Marten's own System.Text.Json options, not the user's serializer; QueryPlan and QueryPlanContainer are Marten types preserved with the assembly.")]
+    internal static async Task<QueryPlan?> ReadQueryPlanAsync(DbDataReader reader, NpgsqlCommand cmd,
+        CancellationToken token)
+    {
         QueryPlanContainer[]? queryPlans = null;
         if (await reader.ReadAsync(token).ConfigureAwait(false))
         {

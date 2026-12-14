@@ -80,10 +80,9 @@ public class query_plan_index_details: OneOffConfigurationsContext
         // scan (or a full scan of the primary key) over it for an @> containment on one-element arrays, even
         // after ANALYZE (#6264, #6281). This test is about mapping a bitmap scan's keys, not about the planner's
         // choice, so this store's connections start with sequential and plain index scans disabled, which leaves
-        // the bitmap scan as the only plan. ExplainAsync() opens its own connection from the store rather than
-        // using the session's, so the settings have to ride the connection string: a SET LOCAL in the session's
-        // transaction never reaches the EXPLAIN (that was #6264's fix, and why it still flaked). A connection
-        // string of its own also means its own pool, so nothing leaks to other tests
+        // the bitmap scan as the only plan. The settings ride the connection string, which gives this store its own
+        // pool, so nothing leaks to other tests. (Before #6283, ExplainAsync() opened its own connection, and a SET
+        // LOCAL in the session's transaction never reached the EXPLAIN: that was #6264's fix, and why it still flaked.)
         var builder = new NpgsqlConnectionStringBuilder(ConnectionSource.ConnectionString);
         builder.Options = $"{builder.Options} -c enable_seqscan=off -c enable_indexscan=off".Trim();
 
