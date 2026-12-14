@@ -1,4 +1,5 @@
 #nullable enable
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -41,6 +42,8 @@ internal static class StrongTypedIdValueSource
     ///     Overload taking the platform capability explicitly so tests can exercise the reflective path on
     ///     a runtime that happens to support emitting.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "FastExpressionCompiler runs only when canEmit is true, which the public overload takes from RuntimeFeature.IsDynamicCodeSupported. Under Native AOT the method returns the reflective getter.Invoke path, over a getter the caller already holds.")]
     internal static Func<object, T> Build<T>(Type outerType, PropertyInfo valueProperty, bool canEmit)
     {
         var getter = valueProperty.GetMethod ??

@@ -1,4 +1,5 @@
 #nullable enable
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Linq;
 using JasperFx.Core;
@@ -33,6 +34,8 @@ public static class ClosedShapeRegistration
     /// with a <see cref="Guid"/> id (uses sequential-GUID identity strategy
     /// — equivalent to Marten's default <c>SequentialGuidIdGeneration</c>).
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "LambdaBuilder's accessors (and the Weasel identification types built on them) use FastExpressionCompiler only when dynamic code is supported; under Native AOT they take a reflective fallback, which JasperFx marks as trim-safe and the RUC warning as conservative. The member comes from the document mapping, found by reflecting over a document type the AOT guide roots (TrimmerRootAssembly).")]
     public static void UseLightweightSequentialGuidClosedShape<TDoc>(this IDocumentStore store)
         where TDoc : class
     {
@@ -55,6 +58,8 @@ public static class ClosedShapeRegistration
     /// with a <see cref="string"/> id, using externally-assigned keys
     /// (callers set the id themselves; the strategy refuses to auto-generate).
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "LambdaBuilder's accessors (and the Weasel identification types built on them) use FastExpressionCompiler only when dynamic code is supported; under Native AOT they take a reflective fallback, which JasperFx marks as trim-safe and the RUC warning as conservative. The member comes from the document mapping, found by reflecting over a document type the AOT guide roots (TrimmerRootAssembly).")]
     public static void UseExternallyAssignedStringClosedShape<TDoc>(this IDocumentStore store)
         where TDoc : class
     {
@@ -93,6 +98,8 @@ public static class ClosedShapeRegistration
     /// supported document mapping — the only document-storage path now
     /// that the Roslyn-emit codegen has been retired (#4404).
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "LambdaBuilder's accessors (and the Weasel identification types built on them) use FastExpressionCompiler only when dynamic code is supported; under Native AOT they take a reflective fallback, which JasperFx marks as trim-safe and the RUC warning as conservative. The member comes from the document mapping, found by reflecting over a document type the AOT guide roots (TrimmerRootAssembly).")]
     internal static DocumentProvider<TDoc> BuildSupportedProvider<TDoc>(DocumentMapping mapping)
         where TDoc : notnull
     {
@@ -154,6 +161,12 @@ public static class ClosedShapeRegistration
     /// (<c>FSharpDiscriminatedUnionIdGeneration</c>) id strategies
     /// flow through here.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "Reached only on a ValueTypeIdRegistry miss, i.e. a strong-typed id that was never registered. RegisterValueTypeId<TDoc, TWrapper, TInner>() roots these instantiations statically, and the AOT guide requires it for every strong-typed id; under a JIT the reflective tail is correct.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "Reached only on a ValueTypeIdRegistry miss, i.e. a strong-typed id that was never registered. RegisterValueTypeId<TDoc, TWrapper, TInner>() roots these instantiations statically, and the AOT guide requires it for every strong-typed id; under a JIT the reflective tail is correct.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2060",
+        Justification = "BuildProvider<TDoc, TId> and ValueTypeIdentification<,,> put no DynamicallyAccessedMembers requirements on their type arguments, so closing them cannot lose members. The AOT side of this call is covered by the IL3050 justification.")]
     private static DocumentProvider<TDoc> BuildValueTypeProvider<TDoc>(DocumentMapping mapping, ValueTypeInfo vt)
         where TDoc : notnull
     {

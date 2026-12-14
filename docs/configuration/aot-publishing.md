@@ -56,11 +56,17 @@ If you have a Wolverine app sitting next to your Marten app in the same composit
     <PropertyGroup>
         <OutputType>Exe</OutputType>
         <TargetFramework>net10.0</TargetFramework>
-        <IsAotCompatible>true</IsAotCompatible>
-        <PublishAot>true</PublishAot>
 
-        <!-- Recommended: fail the publish build on any new IL warning -->
+        <!-- The trim and AOT analyzers, for your own code, in every configuration -->
+        <IsAotCompatible>true</IsAotCompatible>
+
+        <!-- Recommended: fail the build on any new IL warning -->
         <WarningsAsErrors>IL2026;IL2046;IL2055;IL2065;IL2067;IL2070;IL2072;IL2075;IL2090;IL2091;IL2111;IL3050;IL3051</WarningsAsErrors>
+    </PropertyGroup>
+
+    <!-- Native AOT for the configuration you publish, and only that one -->
+    <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+        <PublishAot>true</PublishAot>
     </PropertyGroup>
 
     <ItemGroup>
@@ -76,7 +82,10 @@ If you have a Wolverine app sitting next to your Marten app in the same composit
 Key points:
 
 - **`IsAotCompatible=true`** turns on the IL2026 / IL2070 / IL2075 / IL3050 analyzers so any new reflective surface in *your* code surfaces at compile time.
-- **`PublishAot=true`** triggers Native AOT at publish.
+- **`PublishAot=true`** triggers Native AOT at publish. Set it for `Release` only. Set unconditionally, it also makes the
+  SDK write `IsDynamicCodeSupported=false` into the runtime configuration that `dotnet run` uses, so every development
+  run behaves as if it were the native binary. Anything in the application that generates code at runtime then refuses
+  to start, such as Wolverine in `TypeLoadMode.Dynamic`, the default during development.
 - **`WarningsAsErrors=IL...`** is the policy enforcer — without it the analyzer warnings are easy to lose in build noise. The list above mirrors what the [Marten.AotSmoke consumer in CI](https://github.com/JasperFx/marten/tree/master/src/Marten.AotSmoke) uses.
 - **No `JasperFx.RuntimeCompiler` reference, no `Microsoft.CodeAnalysis.*` references** are needed. Marten 9 doesn't pull them in.
 
@@ -126,10 +135,10 @@ See the [Marten.SourceGenerator README](https://github.com/JasperFx/marten/blob/
 ### 4. Publish
 
 ```bash
-dotnet publish -c Release /p:PublishAot=true -r linux-x64 -o ./publish
+dotnet publish -c Release -r linux-x64 -o ./publish
 ```
 
-A successful publish produces a single self-contained binary (plus a few native dependency `.so` / `.dll` files) under `./publish`. The Roslyn graph is absent; the binary loads pre-generated source-generator output baked into the assembly directly.
+`-c Release` is what turns `PublishAot` on, through the condition in the csproj. A successful publish produces a single self-contained binary (plus a few native dependency `.so` / `.dll` files) under `./publish`. The Roslyn graph is absent; the binary loads pre-generated source-generator output baked into the assembly directly.
 
 ## The command line in the native binary
 
@@ -217,6 +226,13 @@ As of Marten 10:
 - **Projections** — registered either as a projection type (`Projections.Add<T>(...)`) or, for a self-aggregating type, through the identity-typed `LiveStreamAggregation<TDoc, TId>()` / `Snapshot<TDoc, TId>(...)` overloads: `SingleStreamProjection<TDoc, TId>`, `MultiStreamProjection<TDoc, TId>`, `EventProjection`, `CustomProjection`, and `EventApplier` — the JasperFx.Events source generator emits `[GeneratedEvolver]` dispatchers at compile time for each registration. Marten calls `Options.Projections.DiscoverGeneratedEvolvers(...)` at startup (`src/Marten/DocumentStore.cs:84`) to pick them up.
 - **Compiled queries** registered through `Marten.SourceGenerator` in an assembly marked `[JasperFxAssembly]`.
 - **Secondary stores** registered via `services.AddMartenStore<TInterface>()` — Marten 9 builds the implementation type via `System.Reflection.Emit` (PR [#4459](https://github.com/JasperFx/marten/pull/4459)). The trimmer warning at the emit site carries a `[RequiresDynamicCode]` annotation; published apps that use this surface can either suppress or rely on the runtime fall-through to keep working.
+- **The closed-shape storage, identity and LINQ construction sites** — the `Identification`, `BulkLoader` and select-clause
+  construction in `Marten.Internal.ClosedShape.*` and `Marten.Linq`, and the strong-typed id and event-column readers.
+  Each of them either uses a statically closed path under Native AOT (`LambdaBuilder` and `ValueTypeInfo` take their
+  reflective fallbacks, and the registries hold closed delegates) or only falls back to reflection for a type that was
+  never registered. Marten 10.2 justifies these with `[UnconditionalSuppressMessage]` rather than leaving them to
+  surface as warnings in your publish ([#6301](https://github.com/JasperFx/marten/issues/6301)). The registrations
+  above, such as `RegisterValueTypeId` and `RegisterScalarType`, are what keep them on the closed path.
 - **`Marten.AspNetCore`** streaming endpoints (`WriteArray`, `StreamMany`, `WriteSingle`, etc.) — clean.
 - **`Marten.NodaTime`** type handlers — clean.
 - **`Marten.EntityFrameworkCore`** projection storage — clean once your `TDoc` / `TDbContext` consumer types satisfy the wrapper's `[DynamicallyAccessedMembers]` annotations (closing the generic parameters with concrete entity types and DbContext subclasses satisfies this implicitly).
@@ -226,7 +242,7 @@ As of Marten 10:
 - **`StoreOptions.MemberFactory`** — uses FastExpressionCompiler internally for property accessor delegates. Reached at registration time, not per-call. AOT consumers either accept the warning at the registration call site or wrap it with `[UnconditionalSuppressMessage]`.
 - **`FSharpTypeHelper`** — same pattern; FEC for F# discriminated-union member access. Only reached if you actually register F# types.
 - **LINQ queries with complex transforms** — the per-call LINQ-to-SQL translation uses runtime expression handling that the trim analyzer flags. For hot-path queries, route through `Marten.SourceGenerator`-emitted compiled queries to escape the warning.
-- **The closed-shape `IIdentification` / `IDocumentBinder` construction sites** — every `Identification` / `Binder` / `BulkLoader` in `Marten.Internal.ClosedShape.*` reaches `LambdaBuilder.Getter` / `Setter` from FEC at registration time. Marten's class-level `[UnconditionalSuppressMessage]` justifications hide these at build time, but `dotnet publish /p:PublishAot=true` walks the full reachable graph and surfaces them. Tracked on the Marten 9 master plan (#4349) — the path forward is a per-document-type source-generator extension; until that lands, AOT-publishing apps will see ~15 `IL2026` / `IL3050` warnings cascading from these sites.
+- **`AggregateToManyAsync()`**, **`ToJsonPageByCursorAsync()`**, and streaming a non-JSON column straight to an HTTP response still close generics or serialize through reflection at runtime. They warn where your application reaches them.
 
 ### Doesn't work in AOT
 

@@ -217,7 +217,7 @@ internal static class JsonStreamingExtensions
         // reader.GetFieldValue<underlying>(ordinal): the appended column is cast to the proper PG
         // type by the member's TypedLocator, so Npgsql materializes exactly the CLR key type.
         var method = _getFieldValueMethods.GetOrAdd(underlying, static t =>
-            typeof(DbDataReader).RequireMethod(nameof(DbDataReader.GetFieldValue), BindingFlags.Public | BindingFlags.Instance).MakeGenericMethod(t));
+            Marten.Util.ReflectionExtensions.DbDataReaderGetFieldValue.MakeGenericMethod(t));
 
         return method.Invoke(reader, new object[] { ordinal })!;
     }

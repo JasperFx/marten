@@ -35,5 +35,22 @@ public static class HttpContextHelpersDocsSamples
                 parameters: [DateTimeOffset.UtcNow.AddDays(-1)]));
 
         #endregion
+
+        #region sample_streaming_global_document
+
+        // The report's stored JSON goes straight to the response, with a 404 if it doesn't exist yet
+        app.MapGet("/sales-report", (IQuerySession session, HttpContext context) =>
+            session.Json.WriteById<SalesReport>(SalesReport.TheReport, context));
+
+        #endregion
     }
+}
+
+// Stands in for the projected global document in docs/events/projections/multi-stream-projections.md
+public class SalesReport
+{
+    public const string TheReport = "sales";
+
+    public string Id { get; set; } = TheReport;
+    public decimal TotalRevenue { get; set; }
 }

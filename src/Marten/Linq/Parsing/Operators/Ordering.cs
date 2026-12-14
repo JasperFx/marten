@@ -1,4 +1,5 @@
 #nullable enable
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -163,6 +164,8 @@ public class Ordering
     ///     position or a dictionary key, an array length or Count(), a case conversion of a string, and conversions
     ///     that do not change the value?
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2072",
+        Justification = "Closes() only asks whether a type that a LINQ expression tree uses implements IDictionary<,> (or IReadOnlyDictionary<,>). Those interfaces are named statically here, so the trimmer keeps their implementations on every type it keeps; a type that lost one is not used as a dictionary, and false is the right answer.")]
     private static bool isPlainKey(Expression? node)
     {
         while (true)
@@ -264,6 +267,8 @@ public class Ordering
     /// generic lookup lands on the dictionary itself — which orders by the whole JSON object
     /// and silently ignores the key. Resolve it the same way the Where() path does. See #5063.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2072",
+        Justification = "Closes() only asks whether a type that a LINQ expression tree uses implements IDictionary<,> (or IReadOnlyDictionary<,>). Those interfaces are named statically here, so the trimmer keeps their implementations on every type it keeps; a type that lost one is not used as a dictionary, and false is the right answer.")]
     private IQueryableMember MemberForExpression(IQueryableMemberCollection collection)
     {
         // The operator hands us the raw OrderBy argument, i.e. a quoted lambda. Unwrap to the

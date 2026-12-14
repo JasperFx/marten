@@ -332,6 +332,8 @@ public class CompiledQueryPlan : ICommandBuilder
         _current = appendCommand();
     }
 
+    // Matches the interface member's annotation (IL2046). This implementation only throws
+    [RequiresUnreferencedCode("Compiled queries do not support parameters from anonymous objects")]
     void Weasel.Core.ICommandBuilder.AddParameters(object parameters)
     {
         throw new NotSupportedException(

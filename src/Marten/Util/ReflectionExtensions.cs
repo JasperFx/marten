@@ -1,6 +1,9 @@
 #nullable enable
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Linq;
+using System.Data.Common;
+using System.Linq.Expressions;
 using System.Reflection;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
@@ -42,7 +45,9 @@ internal static class ReflectionExtensions
     ///     </para>
     /// </remarks>
     /// <exception cref="InvalidOperationException">The method could not be found.</exception>
-    public static MethodInfo RequireMethod(this Type type, string name, BindingFlags flags,
+    public static MethodInfo RequireMethod(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)]
+        this Type type, string name, BindingFlags flags,
         Type[]? parameterTypes = null)
     {
         var method = parameterTypes == null
@@ -62,4 +67,13 @@ internal static class ReflectionExtensions
             + "AOT, see https://martendb.io/configuration/aot-publishing. Please report this at "
             + "https://github.com/JasperFx/marten/issues.");
     }
+
+    /// <summary>
+    ///     The open <see cref="DbDataReader.GetFieldValue{T}(int)" />, taken from an expression tree rather than
+    ///     looked up by name. Looking it up on <c>typeof(DbDataReader)</c> would ask the trimmer to keep every public
+    ///     method of the reader, including members it cannot keep safely (IL2111) (#6301).
+    /// </summary>
+    public static readonly MethodInfo DbDataReaderGetFieldValue =
+        ((MethodCallExpression)((Expression<Func<DbDataReader, object>>)(reader => reader.GetFieldValue<object>(0))).Body)
+        .Method.GetGenericMethodDefinition();
 }
