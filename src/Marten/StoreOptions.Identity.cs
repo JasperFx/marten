@@ -68,6 +68,8 @@ public partial class StoreOptions
             return new HiloIdGeneration(documentType, Advanced.HiloSequenceDefaults);
         }
 
+        // Each document keeps its own id generation; the registry keeps whichever entry for the id type
+        // arrived first (#6288), which is the one lookups always returned.
         if (ValueTypeIdGeneration.IsCandidate(idType, out var valueTypeIdGeneration))
         {
             addValueType(valueTypeIdGeneration);
@@ -94,13 +96,14 @@ public partial class StoreOptions
 
     internal ValueTypeInfo? TryFindValueType(Type idType)
     {
-        return ValueTypes.FirstOrDefault(x => x.OuterType == idType);
+        return Volatile.Read(ref _valueTypesByOuterType).TryFind(idType, out var valueType) ? valueType : null;
     }
 
     internal ValueTypeInfo FindOrCreateValueType(Type idType)
     {
-        var valueType = ValueTypes.FirstOrDefault(x => x.OuterType == idType);
-        return valueType ?? RegisterValueType(idType);
+        // Two threads can both miss here and both register; addValueType keeps the first and hands
+        // the second thread that same entry back.
+        return TryFindValueType(idType) ?? RegisterValueType(idType);
     }
 
     /// <summary>
@@ -137,8 +140,7 @@ public partial class StoreOptions
             valueProperty = type.GetProperty("Value");
             var optionBuilder = type.GetMethod("Some", BindingFlags.Static | BindingFlags.Public);
             var valueType = new ValueTypeInfo(type, innerType, valueProperty, optionBuilder);
-            addValueType(valueType);
-            return valueType;
+            return addValueType(valueType);
         }
         else
         {
@@ -154,8 +156,7 @@ public partial class StoreOptions
         {
             var valueType = new ValueTypeInfo(type, valueProperty.PropertyType, valueProperty, ctor);
             registerValueTypeMapping(valueType);
-            addValueType(valueType);
-            return valueType;
+            return addValueType(valueType);
         }
 
         var candidateBuilders = type.GetMethods(BindingFlags.Static | BindingFlags.Public).Where(x =>
@@ -171,8 +172,7 @@ public partial class StoreOptions
         {
             var valueType = new ValueTypeInfo(type, valueProperty.PropertyType, valueProperty, builder);
             registerValueTypeMapping(valueType);
-            addValueType(valueType);
-            return valueType;
+            return addValueType(valueType);
         }
 
         throw new InvalidValueTypeException(type,
@@ -225,24 +225,49 @@ public partial class StoreOptions
 
     private readonly Lock _valueTypesLock = new();
     private ValueTypeInfo[] _valueTypes = [];
+    private ImHashMap<Type, ValueTypeInfo> _valueTypesByOuterType = ImHashMap<Type, ValueTypeInfo>.Empty;
 
     /// <summary>
-    ///     The registered value types, as a snapshot that never changes once it has been handed out.
+    ///     The registered value types in registration order, as a snapshot that never changes once it has
+    ///     been handed out. There is at most one entry per <see cref="ValueTypeInfo.OuterType" />.
     /// </summary>
     /// <remarks>
     ///     Document mappings are built lazily, on whichever thread first asks for the type, and building
     ///     one with a strong-typed id registers that id here. So this is written at runtime from several
     ///     threads while LINQ parsing reads it. Every write replaces the array instead of changing it,
     ///     which lets a reader enumerate without a lock. As a <c>List&lt;T&gt;</c>, two concurrent adds
-    ///     could leave a null element behind, and from then on every member lookup threw.
+    ///     could leave a null element behind, and from then on every member lookup threw (#6284).
+    ///     Look a single type up with <see cref="TryFindValueType" />, not by walking this.
     /// </remarks>
     internal IReadOnlyList<ValueTypeInfo> ValueTypes => Volatile.Read(ref _valueTypes);
 
-    private void addValueType(ValueTypeInfo valueType)
+    /// <summary>
+    ///     Register a value type unless one for the same <see cref="ValueTypeInfo.OuterType" /> already
+    ///     is, and return whichever entry is registered.
+    /// </summary>
+    /// <remarks>
+    ///     #6288. Every document keyed by the same strong-typed id registers that id while its mapping is
+    ///     built, and <see cref="FindOrCreateValueType" /> checks and then registers, so the same wrapper
+    ///     type arrives here many times, sometimes from several threads at once. The first registration
+    ///     wins: readers always took the first match, so keeping only that one changes no lookup.
+    ///
+    ///     #6289. The map keyed by <see cref="ValueTypeInfo.OuterType" /> serves the lookups lock-free;
+    ///     the array keeps the registration order for anything that walks the whole set. The array is
+    ///     published first, so a type a reader can find is always in the array too.
+    /// </remarks>
+    private ValueTypeInfo addValueType(ValueTypeInfo valueType)
     {
         lock (_valueTypesLock)
         {
+            if (_valueTypesByOuterType.TryFind(valueType.OuterType, out var existing))
+            {
+                return existing;
+            }
+
             Volatile.Write(ref _valueTypes, [.._valueTypes, valueType]);
+            Volatile.Write(ref _valueTypesByOuterType, _valueTypesByOuterType.AddOrUpdate(valueType.OuterType, valueType));
+
+            return valueType;
         }
     }
 }
