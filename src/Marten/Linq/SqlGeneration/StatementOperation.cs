@@ -10,6 +10,7 @@ using Marten.Internal;
 using Marten.Internal.Operations;
 using Marten.Internal.Sessions;
 using Marten.Internal.Storage;
+using Marten.Linq.SqlGeneration.Filters;
 using Weasel.Postgresql;
 using Weasel.Postgresql.SqlGeneration;
 
@@ -66,6 +67,9 @@ internal class StatementOperation: Statement, IStorageOperation, NoDataReturnedC
 
     protected void writeWhereClause(ICommandBuilder sql)
     {
+        var appendNotDeleted = _operation is SoftDelete &&
+                               !Wheres.Any(x => x.ContainsAny<ExcludeSoftDeletedFilter>());
+
         if (Wheres.Any())
         {
             sql.Append(" where ");
@@ -75,6 +79,17 @@ internal class StatementOperation: Statement, IStorageOperation, NoDataReturnedC
                 sql.Append(" and ");
                 Wheres[i].Apply(sql);
             }
+
+            if (appendNotDeleted)
+            {
+                sql.Append(" and ");
+                ExcludeSoftDeletedFilter.Instance.Apply(sql);
+            }
+        }
+        else if (appendNotDeleted)
+        {
+            sql.Append(" where ");
+            ExcludeSoftDeletedFilter.Instance.Apply(sql);
         }
     }
 

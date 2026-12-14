@@ -205,6 +205,64 @@ public class soft_deletes: StoreContext<SoftDeletedFixture>, IClassFixture<SoftD
         freshlyDeleted.Value.ShouldBeGreaterThan(planted);
     }
 
+    [Fact]
+    public async Task delete_does_not_restamp_deleted_at_on_already_deleted_document()
+    {
+        var planted = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        var user = new User { UserName = "restamp-single" };
+        theSession.Store(user);
+        await theSession.SaveChangesAsync();
+
+        theSession.Delete(user);
+        await theSession.SaveChangesAsync();
+
+        await plantDeletedAt<User>(theSession, user.Id, planted);
+
+        theSession.Delete(user);
+        await theSession.SaveChangesAsync();
+
+        var afterEntityDelete = await readDeletedAt<User>(theSession, user.Id);
+        afterEntityDelete.ShouldNotBeNull();
+        afterEntityDelete.Value.ToUniversalTime().ShouldBe(planted.ToUniversalTime());
+
+        theSession.Delete<User>(user.Id);
+        await theSession.SaveChangesAsync();
+
+        var afterIdDelete = await readDeletedAt<User>(theSession, user.Id);
+        afterIdDelete.ShouldNotBeNull();
+        afterIdDelete.Value.ToUniversalTime().ShouldBe(planted.ToUniversalTime());
+    }
+
+    [Fact]
+    public async Task delete_does_not_restamp_deleted_at_on_already_deleted_multi_tenanted_document()
+    {
+        var planted = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        var doc = new StringDoc { Id = "restamp-tenant", Size = "small" };
+        theSession.Store(doc);
+        await theSession.SaveChangesAsync();
+
+        theSession.Delete(doc);
+        await theSession.SaveChangesAsync();
+
+        await plantDeletedAt<StringDoc>(theSession, doc.Id, planted);
+
+        theSession.Delete(doc);
+        await theSession.SaveChangesAsync();
+
+        var afterEntityDelete = await readDeletedAt<StringDoc>(theSession, doc.Id);
+        afterEntityDelete.ShouldNotBeNull();
+        afterEntityDelete.Value.ToUniversalTime().ShouldBe(planted.ToUniversalTime());
+
+        theSession.Delete<StringDoc>(doc.Id);
+        await theSession.SaveChangesAsync();
+
+        var afterIdDelete = await readDeletedAt<StringDoc>(theSession, doc.Id);
+        afterIdDelete.ShouldNotBeNull();
+        afterIdDelete.Value.ToUniversalTime().ShouldBe(planted.ToUniversalTime());
+    }
+
     /// <summary>
     ///     Ports polecat#419, the other half. <c>HardDeleteWhere</c> must NOT inherit the soft-delete
     ///     exclusion filter: a hard delete of an already-soft-deleted row is a real delete and has to
