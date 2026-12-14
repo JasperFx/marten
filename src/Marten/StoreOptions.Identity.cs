@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using ImTools;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
@@ -69,13 +70,13 @@ public partial class StoreOptions
 
         if (ValueTypeIdGeneration.IsCandidate(idType, out var valueTypeIdGeneration))
         {
-            ValueTypes.Fill(valueTypeIdGeneration);
+            addValueType(valueTypeIdGeneration);
             return valueTypeIdGeneration;
         }
 
         if (FSharpDiscriminatedUnionIdGeneration.IsCandidate(idType, out var fSharpDiscriminatedUnionIdGeneration))
         {
-            ValueTypes.Fill(fSharpDiscriminatedUnionIdGeneration);
+            addValueType(fSharpDiscriminatedUnionIdGeneration);
             return fSharpDiscriminatedUnionIdGeneration;
         }
 
@@ -136,7 +137,7 @@ public partial class StoreOptions
             valueProperty = type.GetProperty("Value");
             var optionBuilder = type.GetMethod("Some", BindingFlags.Static | BindingFlags.Public);
             var valueType = new ValueTypeInfo(type, innerType, valueProperty, optionBuilder);
-            ValueTypes.Add(valueType);
+            addValueType(valueType);
             return valueType;
         }
         else
@@ -153,7 +154,7 @@ public partial class StoreOptions
         {
             var valueType = new ValueTypeInfo(type, valueProperty.PropertyType, valueProperty, ctor);
             registerValueTypeMapping(valueType);
-            ValueTypes.Add(valueType);
+            addValueType(valueType);
             return valueType;
         }
 
@@ -170,7 +171,7 @@ public partial class StoreOptions
         {
             var valueType = new ValueTypeInfo(type, valueProperty.PropertyType, valueProperty, builder);
             registerValueTypeMapping(valueType);
-            ValueTypes.Add(valueType);
+            addValueType(valueType);
             return valueType;
         }
 
@@ -222,5 +223,26 @@ public partial class StoreOptions
         }
     }
 
-    internal List<ValueTypeInfo> ValueTypes { get; } = new();
+    private readonly Lock _valueTypesLock = new();
+    private ValueTypeInfo[] _valueTypes = [];
+
+    /// <summary>
+    ///     The registered value types, as a snapshot that never changes once it has been handed out.
+    /// </summary>
+    /// <remarks>
+    ///     Document mappings are built lazily, on whichever thread first asks for the type, and building
+    ///     one with a strong-typed id registers that id here. So this is written at runtime from several
+    ///     threads while LINQ parsing reads it. Every write replaces the array instead of changing it,
+    ///     which lets a reader enumerate without a lock. As a <c>List&lt;T&gt;</c>, two concurrent adds
+    ///     could leave a null element behind, and from then on every member lookup threw.
+    /// </remarks>
+    internal IReadOnlyList<ValueTypeInfo> ValueTypes => Volatile.Read(ref _valueTypes);
+
+    private void addValueType(ValueTypeInfo valueType)
+    {
+        lock (_valueTypesLock)
+        {
+            Volatile.Write(ref _valueTypes, [.._valueTypes, valueType]);
+        }
+    }
 }
