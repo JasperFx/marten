@@ -86,17 +86,23 @@ public class Bug_6284_concurrent_lazy_mapping_builds
         options.Connection("Host=localhost;Database=never_opened");
 
         using var done = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var reader = Task.Run(() =>
         {
             while (!done.IsCancellationRequested)
             {
                 options.TryFindValueType(typeof(Bug_6284_concurrent_lazy_mapping_builds)).ShouldBeNull();
+                started.TrySetResult();
             }
         });
 
         try
         {
+            // The reader has to be looking before the first build, or the two never overlap.
+            // WhenAny so a reader that throws straight away fails the test instead of hanging it.
+            await Task.WhenAny(started.Task, reader);
+
             Parallel.ForEach(types, type => options.Storage.MappingFor(type));
         }
         finally

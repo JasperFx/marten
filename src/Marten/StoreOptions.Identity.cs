@@ -242,8 +242,6 @@ public partial class StoreOptions
     {
         lock (_valueTypesLock)
         {
-            if (Array.IndexOf(_valueTypes, valueType) >= 0) return;
-
             Volatile.Write(ref _valueTypes, [.._valueTypes, valueType]);
         }
     }
