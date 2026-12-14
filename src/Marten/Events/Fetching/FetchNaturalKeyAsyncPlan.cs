@@ -120,6 +120,7 @@ internal class FetchNaturalKeyAsyncPlan<TDoc, TNaturalKey, TId>: FetchNaturalKey
             _lookup.WriteStreamIdSubselect(builder, keyValue);
             builder.Append(" and d.version > ");
             builder.AppendParameter(cached.Version);
+            CachedAggregateSql.WriteNotSkipped(builder, _events);
             writeEventTenancyFilter(builder);
             builder.Append(" order by d.seq_id");
             return;
@@ -157,6 +158,7 @@ internal class FetchNaturalKeyAsyncPlan<TDoc, TNaturalKey, TId>: FetchNaturalKey
         builder.Append(".mt_events as d on d.stream_id = ");
         _lookup.WriteStreamIdSubselect(builder, keyValue);
         builder.Append(" and d.version > floor.version");
+        CachedAggregateSql.WriteNotSkipped(builder, _events);
         writeEventTenancyFilter(builder);
         builder.Append(" order by d.seq_id");
     }
