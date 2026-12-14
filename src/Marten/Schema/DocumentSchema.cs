@@ -45,8 +45,8 @@ internal class DocumentSchema: IFeatureSchema
     public void WritePermissions(Migrator rules, TextWriter writer)
     {
         var template = _mapping.DdlTemplate.IsNotEmpty()
-            ? rules.Templates[_mapping.DdlTemplate.ToLowerInvariant()]
-            : rules.Templates["default"];
+            ? rules.TemplateFor(_mapping.DdlTemplate.ToLowerInvariant())
+            : rules.TemplateFor("default");
 
         Table.WriteTemplate(template, writer);
     }

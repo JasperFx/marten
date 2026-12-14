@@ -145,6 +145,25 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     public override bool SupportsProjectionLagHealthCheck => true;
 
     /// <summary>
+    /// jasperfx#1419. Marten's DCB boundary is the shared <c>EventBoundary&lt;T&gt;</c> (<c>FetchForWritingByTagsHandler</c>),
+    /// which routes by stream-identity tags, and the store validates them through <c>ProjectionGraph.AssertValidity</c>
+    /// when it is built.
+    /// </summary>
+    public override bool SupportsStreamIdentityTags => true;
+
+    /// <summary>
+    /// jasperfx#1420. <c>Marten.Events.Projections.SingleTagProjection</c> in both identity forms, and
+    /// <c>Snapshot&lt;T&gt;()</c> of an <c>[AggregateByTag]</c> document.
+    /// </summary>
+    public override bool SupportsSingleTagProjections => true;
+
+    /// <summary>
+    /// jasperfx#1420. <c>Advanced.RebuildSingleTagAsync&lt;T&gt;</c>, which <c>IEventStore.RebuildSingleTagAsync</c> forwards to.
+    /// <c>SupportsIdentityLessTagDocuments</c> stays false: every Marten document needs an identity member.
+    /// </summary>
+    public override bool SupportsSingleTagRebuild => true;
+
+    /// <summary>
     /// jasperfx#1359 (marten#6247). The registration <c>AddMartenAsyncDaemonHealthCheck</c> itself adds, read back from
     /// the health check options, so the suite runs exactly what an application registers. Each call is a new
     /// registration with its own tracker.
@@ -1158,6 +1177,13 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
 
         public void AddProjection(ProjectionBase projection, ProjectionLifecycle lifecycle)
             => _options.Projections.Add((IProjectionSource<IDocumentOperations, IQuerySession>)projection, lifecycle);
+
+        /// <summary>
+        ///     jasperfx#1420: Marten's own single-tag projection, constructed bare, so the document folds itself.
+        /// </summary>
+        public void AddSingleTagProjection<TDoc, TTag, TId>(ProjectionLifecycle lifecycle)
+            where TDoc : notnull where TTag : notnull where TId : notnull
+            => _options.Projections.Add(new Marten.Events.Projections.SingleTagProjection<TDoc, TTag, TId>(), lifecycle);
 
         /// <summary>
         ///     jasperfx#725 (#5335) — exactly the forward-plus-adapter the seam documents: the calls are

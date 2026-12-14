@@ -274,7 +274,7 @@ public class single_server_refuses_tenantless_sessions: IAsyncLifetime
         var databases = await store.Storage.AllDatabases();
         var shared = databases.ShouldHaveSingleItem();
         shared.Identifier.ShouldBe(Shared);
-        shared.TenantIds.ShouldBe([Acme, Globex]);
+        shared.TenantIdsSnapshot.ShouldBe([Acme, Globex]);
 
         await using (var acme = store.LightweightSession(Acme))
         {
@@ -283,7 +283,7 @@ public class single_server_refuses_tenantless_sessions: IAsyncLifetime
         }
 
         Should.Throw<DefaultTenantUsageDisabledException>(() => store.LightweightSession());
-        shared.TenantIds.ShouldBe([Acme, Globex]);
+        shared.TenantIdsSnapshot.ShouldBe([Acme, Globex]);
     }
 
     private static async Task DropDatabaseIfExists(string databaseName)

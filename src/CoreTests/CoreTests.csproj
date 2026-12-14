@@ -23,6 +23,8 @@
     <ItemGroup>
         <PackageReference Include="FSharp.Core" />
         <PackageReference Include="Jil" />
+        <!-- jasperfx#1421: the criteria engine, which JasperFx no longer brings. The criteria tests need it to run. -->
+        <PackageReference Include="JasperFx.DynamicLinq" />
         <!-- Used to arrive transitively through a ProjectReference to DaemonTests, which nothing in
              CoreTests otherwise used. That reference went when DaemonTests moved to Bobcat 1.0 on
              xunit.v3 4.x, so CoreTests could stay on the repo's xunit.v3 3.x line. -->

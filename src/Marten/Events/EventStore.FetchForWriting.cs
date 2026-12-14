@@ -520,10 +520,21 @@ internal partial class EventStore: IEventIdentityStrategy<Guid>, IEventIdentityS
             return false;
         }
 
-        // Register an Inline snapshot projection so the natural key infrastructure
-        // (natural key table, inline projection, NaturalKeyFetchPlanner) all activate
-        options.Projections.Snapshot<TDoc>(SnapshotLifecycle.Inline);
-        return true;
+        // #6298: the check and the registration are one step, so two concurrent first fetches register one
+        // projection between them. The registration publishes a new Projections.All (appendProjectionSource), which
+        // readers on other threads pick up without a lock, and the next save rebuilds the inline projections from it.
+        lock (options.Projections.RuntimeRegistrationLock)
+        {
+            if (options.Projections.TryFindAggregate(typeof(TDoc), out _))
+            {
+                return false;
+            }
+
+            // Register an Inline snapshot projection so the natural key infrastructure
+            // (natural key table, inline projection, NaturalKeyFetchPlanner) all activate
+            options.Projections.Snapshot<TDoc>(SnapshotLifecycle.Inline);
+            return true;
+        }
     }
 }
 

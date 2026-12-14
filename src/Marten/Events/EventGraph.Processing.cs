@@ -51,7 +51,7 @@ public partial class EventGraph
             await session.Database.EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
         }
 
-        await EventAppender.ProcessEventsAsync(this, session, _inlineProjections.Value, token).ConfigureAwait(false);
+        await EventAppender.ProcessEventsAsync(this, session, InlineProjections(), token).ConfigureAwait(false);
 
         // #5276: hand any DCB boundary the session captured to the unit of work, but only if this
         // save actually appends events -- the boundary is a condition on an append, and a save that

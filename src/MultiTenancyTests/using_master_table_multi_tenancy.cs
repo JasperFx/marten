@@ -712,3 +712,17 @@ public class using_master_table_multi_tenancy : IAsyncLifetime
         (await tenancy.TryFindDatabase("never-registered")).ShouldBeNull();
     }
 }
+
+public class master_table_tenancy_migration_logger
+{
+    [Fact]
+    public void control_table_ddl_goes_to_the_stores_migration_logger()
+    {
+        // #6297 (weasel#942): the base class reports the control-table DDL it runs to MigrationLogger, which is
+        // null unless the store sets it
+        var options = new StoreOptions();
+        var tenancy = new MasterTableTenancy(options, ConnectionSource.ConnectionString, "tenants");
+
+        tenancy.MigrationLogger.ShouldBeSameAs(options);
+    }
+}

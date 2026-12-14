@@ -341,11 +341,8 @@ public class Bug_6291_sharded_tenancy_concurrency: IClassFixture<Bug6291ShardFix
             foreach (var shard in _fixture.Shards)
             {
                 var database = (MartenDatabase)await tenancy.FindOrCreateDatabase(shard);
-                string[] tenantIdsOnShard;
-                lock (database.TenantIds)
-                {
-                    tenantIdsOnShard = database.TenantIds.ToArray();
-                }
+                // #6297: Weasel's immutable snapshot replaces the lock on the list
+                var tenantIdsOnShard = database.TenantIdsSnapshot;
 
                 foreach (var tenantId in tenantIdsOnShard)
                 {

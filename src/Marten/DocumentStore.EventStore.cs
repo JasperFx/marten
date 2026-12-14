@@ -675,7 +675,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
     {
         var filters = buildEventLoaderFilters(filtering).ToArray();
         var inner = new EventLoader(this, (MartenDatabase)database, shardOptions, filters,
-            filtering.IncludeArchivedEvents) { IncludeEventTags = filtering.IncludeEventTags };
+            filtering.IncludeArchivedEvents) { IncludeEventTags = includeEventTags(filtering) };
         return new ResilientEventLoader(DaemonLoaderPipeline, inner, database);
     }
 
@@ -697,9 +697,17 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
     {
         var filters = buildEventLoaderFilters(filtering).ToArray();
         var inner = new EventLoader(this, (MartenDatabase)database, shardOptions, filters,
-            filtering.IncludeArchivedEvents, shardName) { IncludeEventTags = filtering.IncludeEventTags };
+            filtering.IncludeArchivedEvents, shardName) { IncludeEventTags = includeEventTags(filtering) };
         return new ResilientEventLoader(DaemonLoaderPipeline, inner, database);
     }
+
+    // A composite loads the events once for all of its members, so it reads the stored tags back when any member
+    // groups by them (IdentityFromTag, a SingleTagProjection, an [AggregateByTag] snapshot, jasperfx#1420). The
+    // composite itself never sets IncludeEventTags.
+    private static bool includeEventTags(EventFilterable filtering)
+        => filtering.IncludeEventTags
+           || filtering is JasperFx.Events.Projections.Composite.CompositeProjection<IDocumentOperations, IQuerySession> composite
+           && composite.AllProjections().OfType<EventFilterable>().Any(x => x.IncludeEventTags);
 
     [UnconditionalSuppressMessage("AOT", "IL3050",
         Justification = "Uses Type.MakeGenericType / MethodInfo.MakeGenericMethod / Activator.CreateInstance / FastExpressionCompiler — runtime code generation. AOT consumers supply source-generator-backed serializer impls per the AOT publishing guide.")]
@@ -855,17 +863,11 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         }
 
         // DCB tag-type registrations — flatten ITagTypeRegistration onto the
-        // wire-friendly TagTypeDescriptor (4 strings; configuration shape only,
-        // no row counts).
+        // wire-friendly TagTypeDescriptor (configuration shape only, no row counts).
+        // jasperfx#1419: the shared factory fills every field, IsStreamIdentity included.
         foreach (var registration in Options.EventGraph.TagTypes)
         {
-            usage.TagTypes.Add(new TagTypeDescriptor
-            {
-                TagType = registration.TagType.FullName ?? registration.TagType.Name,
-                SimpleType = registration.SimpleType.FullName ?? registration.SimpleType.Name,
-                TableSuffix = registration.TableSuffix,
-                AggregateType = registration.AggregateType?.FullName,
-            });
+            usage.TagTypes.Add(TagTypeDescriptor.For(registration));
 
             // Richer descriptor used by the event store explorer's tag-list view —
             // carries the strong TypeDescriptor and an operator-facing description

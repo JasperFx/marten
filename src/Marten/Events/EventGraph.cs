@@ -70,7 +70,13 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
 
     private readonly Cache<Type, EventMapping> _events = new();
 
-    private readonly Lazy<IInlineProjection<IDocumentOperations>[]> _inlineProjections;
+    // #6298: the inline projections built from one published Projections.All. A projection registered after the store
+    // was built (the natural-key auto-registration) publishes a new All, and the next save rebuilds from it.
+    private InlineProjectionSet? _inlineProjections;
+
+    private sealed record InlineProjectionSet(
+        List<IProjectionSource<IDocumentOperations, IQuerySession>> Source,
+        IInlineProjection<IDocumentOperations>[] Projections);
 
     private string? _databaseSchemaName;
 
@@ -115,10 +121,6 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
         };
 
         _byEventName.OnMissing = name => AllEvents().FirstOrDefault(x => x.EventTypeName == name);
-
-        _inlineProjections =
-            new Lazy<IInlineProjection<IDocumentOperations>[]>(() =>
-                options.Projections.BuildInlineProjections(_store));
 
         AddEventType<Archived>();
 
@@ -1015,6 +1017,27 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
     /// <summary>
     /// Natural key pointers into the aggregate write cache, so a fetch by natural key can use it too.
     /// </summary>
+    /// <summary>
+    ///     #6298: the inline projections for the current <see cref="ProjectionGraph{TProjection,TOperations,TQuerySession}.All" />.
+    ///     Built once per published list and swapped in with a compare-and-swap, so a build from a list that was already
+    ///     replaced can never stand in for a newer one: the next caller sees the list changed and builds again. Before,
+    ///     a <c>Lazy</c> built them once, and a projection registered after the first save never ran inline.
+    /// </summary>
+    internal IInlineProjection<IDocumentOperations>[] InlineProjections()
+    {
+        var all = Options.Projections.All;
+        var current = Volatile.Read(ref _inlineProjections);
+        if (current != null && ReferenceEquals(current.Source, all)) return current.Projections;
+
+        var built = new InlineProjectionSet(all, Options.Projections.BuildInlineProjections(all));
+        var witnessed = Interlocked.CompareExchange(ref _inlineProjections, built, current);
+
+        // Lost the race: share the winner's instances when it was built from the same list
+        return witnessed != current && witnessed != null && ReferenceEquals(witnessed.Source, all)
+            ? witnessed.Projections
+            : built.Projections;
+    }
+
     internal NaturalKeyStreamIndex NaturalKeyStreams =>
         LazyInitializer.EnsureInitialized(ref _naturalKeyStreams,
             () => new NaturalKeyStreamIndex(this, AggregateWriteCaching.SizeLimit));
