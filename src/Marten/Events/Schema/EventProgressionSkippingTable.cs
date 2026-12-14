@@ -45,7 +45,17 @@ internal class EventProgressionSkippingTable: Table
         AddColumn("reason", "varchar").AllowNulls();
         AddColumn("gaps", "bigint[]").AllowNulls();
         AddColumn("closed_at", "timestamp with time zone").AllowNulls();
+
+        // #6309: the late event probe and the compaction guard only read the open skips. Closed skips are never
+        // deleted, so without this every probe scans the whole skip history.
+        Indexes.Add(new IndexDefinition(OpenSkipsIndex)
+        {
+            Columns = ["closed_at"],
+            Predicate = "closed_at is null"
+        });
     }
+
+    public const string OpenSkipsIndex = "idx_mt_high_water_skips_open";
 }
 
 /// <summary>

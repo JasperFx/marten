@@ -908,10 +908,11 @@ they caught up. A single stream projection of the compacted type is not checked,
 snapshot. In 9.x those events were deleted anyway, and a multi-stream projection or a subscription that was behind
 never saw them ([#6050](https://github.com/JasperFx/marten/issues/6050), [compacting](/events/compacting)).
 
-With `EnableAdvancedAsyncTracking` on, it also throws while an open `mt_high_water_skips` row records a sequence gap
-that covers events it would delete, because a late event of that stream may still commit
+With `EnableAdvancedAsyncTracking` and late event detection on, it also throws while an open `mt_high_water_skips` row
+records a sequence gap that covers events it would delete, because a late event of that stream may still commit
 ([#6114](https://github.com/JasperFx/marten/issues/6114)). The skip stays open until
-`opts.Projections.LateEventDetectionWindow` (one hour by default) has passed.
+`opts.Projections.LateEventDetectionWindow` (one hour by default) has passed. Late event detection is off by default
+since 10.2 (`opts.Projections.EnableLateEventDetection`, [#6309](https://github.com/JasperFx/marten/issues/6309)).
 
 ### Quick appends lock the stream row before writing events <Badge type="warning" text="schema change" />
 

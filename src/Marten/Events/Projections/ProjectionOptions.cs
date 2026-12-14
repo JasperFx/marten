@@ -92,17 +92,36 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     public TimeSpan? SkipStaleGapsDespiteLiveTransactionsAfter { get; set; }
 
     /// <summary>
+    ///     #6309: opt in to late event detection, the async daemon's check of the sequence ranges the high water mark
+    ///     skipped for events that commit there afterwards. Off by default. The skips are recorded in
+    ///     <c>mt_high_water_skips</c> either way.
+    /// </summary>
+    /// <remarks>
+    ///     When this is on, the node that runs the database's lead shard (the first of the store's async shards by
+    ///     identity) checks the recorded gaps of every open skip once per <see cref="LateEventProbeInterval" />, at an
+    ///     offset within the interval that differs per database, for <see cref="LateEventDetectionWindow" /> after the
+    ///     skip. A late event is recorded in <c>mt_high_water_late_events</c>, logged as a warning, counted in the
+    ///     <c>marten.daemon.late_events</c> metric, and folded into the async single-stream projections that handle it.
+    ///     Stream compaction also waits for an open skip that could still hold a late event of the stream. With it off,
+    ///     projections and subscriptions that were already past a late event never see it, as in 9.x. Requires
+    ///     <c>Events.EnableAdvancedAsyncTracking</c>.
+    /// </remarks>
+    public bool EnableLateEventDetection { get; set; }
+
+    /// <summary>
     ///     #6007: how long the async daemon keeps checking a sequence range the high water mark skipped for events
     ///     that commit late. Such an event is recorded in <c>mt_high_water_late_events</c>, logged as a warning and
     ///     counted in the <c>marten.daemon.late_events</c> metric, and the async single-stream projections that
     ///     handle it rebuild its stream. A range that is still empty after this long is not checked again.
-    ///     Requires <c>Events.EnableAdvancedAsyncTracking</c>. Default is one hour.
+    ///     Requires <see cref="EnableLateEventDetection" /> and <c>Events.EnableAdvancedAsyncTracking</c>. Default is
+    ///     one hour.
     /// </summary>
     public TimeSpan LateEventDetectionWindow { get; set; } = 1.Hours();
 
     /// <summary>
     ///     #6007: how often the async daemon checks the skipped ranges described in
-    ///     <see cref="LateEventDetectionWindow" />. Default is 10 seconds.
+    ///     <see cref="LateEventDetectionWindow" /> when <see cref="EnableLateEventDetection" /> is on. Each database is
+    ///     checked at its own offset within the interval. Default is 10 seconds.
     /// </summary>
     public TimeSpan LateEventProbeInterval { get; set; } = 10.Seconds();
 

@@ -14,7 +14,8 @@ namespace EventSourcingTests.Aggregation;
 
 // #6114: after a high water skip, a shard whose progress is past an event has not necessarily processed it. An event
 // that committed late inside the skipped range sits below every shard's progress until late event recovery records
-// it, so compaction waits while an open skip has a recorded gap holding one of the events it would delete.
+// it, so compaction waits while an open skip has a recorded gap holding one of the events it would delete. Only with late
+// event detection on (#6309): nothing else ever closes a skip or looks for the late event.
 public class stream_compacting_and_open_high_water_skips: OneOffConfigurationsContext
 {
     public sealed record Counted(Guid TallyId, int Amount);
@@ -56,12 +57,13 @@ public class stream_compacting_and_open_high_water_skips: OneOffConfigurationsCo
     }
 
     // An async multi-stream projection, which is what a late event deleted by compaction would be lost to
-    private async Task configure(StreamIdentity identity, bool advancedTracking = true)
+    private async Task configure(StreamIdentity identity, bool advancedTracking = true, bool lateEventDetection = true)
     {
         StoreOptions(opts =>
         {
             opts.Events.StreamIdentity = identity;
             opts.Events.EnableAdvancedAsyncTracking = advancedTracking;
+            opts.Projections.EnableLateEventDetection = lateEventDetection;
             opts.Projections.Add(new TallyProjection(), ProjectionLifecycle.Async);
         });
         await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
@@ -214,6 +216,20 @@ public class stream_compacting_and_open_high_water_skips: OneOffConfigurationsCo
     {
         // Nothing would ever close the skip, and no recovery would look for the late event anyway
         await configure(StreamIdentity.AsGuid, advancedTracking: false);
+        var stream = await threeCountedEventsAllProcessed(StreamIdentity.AsGuid);
+
+        await recordSkip(stream.First - 1, stream.Last + 5, [stream.First, stream.Last + 5]);
+
+        await compact(stream);
+        (await countedEventsIn(stream)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task open_skips_are_not_checked_without_late_event_detection()
+    {
+        // #6309: detection is off by default. Nothing would ever close the skip then, so compaction would wait forever
+        // for a recovery that is not running.
+        await configure(StreamIdentity.AsGuid, lateEventDetection: false);
         var stream = await threeCountedEventsAllProcessed(StreamIdentity.AsGuid);
 
         await recordSkip(stream.First - 1, stream.Last + 5, [stream.First, stream.Last + 5]);

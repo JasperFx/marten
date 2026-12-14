@@ -6,6 +6,7 @@ using JasperFx.Events.Aggregation;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Daemon.HighWater;
 using JasperFx.Events.Projections;
+using Marten.Events.Daemon.HighWater;
 using Marten.Events.Projections;
 using Marten.Storage;
 using Microsoft.Extensions.Logging;
@@ -22,6 +23,7 @@ public partial class ProjectionDaemon: JasperFxAsyncDaemon<IDocumentOperations, 
     {
         _store = store;
         store.TrackDaemon(this);
+        attachLateEventRecovery(detector);
         store.LogProjectionParkingOnce(loggerFactory.CreateLogger<ProjectionDaemon>());
     }
 
@@ -31,8 +33,24 @@ public partial class ProjectionDaemon: JasperFxAsyncDaemon<IDocumentOperations, 
     {
         _store = store;
         store.TrackDaemon(this);
+        attachLateEventRecovery(detector);
         store.LogProjectionParkingOnce(logger);
     }
+
+    // #6309: late event recovery asks the daemon whether this node runs the database's lead shard before it probes
+    private void attachLateEventRecovery(IHighWaterDetector detector)
+    {
+        if (detector is HighWaterDetector highWater)
+        {
+            highWater.LateEvents.AttachDaemon(this);
+            LateEvents = highWater.LateEvents;
+        }
+    }
+
+    /// <summary>
+    ///     #6309: the late event recovery of this daemon's high water detector, when it has Marten's own detector.
+    /// </summary>
+    internal LateEventRecovery? LateEvents { get; private set; }
 
     /// <summary>
     ///     Rebuild one identity of a single-stream projection inside the shard that runs it (marten#6071,
