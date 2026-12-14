@@ -191,6 +191,9 @@ limit {PendingRepairBatchSize};";
         // up by seq_id. Joining the skips to mt_events directly let the planner seq-scan all of mt_events against
         // every open skip, including the gap-less ones from before 10.0 that have nothing to look at: on a large
         // store with many tenants and no statistics yet on the columns 10.0 added, that probe never finished.
+        // #6306: the `offset 0` keeps PostgreSQL from pulling the lateral subquery up into a plain join. Without it
+        // the planner, estimating generate_series at 1000 rows, hash-joins the pairs against the whole seq_id index
+        // of mt_events on every probe instead of one index range lookup per gap.
         return $@"with s as materialized (
   select s.tenant_id, s.starting_sequence, s.ending_sequence, s.reason,
          s.gaps[i.n] as first_missing, s.gaps[i.n + 1] as last_missing
@@ -206,6 +209,7 @@ join lateral (
   from {schema}.mt_events e
   where e.seq_id >= s.first_missing and e.seq_id <= s.last_missing
     and {tenantMatch}
+  offset 0
 ) e on true
 on conflict do nothing
 returning seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip_ending_sequence, skip_reason";
