@@ -41,6 +41,12 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
     private readonly Ref<ImHashMap<Type, DocumentMapping>> _documentMappings =
         Ref.Of(ImHashMap<Type, DocumentMapping>.Empty);
 
+    // #6293: every first build of a document mapping runs under this lock, so each type is built exactly once and
+    // published only once it is validated. It is reentrant, which a mapping that builds another one on the same
+    // thread (a foreign key) needs. One lock rather than one Lazy per type: two threads building two types that
+    // need each other would wait on each other forever, where one thread reports the cycle.
+    private readonly Lock _mappingBuildLock = new();
+
     private readonly Ref<ImHashMap<Type, IFeatureSchema>> _features =
         Ref.Of(ImHashMap<Type, IFeatureSchema>.Empty);
 
@@ -332,82 +338,96 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
 
     internal DocumentMapping MappingFor(Type documentType)
     {
-        if (!_documentMappings.Value.TryFind(documentType, out var value))
+        if (_documentMappings.Value.TryFind(documentType, out var value)) return value;
+
+        lock (_mappingBuildLock)
         {
-            // Whether this type was explicitly registered (via Schema.For<T>()
-            // or AddMappingFor) decides whether we apply CompileAndValidate.
-            // Master's eager pre-#4303 path only validated registered types;
-            // fallback-built mappings for live-aggregation-only targets (no
-            // Id, no persistence) deliberately skipped validation. Preserve
-            // that distinction now that validation is lazy.
-            var explicitlyRegistered = _builders.Value.TryFind(documentType, out _);
+            if (_documentMappings.Value.TryFind(documentType, out value)) return value;
 
-            value = Build(documentType, _options);
+            return buildAndPublishMapping(documentType);
+        }
+    }
 
-            // #5351: a type whose projection storage was substituted is not a Marten document at
-            // all -- an EF Core projection's aggregate lives in a DbContext-mapped table, and
-            // Marten never reads or writes mt_doc_<tdoc> for it. Left in schema generation it
-            // produces an empty table nothing uses, and under the ordinary AutoCreate.None
-            // deployment shape AssertDatabaseMatchesConfigurationAsync then reports that table
-            // MISSING against a schema built by a migration pass that did not register the
-            // projection. Worse, an EF entity keyed on anything but Id -- which EF Core is
-            // perfectly happy with -- has no IdMember for Marten's document conventions to find,
-            // so DocumentTable's constructor throws InvalidDocumentException out of *every*
-            // full-schema operation: ApplyAllConfiguredChangesToDatabaseAsync,
-            // AssertDatabaseMatchesConfigurationAsync, CreateMigrationAsync, ResetAllData and the
-            // db-apply / db-patch commands.
-            //
-            // CustomProjectionStorageProviders is the authoritative "this type's data is NOT in
-            // Marten document storage" registry: RegisterEfCoreStorage writes it, the write path
-            // (DocumentSessionBase.FetchProjectionStorageAsync) reads it to skip
-            // EnsureStorageExistsAsync, and rebuild teardown reads it too since #5329/#5350.
-            // Keying off it here puts all three on one source of truth, and fixes the class of
-            // defect rather than the EF Core instance of it -- the registry is public API, so any
-            // future custom storage provider would otherwise re-import this bug.
-            //
-            // Marking the mapping is the shape #5264 settled on for the same failure mode, and
-            // DocumentMappingsWithSchema already honours the flag. Doing it here, at the one
-            // point where every mapping is born, makes it independent of whether a full-schema
-            // operation ran first -- unlike a filter in BuildAllMappings, which would leave
-            // DeleteDocumentsExceptAsync (it enumerates DocumentMappingsWithSchema directly)
-            // still trying to truncate a table that was never created.
-            //
-            // Note that ProjectionBase.PublishedTypes() is deliberately NOT narrowed to achieve
-            // this: #5169 is the cautionary tale, and composite projection teardown depends on
-            // that traversal yielding the full set.
-            if (_options.CustomProjectionStorageProviders.ContainsKey(documentType))
+    private DocumentMapping buildAndPublishMapping(Type documentType)
+    {
+        // Whether this type was explicitly registered (via Schema.For<T>()
+        // or AddMappingFor) decides whether we apply CompileAndValidate.
+        // Master's eager pre-#4303 path only validated registered types;
+        // fallback-built mappings for live-aggregation-only targets (no
+        // Id, no persistence) deliberately skipped validation. Preserve
+        // that distinction now that validation is lazy.
+        var explicitlyRegistered = _builders.Value.TryFind(documentType, out _);
+
+        var value = Build(documentType, _options);
+
+        // #5351: a type whose projection storage was substituted is not a Marten document at
+        // all -- an EF Core projection's aggregate lives in a DbContext-mapped table, and
+        // Marten never reads or writes mt_doc_<tdoc> for it. Left in schema generation it
+        // produces an empty table nothing uses, and under the ordinary AutoCreate.None
+        // deployment shape AssertDatabaseMatchesConfigurationAsync then reports that table
+        // MISSING against a schema built by a migration pass that did not register the
+        // projection. Worse, an EF entity keyed on anything but Id -- which EF Core is
+        // perfectly happy with -- has no IdMember for Marten's document conventions to find,
+        // so DocumentTable's constructor throws InvalidDocumentException out of *every*
+        // full-schema operation: ApplyAllConfiguredChangesToDatabaseAsync,
+        // AssertDatabaseMatchesConfigurationAsync, CreateMigrationAsync, ResetAllData and the
+        // db-apply / db-patch commands.
+        //
+        // CustomProjectionStorageProviders is the authoritative "this type's data is NOT in
+        // Marten document storage" registry: RegisterEfCoreStorage writes it, the write path
+        // (DocumentSessionBase.FetchProjectionStorageAsync) reads it to skip
+        // EnsureStorageExistsAsync, and rebuild teardown reads it too since #5329/#5350.
+        // Keying off it here puts all three on one source of truth, and fixes the class of
+        // defect rather than the EF Core instance of it -- the registry is public API, so any
+        // future custom storage provider would otherwise re-import this bug.
+        //
+        // Marking the mapping is the shape #5264 settled on for the same failure mode, and
+        // DocumentMappingsWithSchema already honours the flag. Doing it here, at the one
+        // point where every mapping is born, makes it independent of whether a full-schema
+        // operation ran first -- unlike a filter in BuildAllMappings, which would leave
+        // DeleteDocumentsExceptAsync (it enumerates DocumentMappingsWithSchema directly)
+        // still trying to truncate a table that was never created.
+        //
+        // Note that ProjectionBase.PublishedTypes() is deliberately NOT narrowed to achieve
+        // this: #5169 is the cautionary tale, and composite projection teardown depends on
+        // that traversal yielding the full set.
+        if (_options.CustomProjectionStorageProviders.ContainsKey(documentType))
+        {
+            value.SkipSchemaGeneration = true;
+        }
+
+        // 9.0: Validation moved here from ApplyConfiguration's eager loop
+        // (#4303). Each newly-materialized mapping is validated on first
+        // access so AddMarten no longer has to walk every registered
+        // document type, but configuration errors still surface — they
+        // surface on the first session that touches the affected type
+        // rather than at host build time. Documented in the 9.0 migration
+        // guide as a behavioral shift. Live-aggregation-only types
+        // (e.g. an aggregate without an Id used solely with
+        // AggregateStreamAsync<T>) are not validated to match master.
+        //
+        // #6293: validated BEFORE it is published. Published first, a mapping that then failed validation was
+        // already visible to every other thread, and stayed cached, so only the first caller saw the error.
+        // And CompileAndValidate swaps in the strong-typed id member, which a LINQ query on another thread
+        // could miss, querying the id through a JSON locator instead.
+        if (explicitlyRegistered)
+        {
+            value.CompileAndValidate();
+        }
+
+        _documentMappings.Swap(d => d.AddOrUpdate(documentType, value));
+
+        // 9.0: Flatten this mapping's SubClasses into _mappings and
+        // _features as part of materialization so subclass-only callers
+        // (FindMapping, FindFeature, BulkInsertAsync<SubClass>, schema
+        // migration for a sub-type) don't need a prior eager pass.
+        // Mirrors what PostProcessConfiguration used to do up-front.
+        if (!value.SkipSchemaGeneration)
+        {
+            foreach (var subClass in value.SubClasses)
             {
-                value.SkipSchemaGeneration = true;
-            }
-
-            _documentMappings.Swap(d => d.AddOrUpdate(documentType, value));
-
-            // 9.0: Validation moved here from ApplyConfiguration's eager loop
-            // (#4303). Each newly-materialized mapping is validated on first
-            // access so AddMarten no longer has to walk every registered
-            // document type, but configuration errors still surface — they
-            // surface on the first session that touches the affected type
-            // rather than at host build time. Documented in the 9.0 migration
-            // guide as a behavioral shift. Live-aggregation-only types
-            // (e.g. an aggregate without an Id used solely with
-            // AggregateStreamAsync<T>) are not validated to match master.
-            if (explicitlyRegistered)
-            {
-                value.CompileAndValidate();
-            }
-
-            // 9.0: Flatten this mapping's SubClasses into _mappings and
-            // _features as part of materialization so subclass-only callers
-            // (FindMapping, FindFeature, BulkInsertAsync<SubClass>, schema
-            // migration for a sub-type) don't need a prior eager pass.
-            // Mirrors what PostProcessConfiguration used to do up-front.
-            if (!value.SkipSchemaGeneration)
-            {
-                foreach (var subClass in value.SubClasses)
-                {
-                    _mappings.Swap(d => d.AddOrUpdate(subClass.DocumentType, subClass));
-                    _features.Swap(d => d.AddOrUpdate(subClass.DocumentType, subClass.Parent.Schema));
-                }
+                _mappings.Swap(d => d.AddOrUpdate(subClass.DocumentType, subClass));
+                _features.Swap(d => d.AddOrUpdate(subClass.DocumentType, subClass.Parent.Schema));
             }
         }
 

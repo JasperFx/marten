@@ -5,6 +5,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Threading;
+using ImTools;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using JasperFx.Events;
@@ -169,7 +171,9 @@ internal sealed class UnionMember: QueryableMember, IComparableMember
 {
     private readonly StoreOptions _options;
     private readonly SystemTextJsonSerializer _serializer;
-    private readonly Dictionary<(Type, bool), IQueryableMember> _cases = new();
+    // #6292: this member is shared through the mapping's member collection, so every LINQ parse that casts the
+    // union to a case reads and writes this cache from its own thread. Copy-on-write, published by CAS.
+    private ImHashMap<(Type, bool), IQueryableMember> _cases = ImHashMap<(Type, bool), IQueryableMember>.Empty;
     private UnionShape? _shape;
     private UnionValueMember? _value;
 
@@ -293,7 +297,8 @@ internal sealed class UnionMember: QueryableMember, IComparableMember
     /// </summary>
     public IQueryableMember CaseMember(UnionCaseCast cast)
     {
-        if (_cases.TryGetValue((cast.CaseType, cast.IsTypeAs), out var existing)) return existing;
+        var key = (cast.CaseType, cast.IsTypeAs);
+        if (Volatile.Read(ref _cases).TryFind(key, out var existing)) return existing;
 
         var caseType = Nullable.GetUnderlyingType(cast.CaseType) ?? cast.CaseType;
         var scope = new UnionCaseScope(Parent, TypeTest(caseType, cast.Expression), cast.IsTypeAs);
@@ -317,8 +322,18 @@ internal sealed class UnionMember: QueryableMember, IComparableMember
             member = new UnionCaseDocument(_options, scope, _serializer.Casing, Member, caseType);
         }
 
-        _cases[(cast.CaseType, cast.IsTypeAs)] = member;
-        return member;
+        // Publish unless a concurrent parse got there first, so every caller shares one member
+        while (true)
+        {
+            var current = Volatile.Read(ref _cases);
+            if (current.TryFind(key, out existing)) return existing;
+
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _cases, current.AddOrUpdate(key, member), current),
+                    current))
+            {
+                return member;
+            }
+        }
     }
 }
 
