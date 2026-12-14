@@ -55,8 +55,10 @@ by appending an [`Archived` event](/events/archiving#archived-event) from an asy
 
 * an async projection or subscription has not processed the events yet. One that never ran counts as behind. A
   single-stream projection of `T` itself is exempt, because it reads the snapshot.
-* an open high water skip could still hold a late event of the stream. The daemon's late event recovery checks a
-  skipped range for up to `LateEventDetectionWindow` (one hour by default), and compaction waits until it's done.
+* an open high water skip could still hold a late event of the stream, while
+  [late event detection](/events/projections/async-daemon#events-that-commit-late) is on (it's off by default). The
+  daemon checks a skipped range for up to `LateEventDetectionWindow` (one hour by default), and compaction waits until
+  it's done.
 
 Compact again once the projections have caught up or the skip has closed. The details are in
 [Stream Compacting](/events/compacting).

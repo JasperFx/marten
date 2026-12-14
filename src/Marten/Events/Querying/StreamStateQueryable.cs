@@ -612,7 +612,9 @@ internal class StreamStateQueryTranslator
             return c.Value;
         }
 
-        return Expression.Lambda(e).Compile().DynamicInvoke();
+        // Boxed inside the tree, so the delegate type is always Func<object?>: an untyped Expression.Lambda(e)
+        // would close Func<T> over the expression's type at runtime, which Native AOT cannot do for a value type
+        return Expression.Lambda<Func<object?>>(Expression.Convert(e, typeof(object))).Compile()();
     }
 
     private bool isInapplicableIdentity(string memberName) =>

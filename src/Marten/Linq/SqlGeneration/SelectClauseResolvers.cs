@@ -1,4 +1,5 @@
 #nullable enable
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Collections.Concurrent;
 using JasperFx.Core.Reflection;
@@ -131,6 +132,10 @@ internal static class SelectClauseResolvers
     /// <summary>
     ///     A <c>NewScalarSelectClause&lt;scalarType&gt;</c> over a raw locator.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The registry above is the AOT path: MartenLinqQueryable<T> registers every projected type, and the static constructor plus StoreOptions.RegisterScalarType<T>() register the scalar types. CloseAndBuildAs runs only on a miss, which under a JIT is correct and under Native AOT ends in a MartenNotSupportedException naming the registration to add (#5635).")]
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "The registry above is the AOT path: MartenLinqQueryable<T> registers every projected type, and the static constructor plus StoreOptions.RegisterScalarType<T>() register the scalar types. CloseAndBuildAs runs only on a miss, which under a JIT is correct and under Native AOT ends in a MartenNotSupportedException naming the registration to add (#5635).")]
     internal static ISelectClause NewScalar(Type scalarType, string locator, string from)
     {
         return _scalars.TryGetValue(scalarType, out var resolver)
@@ -142,6 +147,10 @@ internal static class SelectClauseResolvers
     /// <summary>
     ///     A <c>NewScalarSelectClause&lt;scalarType&gt;</c> over a member's typed locator.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The registry above is the AOT path: MartenLinqQueryable<T> registers every projected type, and the static constructor plus StoreOptions.RegisterScalarType<T>() register the scalar types. CloseAndBuildAs runs only on a miss, which under a JIT is correct and under Native AOT ends in a MartenNotSupportedException naming the registration to add (#5635).")]
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "The registry above is the AOT path: MartenLinqQueryable<T> registers every projected type, and the static constructor plus StoreOptions.RegisterScalarType<T>() register the scalar types. CloseAndBuildAs runs only on a miss, which under a JIT is correct and under Native AOT ends in a MartenNotSupportedException naming the registration to add (#5635).")]
     internal static ISelectClause NewScalar(Type scalarType, IQueryableMember member, string from)
     {
         return _scalars.TryGetValue(scalarType, out var resolver)
@@ -188,6 +197,10 @@ internal static class SelectClauseResolvers
     ///     A <c>SelectDataSelectClause&lt;projectedType&gt;</c>: the object projection rendered as
     ///     <c>jsonb_build_object(...)</c> and deserialized into the projected type.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The registry above is the AOT path: MartenLinqQueryable<T> registers every projected type, and the static constructor plus StoreOptions.RegisterScalarType<T>() register the scalar types. CloseAndBuildAs runs only on a miss, which under a JIT is correct and under Native AOT ends in a MartenNotSupportedException naming the registration to add (#5635).")]
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "The registry above is the AOT path: MartenLinqQueryable<T> registers every projected type, and the static constructor plus StoreOptions.RegisterScalarType<T>() register the scalar types. CloseAndBuildAs runs only on a miss, which under a JIT is correct and under Native AOT ends in a MartenNotSupportedException naming the registration to add (#5635).")]
     internal static ISelectClause SelectData(Type projectedType, string from, ISqlFragment selector)
     {
         return _resolvers.TryGetValue(projectedType, out var resolver)
@@ -198,6 +211,10 @@ internal static class SelectClauseResolvers
     /// <summary>
     ///     A <c>DataSelectClause&lt;projectedType&gt;</c> over the default <c>d.data</c> column.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The registry above is the AOT path: MartenLinqQueryable<T> registers every projected type, and the static constructor plus StoreOptions.RegisterScalarType<T>() register the scalar types. CloseAndBuildAs runs only on a miss, which under a JIT is correct and under Native AOT ends in a MartenNotSupportedException naming the registration to add (#5635).")]
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "The registry above is the AOT path: MartenLinqQueryable<T> registers every projected type, and the static constructor plus StoreOptions.RegisterScalarType<T>() register the scalar types. CloseAndBuildAs runs only on a miss, which under a JIT is correct and under Native AOT ends in a MartenNotSupportedException naming the registration to add (#5635).")]
     internal static ISelectClause Data(Type projectedType, string from)
     {
         return _resolvers.TryGetValue(projectedType, out var resolver)
@@ -208,6 +225,10 @@ internal static class SelectClauseResolvers
     /// <summary>
     ///     A <c>DataSelectClause&lt;projectedType&gt;</c> over an explicit field or locator.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The registry above is the AOT path: MartenLinqQueryable<T> registers every projected type, and the static constructor plus StoreOptions.RegisterScalarType<T>() register the scalar types. CloseAndBuildAs runs only on a miss, which under a JIT is correct and under Native AOT ends in a MartenNotSupportedException naming the registration to add (#5635).")]
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "The registry above is the AOT path: MartenLinqQueryable<T> registers every projected type, and the static constructor plus StoreOptions.RegisterScalarType<T>() register the scalar types. CloseAndBuildAs runs only on a miss, which under a JIT is correct and under Native AOT ends in a MartenNotSupportedException naming the registration to add (#5635).")]
     internal static ISelectClause Data(Type projectedType, string from, string field)
     {
         return _resolvers.TryGetValue(projectedType, out var resolver)

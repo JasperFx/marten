@@ -209,6 +209,8 @@ public static class LinqInternalExtensions
     ///     #5949: is <paramref name="call" /> a positional read of a collection element, <c>x.List[1]</c> or
     ///     <c>x.Values.ElementAt(1)</c>? A dictionary indexer reads by key and is not.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2072",
+        Justification = "Closes() only asks whether a type that a LINQ expression tree uses implements IDictionary<,> (or IReadOnlyDictionary<,>). Those interfaces are named statically here, so the trimmer keeps their implementations on every type it keeps; a type that lost one is not used as a dictionary, and false is the right answer.")]
     internal static bool IsElementIndexer(this MethodCallExpression call)
     {
         if (call.Method.Name == "get_Item")
@@ -782,7 +784,8 @@ public static class LinqInternalExtensions
                     return false;
                 }
 
-                var values = Array.CreateInstance(elementType, array.Expressions.Count);
+                // From the array type the expression already carries, so Native AOT never has to make one
+                var values = Array.CreateInstanceFromArrayType(array.Type, array.Expressions.Count);
                 for (var i = 0; i < array.Expressions.Count; i++)
                 {
                     if (!TryEvaluateWithoutCompiling(array.Expressions[i], out var element))

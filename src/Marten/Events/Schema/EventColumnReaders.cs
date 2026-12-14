@@ -40,18 +40,44 @@ internal static class EventColumnReaders
     /// </code>
     /// Caller is responsible for the <c>IsDBNull</c> check before invocation.
     /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "Every column Marten declares through these helpers (tenant id, correlation id, causation id, user name) is a string, which the closed set names, so the reflective fallback is only reached by a column type added outside that set. Under a JIT the fallback is correct.")]
     public static Action<DbDataReader, int, IEvent> BuildSync(Expression<Func<IEvent, object>> memberExpression)
     {
         var member = MemberFinder.Determine(memberExpression).Single();
         var memberType = member.GetMemberType()!;
 
+        // #6301: closed here for the same reason as BuildAsync below. GetFieldValue<T> closed with
+        // MakeGenericMethod has no native code under Native AOT unless something else instantiated it.
+        if (memberType == typeof(Guid)) return BuildSyncImpl<Guid>(member);
+        if (memberType == typeof(Guid?)) return BuildSyncImpl<Guid?>(member);
+        if (memberType == typeof(string)) return BuildSyncImpl<string>(member);
+        if (memberType == typeof(long)) return BuildSyncImpl<long>(member);
+        if (memberType == typeof(int)) return BuildSyncImpl<int>(member);
+        if (memberType == typeof(bool)) return BuildSyncImpl<bool>(member);
+        if (memberType == typeof(DateTimeOffset)) return BuildSyncImpl<DateTimeOffset>(member);
+        if (memberType == typeof(DateTime)) return BuildSyncImpl<DateTime>(member);
+
+        return BuildSyncReflectively(memberType, member);
+    }
+
+    private static Action<DbDataReader, int, IEvent> BuildSyncImpl<T>(MemberInfo member)
+    {
+        var setter = buildSetter<T>(member);
+        return (reader, index, @event) => setter(@event, reader.GetFieldValue<T>(index));
+    }
+
+    /// <summary>The escape hatch for a column type the closed set above does not name.</summary>
+    [RequiresDynamicCode("Closes DbDataReader.GetFieldValue<T> with MethodInfo.MakeGenericMethod")]
+    [UnconditionalSuppressMessage("Trimming", "IL2060",
+        Justification = "DbDataReader.GetFieldValue<T> puts no DynamicallyAccessedMembers requirements on T.")]
+    private static Action<DbDataReader, int, IEvent> BuildSyncReflectively(Type memberType, MemberInfo member)
+    {
         var readerParam = Expression.Parameter(typeof(DbDataReader), "reader");
         var indexParam = Expression.Parameter(typeof(int), "index");
         var eventParam = Expression.Parameter(typeof(IEvent), "@event");
 
-        var getFieldValueMethod = typeof(DbDataReader)
-            .RequireMethod(nameof(DbDataReader.GetFieldValue), BindingFlags.Public | BindingFlags.Instance)
-            .MakeGenericMethod(memberType);
+        var getFieldValueMethod = Marten.Util.ReflectionExtensions.DbDataReaderGetFieldValue.MakeGenericMethod(memberType);
 
         var getValueCall = Expression.Call(readerParam, getFieldValueMethod, indexParam);
 
@@ -74,6 +100,8 @@ internal static class EventColumnReaders
     /// with <see cref="Expression"/>. The compiled body is the standard
     /// "await GetFieldValueAsync; assign" pattern.
     /// </remarks>
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "Every column Marten declares through these helpers (tenant id, correlation id, causation id, user name) is a string, which the closed set names, so the reflective fallback is only reached by a column type added outside that set. Under a JIT the fallback is correct.")]
     public static Func<DbDataReader, int, IEvent, CancellationToken, Task> BuildAsync(
         Expression<Func<IEvent, object>> memberExpression)
     {
@@ -100,6 +128,8 @@ internal static class EventColumnReaders
     /// <summary>The escape hatch for a column type the closed set above does not name. Fine under a
     /// JIT, and the only thing left that a Native AOT build cannot run.</summary>
     [RequiresDynamicCode("Closes BuildAsyncImpl<T> with MethodInfo.MakeGenericMethod")]
+    [UnconditionalSuppressMessage("Trimming", "IL2060",
+        Justification = "BuildAsyncImpl<T> puts no DynamicallyAccessedMembers requirements on T.")]
     private static Func<DbDataReader, int, IEvent, CancellationToken, Task> BuildAsyncReflectively(
         Type memberType, MemberInfo member)
     {
@@ -112,12 +142,7 @@ internal static class EventColumnReaders
 
     private static Func<DbDataReader, int, IEvent, CancellationToken, Task> BuildAsyncImpl<T>(MemberInfo member)
     {
-        // Compile a setter once: (e, v) => e.Member = (T)v
-        var eventParam = Expression.Parameter(typeof(IEvent), "@event");
-        var valueParam = Expression.Parameter(typeof(T), "value");
-        var memberAccess = Expression.MakeMemberAccess(eventParam, member);
-        var assign = Expression.Assign(memberAccess, valueParam);
-        var setter = Expression.Lambda<Action<IEvent, T>>(assign, eventParam, valueParam).Compile();
+        var setter = buildSetter<T>(member);
 
         // The returned delegate awaits the typed GetFieldValueAsync<T> and assigns.
         return async (reader, index, @event, cancellation) =>
@@ -125,5 +150,15 @@ internal static class EventColumnReaders
             var value = await reader.GetFieldValueAsync<T>(index, cancellation).ConfigureAwait(false);
             setter(@event, value);
         };
+    }
+
+    // Compiled once per column: (e, v) => e.Member = v
+    private static Action<IEvent, T> buildSetter<T>(MemberInfo member)
+    {
+        var eventParam = Expression.Parameter(typeof(IEvent), "@event");
+        var valueParam = Expression.Parameter(typeof(T), "value");
+        var memberAccess = Expression.MakeMemberAccess(eventParam, member);
+        var assign = Expression.Assign(memberAccess, valueParam);
+        return Expression.Lambda<Action<IEvent, T>>(assign, eventParam, valueParam).Compile();
     }
 }

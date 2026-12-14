@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -69,6 +70,8 @@ public static class JsonSerializerExtensions
     /// </summary>
     public abstract class JsonDynamicType: DynamicObject
     {
+        [UnconditionalSuppressMessage("AOT", "IL3050",
+            Justification = "Constructing a DynamicObject creates no call site. Only C# dynamic dispatch over it does, and that happens in application code, which carries its own warning.")]
         internal JsonDynamicType(JsonSerializerOptions options)
         {
             if (options == null)
@@ -92,6 +95,12 @@ public static class JsonSerializerExtensions
         public abstract void SetValue(object value);
         protected abstract bool TryConvert(Type returnType, out object result);
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
+        [UnconditionalSuppressMessage("Trimming", "IL2067",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
+        [UnconditionalSuppressMessage("Trimming", "IL2072",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
         protected static bool TryConvertWithTypeConverter(object value, Type returnType, out object result)
         {
             var converter = TypeDescriptor.GetConverter(value.GetType());
@@ -142,6 +151,10 @@ public static class JsonSerializerExtensions
             _type = value?.GetType();
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
+        [UnconditionalSuppressMessage("AOT", "IL3050",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
         protected override bool TryConvert(Type returnType, out object result)
         {
             if (returnType == _type)
@@ -210,6 +223,10 @@ public static class JsonSerializerExtensions
             _type = value.GetType();
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
+        [UnconditionalSuppressMessage("AOT", "IL3050",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
         protected override bool TryConvert(Type returnType, out object result)
         {
             if (returnType == _type)
@@ -324,6 +341,10 @@ public static class JsonSerializerExtensions
             _type = value?.GetType();
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
+        [UnconditionalSuppressMessage("AOT", "IL3050",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
         protected override bool TryConvert(Type returnType, out object result)
         {
             if (returnType == _value.GetType())
@@ -447,6 +468,10 @@ public static class JsonSerializerExtensions
             return true;
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
+        [UnconditionalSuppressMessage("AOT", "IL3050",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
         protected override bool TryConvert(Type returnType, out object result)
         {
             if (returnType.IsAssignableFrom(typeof(IDictionary<string, object>)))
@@ -545,6 +570,10 @@ public static class JsonSerializerExtensions
             return ((IEnumerable)_value).GetEnumerator();
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
+        [UnconditionalSuppressMessage("AOT", "IL3050",
+            Justification = "Runs only when application code converts a value Marten read as dynamic (C# dynamic dispatch, GetValue<T>() or an implicit conversion operator). Converting to a caller-chosen runtime type needs TypeDescriptor and reflection-based System.Text.Json, and an application using dynamic has opted out of AOT for that code. Marten never calls these members itself.")]
         protected override bool TryConvert(Type returnType, out object result)
         {
             if (returnType.IsAssignableFrom(typeof(IList<object>)))
@@ -616,6 +645,10 @@ public static class JsonSerializerExtensions
             }
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026",
+            Justification = "Writes a value declared as object through the same JsonSerializerOptions Marten serializes everything else with, so it resolves the runtime type's contract the same way: through the options' TypeInfoResolver, which an AOT application supplies per the AOT publishing guide.")]
+        [UnconditionalSuppressMessage("AOT", "IL3050",
+            Justification = "Writes a value declared as object through the same JsonSerializerOptions Marten serializes everything else with, so it resolves the runtime type's contract the same way: through the options' TypeInfoResolver, which an AOT application supplies per the AOT publishing guide.")]
         public override void Write(Utf8JsonWriter writer, object value, JsonSerializerOptions options)
         {
             var dynamicType = value as JsonDynamicType;

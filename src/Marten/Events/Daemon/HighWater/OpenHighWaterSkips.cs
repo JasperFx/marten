@@ -41,8 +41,9 @@ internal sealed record OpenHighWaterSkip(long Starting, long Ending, string Tena
 ///         The rule is recovery's own: a skip is open while <c>closed_at</c> is null, and an event is at risk when
 ///         its <c>seq_id</c> is inside one of the skip's recorded gaps, for the same tenant match recovery uses. An
 ///         event outside the gaps had already committed when the range was skipped, so the shards read it. Nothing
-///         is checked without <see cref="EventGraph.EnableAdvancedAsyncTracking" />, because nothing ever closes a
-///         skip then and refusing could not help recovery.
+///         is checked without <see cref="EventGraph.EnableAdvancedAsyncTracking" /> and
+///         <see cref="Projections.ProjectionOptions.EnableLateEventDetection" /> (#6309, off by default), because
+///         nothing ever closes a skip then and no recovery looks for the late event, so refusing could not help.
 ///     </para>
 /// </remarks>
 internal static class OpenHighWaterSkips
@@ -73,13 +74,13 @@ order by s.ending_sequence";
 
     /// <summary>
     ///     The open skips with a recorded gap holding one of <paramref name="sequences" />, read through the session's
-    ///     own connection. Empty when advanced async tracking is off.
+    ///     own connection. Empty when advanced async tracking or late event detection is off.
     /// </summary>
     public static async Task<IReadOnlyList<OpenHighWaterSkip>> FindCoveringAsync(IMartenSession session,
         IReadOnlyCollection<long> sequences, string tenantId, CancellationToken token)
     {
         var events = session.Options.EventGraph;
-        if (!events.EnableAdvancedAsyncTracking || sequences.Count == 0) return [];
+        if (!LateEventRecovery.IsEnabled(events) || sequences.Count == 0) return [];
 
         var cmd = new NpgsqlCommand(CoveringSql(events, "select unnest(@sequences)", "@tenant"));
         cmd.Parameters.Add(new NpgsqlParameter("sequences", NpgsqlDbType.Array | NpgsqlDbType.Bigint)

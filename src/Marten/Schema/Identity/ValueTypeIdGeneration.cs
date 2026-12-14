@@ -127,6 +127,8 @@ public class ValueTypeIdGeneration: ValueTypeInfo, IIdGeneration, IStrongTypedId
     ///     The pure half of <see cref="IsCandidate" />: decides whether the type is a strong-typed id and
     ///     hands back the pieces, touching no global state.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2075",
+        Justification = "Inspects the public constructors, properties and static builder methods of an id type that a document mapping declares. The document's assembly is rooted per the AOT guide, and an id type whose members were trimmed is not matched, which leaves the id unmapped rather than wrong. RegisterValueTypeId<TDoc, TWrapper, TInner>() names the type statically.")]
     private static bool tryMatch(
         Type idType,
         out Type outerType,

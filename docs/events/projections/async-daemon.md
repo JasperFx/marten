@@ -267,9 +267,25 @@ These methods are stricter about the tenant than the `Advanced` methods:
 ### Events that commit late <Badge type="tip" text="10.0" /> {#events-that-commit-late}
 
 Every skip is recorded in `mt_high_water_skips`, with the reason for it and the sequence numbers inside the
-skipped range that had no committed event yet. For an hour after a skip, the daemon checks those sequence
-numbers every 10 seconds. An event that turns up there is one that async projections and subscriptions
-already past it did not see. For each one the daemon:
+skipped range that had no committed event yet. An event that commits in one of those sequence numbers later is a
+*late event*: async projections and subscriptions that were already past it never see it.
+
+**Late event detection** is an opt-in safety net that looks for these events
+<Badge type="warning" text="10.2: off by default" />. Turn it on with:
+
+```cs
+opts.Projections.EnableLateEventDetection = true;
+
+// The defaults, shown for reference
+opts.Projections.LateEventDetectionWindow = 1.Hours();
+opts.Projections.LateEventProbeInterval = 10.Seconds();
+```
+
+It also needs `opts.Events.EnableAdvancedAsyncTracking`, which is on by default. Skips are recorded whether
+detection is on or off.
+
+**What it catches.** For an hour after each skip (`LateEventDetectionWindow`), the daemon checks the skip's missing
+sequence numbers every 10 seconds (`LateEventProbeInterval`). For each late event it finds, the daemon:
 
 * records it in `mt_high_water_late_events` with its sequence, tenant, stream and event type,
 * logs a warning and counts it in the `marten.daemon.late_events` metric, tagged by event type, tenant
@@ -284,13 +300,26 @@ order. Use the ledger to decide whether to rebuild them.
 A range skipped because no transaction that could fill it was alive should never fill. If one does, the
 daemon logs it as an error, because that is a bug in Marten's high water detection. Please report it.
 
-The window and the interval are configurable, and this needs `opts.Events.EnableAdvancedAsyncTracking`
-(on by default):
+While detection is on, [stream compaction](/events/compacting) also waits for an open skip that could still hold a
+late event of the stream.
 
-```cs
-opts.Projections.LateEventDetectionWindow = 1.Hours();
-opts.Projections.LateEventProbeInterval = 10.Seconds();
-```
+**When to turn it on.** The high water mark only skips a sequence range when a gap stays open past
+`StaleSequenceThreshold`. That usually means a transaction appending events stayed open that long, or an operator
+advanced the mark by hand. Turn detection on if your appends can run long (large batches, slow handlers inside the
+append's transaction, `idle in transaction` sessions), if you use `SkipStaleGapsDespiteLiveTransactionsAfter`, or if
+missing an event in a single-stream projection is costly enough that you want it found and repaired automatically.
+If the `mt_high_water_skips` table rarely gets new rows, there's little for detection to find.
+
+**What it costs.** Only one node probes each database: the node that runs the database's *lead shard*, the first of
+the store's async projections and subscriptions by shard name. With HotCold that's the node holding that shard's lock
+(or the database's lock, with a database per tenant). With Wolverine-managed distribution, it's the node the shard is
+assigned to. Other nodes only read the repairs they owe from `mt_high_water_late_events`. Each database probes at its
+own offset within the interval, so a node that owns many databases doesn't probe them all at once.
+
+A probe is three small statements. When no open skip has missing sequence numbers left to check, which is the usual
+case, the probe doesn't read `mt_events` at all. Otherwise it reads `mt_events` once for each missing range, through
+the primary key. If the lead shard is stopped or paused, nothing records late events or closes skips until it runs
+again.
 
 ## Projection Distribution
 
