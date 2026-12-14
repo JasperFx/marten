@@ -21,7 +21,8 @@ namespace Marten.Events.Daemon.HighWater;
 /// <summary>
 ///     #6007: a skip of the high water mark is provisional for <see cref="Projections.ProjectionOptions.LateEventDetectionWindow" />.
 ///     Every skip records the sequence numbers inside its range that had no committed event at the time
-///     (<c>mt_high_water_skips.gaps</c>). This checks those numbers on the high water poll, at most once per
+///     (<c>mt_high_water_skips.gaps</c>). With <see cref="Projections.ProjectionOptions.EnableLateEventDetection" /> on
+///     (#6309, off by default), this checks those numbers on the high water poll, at most once per
 ///     <see cref="Projections.ProjectionOptions.LateEventProbeInterval" />, and for each event that has since
 ///     committed in one of them:
 ///     <list type="bullet">
@@ -33,6 +34,21 @@ namespace Marten.Events.Daemon.HighWater;
 ///     </list>
 ///     Other projections and subscriptions are not repaired: they cannot safely take an event out of order.
 /// </summary>
+/// <remarks>
+///     #6309: what a probe costs is bounded three ways.
+///     <list type="bullet">
+///         <item>Only the owner records and closes. The owner is the node whose daemon runs the database's lead shard,
+///         the first of the store's async shards by identity. Under HotCold that is the holder of the lead shard's
+///         leadership lock (one lock per shard on a single database, one per database across tenant databases, where
+///         the holder runs every shard), and under Wolverine-managed distribution the node the shard is assigned to.
+///         Every other node only reads the repairs it owes, when it runs one of the async single-stream projections
+///         that can owe one, because only the node running a shard can rebuild inside it.</item>
+///         <item>Recording only reads <c>mt_events</c> when an open skip still has gaps to check (a one-time filter in
+///         the statement), so an idle database costs the two small statements that close skips and read repairs.</item>
+///         <item>Each database probes at its own offset within the interval, hashed from its identifier, so a node that
+///         owns many databases does not probe them all at once.</item>
+///     </list>
+/// </remarks>
 internal sealed class LateEventRecovery
 {
     private const int PendingRepairBatchSize = 500;
@@ -44,6 +60,10 @@ internal sealed class LateEventRecovery
 
     private long _nextProbeTicks;
     private Task _repairs = Task.CompletedTask;
+    private ProjectionDaemon? _daemon;
+
+    private int _ownerProbes;
+    private int _repairOnlyProbes;
 
     public LateEventRecovery(MartenDatabase database, EventGraph graph, ILogger logger)
     {
@@ -53,23 +73,63 @@ internal sealed class LateEventRecovery
     }
 
     /// <summary>
-    ///     Called on every high water poll. Costs a clock read unless a probe is due, and the probe itself is three
-    ///     statements against two tables that are empty on a store that never skipped.
+    ///     The daemon this recovery's high water detector polls for. Without one (a detector built for a one-off
+    ///     operation) the poll never probes.
+    /// </summary>
+    internal void AttachDaemon(ProjectionDaemon daemon) => _daemon = daemon;
+
+    /// <summary>
+    ///     How many due probes ran as the owner, recording late events and closing skips.
+    /// </summary>
+    internal int OwnerProbes => Volatile.Read(ref _ownerProbes);
+
+    /// <summary>
+    ///     How many due probes only read the repairs this node owes, because another node owns the database.
+    /// </summary>
+    internal int RepairOnlyProbes => Volatile.Read(ref _repairOnlyProbes);
+
+    /// <summary>
+    ///     When the next probe is due, or null before the first poll.
+    /// </summary>
+    internal DateTimeOffset? NextProbeAt
+    {
+        get
+        {
+            var ticks = Interlocked.Read(ref _nextProbeTicks);
+            return ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
+        }
+    }
+
+    internal static bool IsEnabled(EventGraph graph)
+        => graph.EnableAdvancedAsyncTracking && graph.Options.Projections.EnableLateEventDetection;
+
+    /// <summary>
+    ///     Called on every high water poll. Costs a flag check while late event detection is off, and a clock read
+    ///     unless a probe is due.
     /// </summary>
     public async Task ProbeIfDueAsync(CancellationToken token)
     {
-        if (!_graph.EnableAdvancedAsyncTracking) return;
+        if (!IsEnabled(_graph)) return;
 
-        var now = DateTimeOffset.UtcNow.UtcTicks;
+        var interval = _graph.Options.Projections.LateEventProbeInterval;
+        var now = DateTimeOffset.UtcNow;
         var due = Interlocked.Read(ref _nextProbeTicks);
-        if (now < due) return;
 
-        var next = now + _graph.Options.Projections.LateEventProbeInterval.Ticks;
+        // The first poll only finds this database's place in the interval
+        if (due == 0)
+        {
+            Interlocked.CompareExchange(ref _nextProbeTicks, NextProbeAfter(now, interval, probeKey).UtcTicks, 0);
+            return;
+        }
+
+        if (now.UtcTicks < due) return;
+
+        var next = NextProbeAfter(now, interval, probeKey).UtcTicks;
         if (Interlocked.CompareExchange(ref _nextProbeTicks, next, due) != due) return;
 
         try
         {
-            await ProbeAsync(token).ConfigureAwait(false);
+            await ProbeAsNodeAsync(token).ConfigureAwait(false);
         }
         catch (Exception e) when (!token.IsCancellationRequested)
         {
@@ -79,25 +139,136 @@ internal sealed class LateEventRecovery
         }
     }
 
-    internal async Task ProbeAsync(CancellationToken token)
+    /// <summary>
+    ///     What this node's part in a due probe is: the whole probe on the owner, the repairs it owes on a node that
+    ///     runs one of the async single-stream projections, nothing otherwise.
+    /// </summary>
+    internal async Task<LateEventProbeRole> ProbeAsNodeAsync(CancellationToken token)
+    {
+        if (IsOwner())
+        {
+            Interlocked.Increment(ref _ownerProbes);
+            await ProbeAsync(token).ConfigureAwait(false);
+            return LateEventProbeRole.Owner;
+        }
+
+        if (runsRepairableShard())
+        {
+            Interlocked.Increment(ref _repairOnlyProbes);
+            await probeAsync(false, token).ConfigureAwait(false);
+            return LateEventProbeRole.RepairsOnly;
+        }
+
+        return LateEventProbeRole.None;
+    }
+
+    /// <summary>
+    ///     True when the daemon this recovery belongs to runs the database's lead shard, for any tenant.
+    /// </summary>
+    internal bool IsOwner()
+    {
+        var daemon = _daemon;
+        if (daemon == null) return false;
+
+        var lead = LeadShard(_graph);
+        if (lead == null) return false;
+
+        return daemon.CurrentAgents().Any(agent => agent.Status == AgentStatus.Running
+                                                   && agent.Name.Name == lead.Name
+                                                   && agent.Name.ShardKey == lead.ShardKey
+                                                   && agent.Name.Version == lead.Version);
+    }
+
+    /// <summary>
+    ///     The shard whose runner owns late event detection for a database: the first of the store's async shards
+    ///     by identity. Every node of one application computes the same one.
+    /// </summary>
+    internal static ShardName? LeadShard(EventGraph graph)
+    {
+        return graph.Options.Projections.AllShards()
+            .Select(x => x.Name)
+            .OrderBy(x => x.Identity, StringComparer.Ordinal)
+            .FirstOrDefault();
+    }
+
+    private bool runsRepairableShard()
+    {
+        var daemon = _daemon;
+        if (daemon == null) return false;
+
+        var repairable = repairableProjectionNames();
+        return repairable.Length > 0 && daemon.CurrentAgents()
+            .Any(agent => agent.Status == AgentStatus.Running && repairable.Contains(agent.Name.Name));
+    }
+
+    private string probeKey => $"{_database.Identifier}:{_graph.DatabaseSchemaName}";
+
+    /// <summary>
+    ///     The first probe slot after <paramref name="now" />. A database's slots are <paramref name="interval" />
+    ///     apart and offset from the clock by a hash of <paramref name="key" />, so the databases a node owns are
+    ///     spread over the interval and keep their place when the owner changes.
+    /// </summary>
+    internal static DateTimeOffset NextProbeAfter(DateTimeOffset now, TimeSpan interval, string key)
+    {
+        var intervalTicks = Math.Max(interval.Ticks, 1);
+        var offset = (long)(OffsetFraction(key) * intervalTicks);
+
+        var sinceSlot = (now.UtcTicks - offset) % intervalTicks;
+        if (sinceSlot < 0) sinceSlot += intervalTicks;
+
+        return new DateTimeOffset(now.UtcTicks - sinceSlot + intervalTicks, TimeSpan.Zero);
+    }
+
+    /// <summary>
+    ///     A stable fraction in [0, 1) from <paramref name="key" />: FNV-1a, then the MurmurHash3 finalizer, so names
+    ///     that differ in one character land far apart.
+    /// </summary>
+    internal static double OffsetFraction(string key)
+    {
+        var hash = 14695981039346656037UL;
+        foreach (var c in key)
+        {
+            hash ^= c;
+            hash *= 1099511628211UL;
+        }
+
+        hash ^= hash >> 33;
+        hash *= 0xff51afd7ed558ccdUL;
+        hash ^= hash >> 33;
+        hash *= 0xc4ceb9fe1a85ec53UL;
+        hash ^= hash >> 33;
+
+        return (hash >> 11) * (1.0 / (1UL << 53));
+    }
+
+    /// <summary>
+    ///     The owner's probe: record late events, close finished skips, and start the repairs this node owes.
+    /// </summary>
+    internal Task ProbeAsync(CancellationToken token) => probeAsync(true, token);
+
+    private async Task probeAsync(bool asOwner, CancellationToken token)
     {
         var schema = _graph.DatabaseSchemaName;
         var skips = $"{schema}.{EventProgressionSkippingTable.Name}";
         var ledger = $"{schema}.{LateEventsTable.Name}";
 
         // 1. Record every event that has committed inside a recorded gap of an open skip. The insert's conflict
-        //    rule is what makes each late event reported once, by whichever node finds it first.
+        //    rule is what makes each late event reported once, by whichever node finds it first. It only reads
+        //    mt_events when an open skip has gaps left to check (#6309).
         // 2. Close the skips that are past the window, after the last look in (1). A skip without gaps is either
         //    from before 10.0 or had nothing missing, so there is nothing to look at.
         // 3. The late events that one of this store's async single-stream projections has not taken in yet. Each
         //    store tracks its own projections, so two applications sharing the schema do not settle each other's.
-        var sql = $@"
+        //    A node that does not own the database runs only this, for the shards it runs (#6309).
+        var owned = asOwner
+            ? $@"
 {RecordLateEventsSql(_graph)};
 
-update {skips} set closed_at = transaction_timestamp()
-where closed_at is null
-  and (gaps is null or cardinality(gaps) < 2 or timestamp < transaction_timestamp() - :window);
+{CloseSkipsSql(_graph)};
+"
+            : "";
 
+        var sql = $@"{owned}
 select seq_id, tenant_id, stream_id, event_type, repaired_projections
 from {ledger}
 where cardinality(:repairs) > 0 and not (coalesce(repaired_projections, '{{}}') @> :repairs)
@@ -117,29 +288,36 @@ limit {PendingRepairBatchSize};";
             {
                 Value = repairable
             });
-            cmd.Parameters.Add(new NpgsqlParameter("window", NpgsqlDbType.Interval)
+
+            if (asOwner)
             {
-                Value = _graph.Options.Projections.LateEventDetectionWindow
-            });
+                cmd.Parameters.Add(new NpgsqlParameter("window", NpgsqlDbType.Interval)
+                {
+                    Value = _graph.Options.Projections.LateEventDetectionWindow
+                });
+            }
 
             await using var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
 
-            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            if (asOwner)
             {
-                late.Add(new LateEvent(
-                    await reader.GetFieldValueAsync<long>(0, token).ConfigureAwait(false),
-                    await reader.GetFieldValueAsync<string>(1, token).ConfigureAwait(false),
-                    await reader.GetFieldValueAsync<string>(2, token).ConfigureAwait(false),
-                    await reader.GetFieldValueAsync<string>(3, token).ConfigureAwait(false),
-                    await reader.GetFieldValueAsync<long>(4, token).ConfigureAwait(false),
-                    await reader.GetFieldValueAsync<long>(5, token).ConfigureAwait(false),
-                    await reader.IsDBNullAsync(6, token).ConfigureAwait(false)
-                        ? null
-                        : await reader.GetFieldValueAsync<string>(6, token).ConfigureAwait(false)));
-            }
+                while (await reader.ReadAsync(token).ConfigureAwait(false))
+                {
+                    late.Add(new LateEvent(
+                        await reader.GetFieldValueAsync<long>(0, token).ConfigureAwait(false),
+                        await reader.GetFieldValueAsync<string>(1, token).ConfigureAwait(false),
+                        await reader.GetFieldValueAsync<string>(2, token).ConfigureAwait(false),
+                        await reader.GetFieldValueAsync<string>(3, token).ConfigureAwait(false),
+                        await reader.GetFieldValueAsync<long>(4, token).ConfigureAwait(false),
+                        await reader.GetFieldValueAsync<long>(5, token).ConfigureAwait(false),
+                        await reader.IsDBNullAsync(6, token).ConfigureAwait(false)
+                            ? null
+                            : await reader.GetFieldValueAsync<string>(6, token).ConfigureAwait(false)));
+                }
 
-            // The update has no result set
-            await reader.NextResultAsync(token).ConfigureAwait(false);
+                // The update has no result set
+                await reader.NextResultAsync(token).ConfigureAwait(false);
+            }
 
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
@@ -172,6 +350,26 @@ limit {PendingRepairBatchSize};";
     }
 
     /// <summary>
+    ///     Closes the open skips that are past the window or have no gaps to check. Parameter: <c>window</c>.
+    /// </summary>
+    internal static string CloseSkipsSql(EventGraph graph)
+    {
+        return $@"update {graph.DatabaseSchemaName}.{EventProgressionSkippingTable.Name} set closed_at = transaction_timestamp()
+where closed_at is null
+  and (gaps is null or cardinality(gaps) < 2 or timestamp < transaction_timestamp() - :window)";
+    }
+
+    /// <summary>
+    ///     #6309: true when an open skip has gaps left to check. Recording reads <c>mt_events</c> only then.
+    /// </summary>
+    internal static string OpenGapsExistSql(EventGraph graph)
+    {
+        return $@"select 1 from {graph.DatabaseSchemaName}.{EventProgressionSkippingTable.Name}
+where closed_at is null and cardinality(gaps) >= 2
+limit 1";
+    }
+
+    /// <summary>
     ///     The statement that records every event committed inside a recorded gap of an open skip in
     ///     <c>mt_high_water_late_events</c>, and returns the ones this call recorded.
     /// </summary>
@@ -194,6 +392,8 @@ limit {PendingRepairBatchSize};";
         // #6306: the `offset 0` keeps PostgreSQL from pulling the lateral subquery up into a plain join. Without it
         // the planner, estimating generate_series at 1000 rows, hash-joins the pairs against the whole seq_id index
         // of mt_events on every probe instead of one index range lookup per gap.
+        // #6309: the uncorrelated `exists` is planned as a one-time filter, so when no open skip has gaps left the
+        // insert reads neither the skips nor mt_events.
         return $@"with s as materialized (
   select s.tenant_id, s.starting_sequence, s.ending_sequence, s.reason,
          s.gaps[i.n] as first_missing, s.gaps[i.n + 1] as last_missing
@@ -211,6 +411,7 @@ join lateral (
     and {tenantMatch}
   offset 0
 ) e on true
+where exists ({OpenGapsExistSql(graph)})
 on conflict do nothing
 returning seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip_ending_sequence, skip_reason";
     }
@@ -413,4 +614,19 @@ returning seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip
     {
         public string[] Owed { get; set; } = [];
     }
+}
+
+/// <summary>
+///     #6309: what one node did in a due late event probe.
+/// </summary>
+internal enum LateEventProbeRole
+{
+    /// <summary>Not the owner, and runs none of the projections a late event could be repaired in.</summary>
+    None,
+
+    /// <summary>Read the repairs this node owes, because another node owns the database.</summary>
+    RepairsOnly,
+
+    /// <summary>Recorded late events, closed finished skips, and read the repairs this node owes.</summary>
+    Owner
 }
