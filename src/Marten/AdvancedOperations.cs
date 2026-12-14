@@ -836,8 +836,11 @@ public class AdvancedOperations
                 await ddlConn.OpenAsync(token).ConfigureAwait(false);
                 try
                 {
+                    // #6287: the database's MigrationLogger, as the other paths that apply DDL use, rather than
+                    // Weasel's default, which writes to the console whatever the application has configured
                     await _store.Options.Advanced.Migrator
-                        .ApplyAllAsync(ddlConn, migration, JasperFx.AutoCreate.CreateOrUpdate, ct: token)
+                        .ApplyAllAsync(ddlConn, migration, JasperFx.AutoCreate.CreateOrUpdate,
+                            database.MigrationLogger, token)
                         .ConfigureAwait(false);
                 }
                 finally
