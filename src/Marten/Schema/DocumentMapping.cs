@@ -977,7 +977,7 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
         }
         else if (member.IsGenericInterfaceImplementation(typeof(IValueTypeMember<,>)))
         {
-            var valueTypeInfo = StoreOptions.ValueTypes.FirstOrDefault(x => x.OuterType == member.MemberType)!;
+            var valueTypeInfo = StoreOptions.TryFindValueType(member.MemberType)!;
             duplicatedField = new DuplicatedValueTypeField(enumStorage, member, valueTypeInfo, notNull);
         }
         else
@@ -1040,7 +1040,7 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
         }
         else if (member.IsGenericInterfaceImplementation(typeof(IValueTypeMember<,>)))
         {
-            var valueTypeInfo = StoreOptions.ValueTypes.FirstOrDefault(x => x.OuterType == member.MemberType)!;
+            var valueTypeInfo = StoreOptions.TryFindValueType(member.MemberType)!;
             duplicatedField = new DuplicatedValueTypeField(enumStorage, (QueryableMember)member, valueTypeInfo, notNull);
         }
         else

@@ -111,7 +111,7 @@ public partial class StoreOptions
                 return new ValueCollectionMember(this, parent, casing, member);
             }
 
-            var valueType = ValueTypes.FirstOrDefault(x => x.OuterType == elementType);
+            var valueType = TryFindValueType(elementType);
             if (valueType != null)
             {
                 return new ValueCollectionMember(this, parent, casing, member);
@@ -153,7 +153,7 @@ internal class ValueTypeMemberSource: IMemberSource
     public bool TryResolve(IQueryableMember parent, StoreOptions options, MemberInfo memberInfo, Type memberType,
         [NotNullWhen(true)]out IQueryableMember? member)
     {
-        var valueType = options.ValueTypes.FirstOrDefault(x => x.OuterType == memberType);
+        var valueType = options.TryFindValueType(memberType);
 
         if (valueType == null)
         {
