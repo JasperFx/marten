@@ -664,16 +664,54 @@ public static class HighWaterHealthCheckExtensions
                 return " (autoRestart is enabled but no IProjectionCoordinator is registered to restart the agent.)";
             }
 
+            // #6294: claim the window before restarting. Checking and then recording after the restart let
+            // concurrent probes (/health and /ready at once) all pass the check and all restart the agent.
+            if (!tryClaimRestart(databaseIdentifier, now, out var previousRestart))
+            {
+                return " An auto-restart was already attempted within the current staleness window.";
+            }
+
             try
             {
                 var daemon = await coordinator.DaemonForDatabase(databaseIdentifier).ConfigureAwait(false);
                 await daemon.RestartHighWaterAgentAsync(token).ConfigureAwait(false);
-                _tracker.Restarts[databaseIdentifier] = now;
                 return " An auto-restart of the high-water agent was triggered (the mark was NOT advanced).";
             }
             catch (Exception e)
             {
+                // As before, only a restart that went through holds the window: put back what was there
+                releaseRestart(databaseIdentifier, now, previousRestart);
                 return $" An auto-restart of the high-water agent was attempted but failed: {e.Message}.";
+            }
+        }
+
+        private bool tryClaimRestart(string databaseIdentifier, DateTimeOffset now, out DateTimeOffset? previous)
+        {
+            while (true)
+            {
+                if (_tracker.Restarts.TryGetValue(databaseIdentifier, out var last))
+                {
+                    previous = last;
+                    if (now - last < _staleThreshold) return false;
+                    if (_tracker.Restarts.TryUpdate(databaseIdentifier, now, last)) return true;
+                }
+                else
+                {
+                    previous = null;
+                    if (_tracker.Restarts.TryAdd(databaseIdentifier, now)) return true;
+                }
+            }
+        }
+
+        private void releaseRestart(string databaseIdentifier, DateTimeOffset claimed, DateTimeOffset? previous)
+        {
+            if (previous is { } last)
+            {
+                _tracker.Restarts.TryUpdate(databaseIdentifier, last, claimed);
+            }
+            else
+            {
+                _tracker.Restarts.TryRemove(new KeyValuePair<string, DateTimeOffset>(databaseIdentifier, claimed));
             }
         }
     }

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Threading;
 using ImTools;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
@@ -21,6 +22,9 @@ internal class DocumentQueryableMemberCollection: IQueryableMemberCollection, IQ
 {
     private readonly StoreOptions _options;
     private readonly DocumentQueryableMemberCollection? _inheritedMembers;
+    // #6293: read lock-free by every LINQ parse and written by them too, as members are found lazily, so every
+    // write is a compare-and-swap. A plain swap could drop ReplaceMember's strong-typed id member, after which
+    // id queries used a JSON locator for good.
     private ImHashMap<string, IQueryableMember> _members = ImHashMap<string, IQueryableMember>.Empty;
 
     public DocumentQueryableMemberCollection(IDocumentMapping mapping, StoreOptions options)
@@ -106,14 +110,39 @@ internal class DocumentQueryableMemberCollection: IQueryableMemberCollection, IQ
         // duplicated field.
         if (_inheritedMembers != null && _inheritedMembers.TryFindColumnBackedMember(member.Name, out var inherited))
         {
-            _members = _members.AddOrUpdate(member.Name, inherited);
-            return inherited;
+            return publishUnlessPresent(member.Name, inherited);
         }
 
         m = _options.CreateQueryableMember(member, this);
-        _members = _members.AddOrUpdate(member.Name, m);
+        return publishUnlessPresent(member.Name, m);
+    }
 
-        return m;
+    /// <summary>
+    ///     Cache a lazily found member, unless another thread, or <see cref="ReplaceMember" />, has put one there
+    ///     first, and return whichever is cached.
+    /// </summary>
+    private IQueryableMember publishUnlessPresent(string name, IQueryableMember member)
+    {
+        while (true)
+        {
+            var current = Volatile.Read(ref _members);
+            if (current.TryFind(name, out var existing)) return existing;
+
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _members, current.AddOrUpdate(name, member), current),
+                    current))
+            {
+                return member;
+            }
+        }
+    }
+
+    private void swapMembers(Func<ImHashMap<string, IQueryableMember>, ImHashMap<string, IQueryableMember>> change)
+    {
+        while (true)
+        {
+            var current = Volatile.Read(ref _members);
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _members, change(current), current), current)) return;
+        }
     }
 
     /// <summary>
@@ -149,7 +178,7 @@ internal class DocumentQueryableMemberCollection: IQueryableMemberCollection, IQ
 
     public void ReplaceMember(MemberInfo member, IQueryableMember queryableMember)
     {
-        _members = _members.AddOrUpdate(member.Name, queryableMember);
+        swapMembers(x => x.AddOrUpdate(member.Name, queryableMember));
     }
 
     IEnumerator IEnumerable.GetEnumerator()
@@ -164,17 +193,20 @@ internal class DocumentQueryableMemberCollection: IQueryableMemberCollection, IQ
 
     public void RemoveAnyIdentityMember()
     {
-        var newMembers = ImHashMap<string, IQueryableMember>.Empty;
-        foreach (var pair in _members.Enumerate())
+        swapMembers(members =>
         {
-            if (pair.Value is IdMember)
+            var newMembers = ImHashMap<string, IQueryableMember>.Empty;
+            foreach (var pair in members.Enumerate())
             {
-                continue;
+                if (pair.Value is IdMember)
+                {
+                    continue;
+                }
+
+                newMembers = newMembers.AddOrUpdate(pair.Key, pair.Value);
             }
 
-            newMembers = newMembers.AddOrUpdate(pair.Key, pair.Value);
-        }
-
-        _members = newMembers;
+            return newMembers;
+        });
     }
 }

@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using System.Threading;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using Marten.Schema;
@@ -30,7 +31,34 @@ internal static class StringExtensionMethods
     /// serializer continues to honor <c>[JsonProperty]</c> attributes the way pre-9.0
     /// behavior did.
     /// </summary>
-    internal static readonly List<Func<MemberInfo, string?>> AdditionalMemberNameResolvers = new();
+    /// <remarks>
+    /// #6294: an array replaced on every add, never changed in place. A module initializer can add to it while
+    /// another store in the process is already resolving LINQ members, and as a <c>List&lt;T&gt;</c> a concurrent
+    /// add could leave a null slot that <see cref="ToJsonKey"/> then invoked (the #6284 mechanism).
+    /// </remarks>
+    internal static IReadOnlyList<Func<MemberInfo, string?>> AdditionalMemberNameResolvers =>
+        Volatile.Read(ref _additionalMemberNameResolvers);
+
+    private static Func<MemberInfo, string?>[] _additionalMemberNameResolvers = [];
+
+    /// <summary>
+    /// Add a member-name resolver unless an equal one is already registered.
+    /// </summary>
+    internal static void AddMemberNameResolver(Func<MemberInfo, string?> resolver)
+    {
+        while (true)
+        {
+            var current = Volatile.Read(ref _additionalMemberNameResolvers);
+            if (Array.IndexOf(current, resolver) >= 0) return;
+
+            if (ReferenceEquals(
+                    Interlocked.CompareExchange(ref _additionalMemberNameResolvers, [..current, resolver], current),
+                    current))
+            {
+                return;
+            }
+        }
+    }
 
     public static string ToSnakeCase(this string s)
     {
@@ -55,8 +83,8 @@ internal static class StringExtensionMethods
         // Run extra resolvers first (e.g. Newtonsoft's [JsonProperty]) so that the STJ
         // attribute below wins when both are present — preserves the pre-9.0 precedence
         // where STJ's [JsonPropertyName] overrode Newtonsoft's [JsonProperty].
-        var extras = AdditionalMemberNameResolvers;
-        for (var i = 0; i < extras.Count; i++)
+        var extras = Volatile.Read(ref _additionalMemberNameResolvers);
+        for (var i = 0; i < extras.Length; i++)
         {
             var resolved = extras[i](member);
             if (resolved is not null) memberLocator = resolved;

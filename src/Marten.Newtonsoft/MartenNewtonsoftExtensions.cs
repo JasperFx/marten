@@ -51,10 +51,7 @@ public static class MartenNewtonsoftExtensions
         // Honor Newtonsoft's [JsonProperty(PropertyName = "...")] for column-name resolution
         // in LINQ queries — restores the pre-9.0 behavior that used to live inline in
         // StringExtensionMethods.ToJsonKey.
-        if (!StringExtensionMethods.AdditionalMemberNameResolvers.Contains(NewtonsoftJsonPropertyResolver))
-        {
-            StringExtensionMethods.AdditionalMemberNameResolvers.Add(NewtonsoftJsonPropertyResolver);
-        }
+        StringExtensionMethods.AddMemberNameResolver(NewtonsoftJsonPropertyResolver);
     }
 #pragma warning restore CA2255
 

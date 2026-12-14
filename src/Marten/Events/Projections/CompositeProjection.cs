@@ -176,6 +176,7 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
     private readonly ServiceLifetime _lifetime;
     private readonly AggregationScope _scope;
     private IProjectionSource<IDocumentOperations, IQuerySession>? _inner;
+    private object? _innerLock;
     private IServiceProvider? _services;
 
     public CompositeProjectionWithServicesSource(ServiceLifetime lifetime, Action<ProjectionBase>? configure)
@@ -211,26 +212,34 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
     {
         get
         {
-            if (_inner != null)
+            var inner = Volatile.Read(ref _inner);
+            if (inner != null)
             {
-                return _inner;
+                return inner;
             }
 
-            if (_services == null)
+            var services = _services;
+            if (services == null)
             {
                 throw new InvalidOperationException(
                     $"Projection {typeof(TProjection).FullNameInCode()} requires application services, but no IServiceProvider has been attached. Use this registration through AddMarten() so Marten can resolve the projection from DI.");
             }
 
-            _inner = buildSource(_services);
-            return _inner;
+            return ensureSource(services);
         }
     }
 
     public void AttachServiceProvider(IServiceProvider services)
     {
         _services = services;
-        _inner ??= buildSource(services);
+        ensureSource(services);
+    }
+
+    // #6294: built exactly once. The daemon can start several shards at once, so this getter and
+    // AttachServiceProvider ran concurrently, and `_inner ??= buildSource(...)` built two sources.
+    private IProjectionSource<IDocumentOperations, IQuerySession> ensureSource(IServiceProvider services)
+    {
+        return LazyInitializer.EnsureInitialized(ref _inner, ref _innerLock, () => buildSource(services));
     }
 
     [UnconditionalSuppressMessage("AOT", "IL3050",
