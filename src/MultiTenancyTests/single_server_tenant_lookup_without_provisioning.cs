@@ -125,8 +125,8 @@ public class single_server_tenant_lookup_without_provisioning: IAsyncLifetime
         var databases = await _store.Storage.AllDatabases();
 
         databases.Select(x => x.Identifier).OrderBy(x => x).ShouldBe([Initech, Shared]);
-        databases.Single(x => x.Identifier == Shared).TenantIds.ShouldBe([Acme, Globex]);
-        databases.Single(x => x.Identifier == Initech).TenantIds.ShouldBe([Initech]);
+        databases.Single(x => x.Identifier == Shared).TenantIdsSnapshot.ShouldBe([Acme, Globex]);
+        databases.Single(x => x.Identifier == Initech).TenantIdsSnapshot.ShouldBe([Initech]);
     }
 
     [Fact]

@@ -428,7 +428,7 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     ///     #6298: taken by a registration made after the store is built (the natural-key auto-registration), so two
     ///     first fetches can't both find no projection and both register one.
     /// </summary>
-    internal readonly object RuntimeRegistrationLock = new();
+    internal readonly System.Threading.Lock RuntimeRegistrationLock = new();
 
 
     /// <summary>

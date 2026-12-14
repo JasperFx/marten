@@ -628,7 +628,7 @@ public partial class RoomProjection: SingleTagProjection<Room, RoomNumber, int>
     public bool ShouldDelete(RoomRetired e) => true;
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L16-L42' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L18-L44' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_single_tag_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 <!-- snippet: sample_marten_registering_a_single_tag_projection -->
@@ -637,7 +637,7 @@ public partial class RoomProjection: SingleTagProjection<Room, RoomNumber, int>
 opts.Events.RegisterTagType<RoomNumber>("room");
 opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Inline);
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L151-L156' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L153-L158' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Or by the tag itself with `SingleTagProjection<TDoc, TTag>`. A Marten document identity has to be an `int`, `long`,
@@ -663,7 +663,7 @@ public partial class SuiteCardProjection: SingleTagProjection<SuiteCard, SuiteNu
     public void Apply(RoomBooked e, SuiteCard card) => card.Nights += e.Nights;
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L44-L62' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_single_tag_projection_keyed_by_the_tag' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L46-L64' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_single_tag_projection_keyed_by_the_tag' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The document's identity has to be the tag type or the value it wraps. Anything else is refused with an
@@ -691,7 +691,7 @@ public class Housekeeping
     public void Apply(RoomCleaned e) => Cleanings++;
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L64-L79' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L66-L81' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 <!-- snippet: sample_marten_registering_an_aggregate_by_tag_document -->
@@ -700,7 +700,7 @@ public class Housekeeping
 opts.Events.RegisterTagType<RoomNumber>("room");
 opts.Projections.Snapshot<Housekeeping>(SnapshotLifecycle.Inline);
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L196-L201' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_an_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L198-L203' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_an_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Marten builds the closed `SingleTagProjection` over the document's identity member. Every Marten document needs one,
@@ -720,7 +720,7 @@ wraps, and a tenant id when the store is multi-tenanted:
 // The tag, or the int it wraps
 await theStore.Advanced.RebuildSingleTagAsync<Room>(new RoomNumber(101));
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L253-L258' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_rebuilding_one_tag_value' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L255-L260' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_rebuilding_one_tag_value' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 It takes the same three paths as the single-stream rebuild for an async projection:
@@ -1215,6 +1215,9 @@ The check shape no longer depends on `DcbStorageMode`. Both `TagTables` and `HSt
 An event appended through `IEventBoundary.AppendOne()` or `AppendMany()` belongs to exactly one stream, although all of
 its tags are written. Marten picks that stream from the event's tags, in the order they were added:
 
+- **A [stream-identity tag](#stream-identity-tags) routes first** <Badge type="tip" text="10.2" />. When the event
+  carries a tag whose type was registered with `AsStreamIdentity()`, its value names the stream, wherever the tag sits
+  among the event's tags. The rest of this list applies to events without one.
 - **The first tag whose tag type was registered with `ForAggregate<T>()` names the stream.** The tag's value is the
   stream identity, and the event is appended to that stream, which is created if it doesn't exist yet with `T` as its
   aggregate type. Every event carrying the same value of that tag ends up in the same stream. In the
@@ -1233,7 +1236,9 @@ to build up a stream per tag value, such as a stream per student, and leave it o
 found by their tags.
 
 A tag type that Marten [registers automatically](#automatic-tag-type-registration) from a projection's strong-typed
-identity gets `ForAggregate()` pointing at the projected document type, so it names streams too.
+identity gets `ForAggregate()` pointing at the projected document type, so it names streams too. The tag of a
+[`SingleTagProjection`](#single-tag-projection) is the exception <Badge type="tip" text="10.2" />: it is registered
+without `ForAggregate()`, because a room number or other value spread over many streams is not a stream identity.
 
 An event appended to a boundary with no tags of its own gets them by inference. Marten looks for public properties whose type is exactly a registered tag type, and tags the event with each value it finds. Inference only runs on the `IEventBoundary` path. An event with no tags that infers none is refused, because a boundary has no stream to put it in. For ordinary appends, use `WithTag` or a [tag rule](#tag-rules).
 
@@ -1255,7 +1260,7 @@ public record GuestId(Guid Value);
 // A room's tag: an int can't key a stream, so it stays a plain tag
 public record RoomNumber(int Value);
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/stream_identity_tags.cs#L16-L27' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_stream_identity_tag_types' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/stream_identity_tags.cs#L18-L29' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_stream_identity_tag_types' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 <!-- snippet: sample_marten_registering_a_stream_identity_tag -->
@@ -1271,7 +1276,7 @@ opts.Events.RegisterTagType<RoomNumber>("room");
 // So Folio can be an ordinary snapshot of that stream
 opts.Projections.Snapshot<Folio>(SnapshotLifecycle.Inline);
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/stream_identity_tags.cs#L70-L82' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_a_stream_identity_tag' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/stream_identity_tags.cs#L73-L85' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_a_stream_identity_tag' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The decision is still a DCB decision over the folio's tag, and the events land in the folio's stream, where an ordinary
@@ -1290,7 +1295,7 @@ boundary.AppendOne(session.Events.BuildEvent(new FolioSettled(125m)).WithTag(fol
 
 await session.SaveChangesAsync();
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/stream_identity_tags.cs#L104-L116' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_appending_through_a_stream_identity_tag' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/stream_identity_tags.cs#L107-L119' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_appending_through_a_stream_identity_tag' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The rules come from JasperFx's shared `EventBoundary<T>`, which is what Marten's boundary is:

@@ -2,7 +2,9 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using JasperFx;
 using JasperFx.Events;
+using JasperFx.Events.Aggregation;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Tags;
 using Marten;
@@ -35,6 +37,7 @@ public record FolioSettled(decimal Total);
 public record GuestCheckedIn(FolioId Folio, GuestId Guest);
 
 // The boundary's view of one folio, folded from the events carrying its tag
+[BoundaryAggregate]
 public class FolioBalance
 {
     public decimal Deposit { get; set; }
