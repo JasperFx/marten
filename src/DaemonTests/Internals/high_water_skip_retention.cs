@@ -178,6 +178,7 @@ public class high_water_skip_retention: DaemonContext
             opts.Projections.EnableLateEventDetection = true;
             opts.Projections.LateEventDetectionWindow = 3.Days();
             opts.Projections.HighWaterSkipRetention = 1.Hours();
+            opts.Projections.Add(new LateTallyProjection(), ProjectionLifecycle.Async);
         });
         await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
 

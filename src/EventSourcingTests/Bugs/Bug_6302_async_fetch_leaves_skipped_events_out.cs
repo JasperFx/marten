@@ -79,7 +79,7 @@ public enum Bug6302Read
 ///     marten#6302: the Async fetch plan read the events after the snapshot without the <c>is_skipped</c> filter
 ///     every other read of the event store applies, so FetchForWriting and FetchLatest on an Async aggregate folded
 ///     an event marked as skipped. A deterministically failing Apply then blocked every later write to the stream,
-///     and the documented recovery (mark the event skipped, rebuild the stream) did not unblock it.
+///     and marking the event skipped did not unblock it.
 /// </summary>
 public class Bug_6302_async_fetch_leaves_skipped_events_out: OneOffConfigurationsContext
 {
@@ -111,9 +111,13 @@ public class Bug_6302_async_fetch_leaves_skipped_events_out: OneOffConfiguration
         return events.Single(x => x.Data is T).Sequence;
     }
 
-    // The steps of the report, through the public API only
-    [Fact]
-    public async Task the_reported_recovery_recipe_unblocks_fetch_for_writing()
+    // The steps of the report, through the public API only. Without the rebuild the snapshot stays at version 1
+    // below the skipped event, which the fetch then folded. (On master the single-stream rebuild already stores the
+    // snapshot at the stream's version 2, so the rebuild alone unblocked it there.)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task the_reported_recovery_recipe_unblocks_fetch_for_writing(bool rebuild)
     {
         configure();
 
@@ -136,7 +140,10 @@ public class Bug_6302_async_fetch_leaves_skipped_events_out: OneOffConfiguration
         }
 
         await theStore.Storage.Database.MarkEventsAsSkipped([failed]);
-        await ((IEventStore)theStore).RebuildSingleStreamAsync(typeof(Bug6302Probe), id, null, default);
+        if (rebuild)
+        {
+            await ((IEventStore)theStore).RebuildSingleStreamAsync(typeof(Bug6302Probe), id, null, default);
+        }
 
         await using var session = theStore.LightweightSession();
         var stream = await session.Events.FetchForWriting<Bug6302Probe>(id);
