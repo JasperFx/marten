@@ -359,6 +359,23 @@ The read-only tag queries, `QueryByTagsAsync`, `AggregateByTagsAsync` and `Event
 through a query session. `FetchForWritingByTags` needs a document session.
 :::
 
+### In a Batch Query <Badge type="tip" text="10.2" /> {#tag-queries-in-a-batch}
+
+The read-only tag queries are in the [batch query](/documents/querying/batched-queries) API too, so they can share a
+round trip with other loads, from a query session or a document session:
+
+```cs
+var batch = session.CreateBatchQuery();
+var events = batch.Events.QueryByTags(new EventTagQuery().Or<StudentId>(studentId));
+var enrollment = batch.Events.AggregateByTags<StudentCourseEnrollment>(
+    new EventTagQuery().Or<StudentId>(studentId).Or<CourseId>(courseId));
+var exists = batch.Events.EventsExist(new EventTagQuery().Or<CourseId>(courseId));
+await batch.Execute();
+```
+
+They read what `QueryByTagsAsync` and `AggregateByTagsAsync` read. Unlike `batch.Events.FetchForWritingByTags<T>()`,
+they add nothing for `SaveChangesAsync()` to check. The batch has no `includeTags` overload.
+
 ### Reading Each Event's Tags <Badge type="tip" text="10.0" /> {#reading-each-events-tags}
 
 An event read back from the store has a null `IEvent.Tags` by default, even one a tag query selected. Ask for the tags
