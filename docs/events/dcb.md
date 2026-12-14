@@ -1259,7 +1259,6 @@ without `ForAggregate()`, because a room number or other value spread over many 
 
 An event appended to a boundary with no tags of its own gets them by inference. Marten looks for public properties whose type is exactly a registered tag type, and tags the event with each value it finds. Inference only runs on the `IEventBoundary` path. An event with no tags that infers none is refused, because a boundary has no stream to put it in. For ordinary appends, use `WithTag` or a [tag rule](#tag-rules).
 
-
 ### A Tag Type That Is a Stream Identity <Badge type="tip" text="10.2" /> {#stream-identity-tags}
 
 When a tag's value **is** the identity of a stream, say so when you register it, and every event a boundary appends with
