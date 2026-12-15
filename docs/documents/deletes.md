@@ -99,6 +99,10 @@ never actually deleted out of the database. Rather, a `mt_deleted` field is mark
 field is updated with the transaction timestamp. If a document type is "soft deleted," Marten will automatically filter out
 documents marked as _deleted_ unless you explicitly state otherwise in the Linq `Where` clause.
 
+Deleting a document that is already soft deleted is a no-op <Badge type="tip" text="10.3" />. Whether by id, by document
+or through `DeleteWhere()`, the soft delete only touches rows that aren't deleted yet, so `mt_deleted_at` keeps the time
+of the first deletion. Before 10.3, a repeated delete moved `mt_deleted_at` forward.
+
 ### Configuring a Document Type as Soft Deleted
 
 You can direct Marten to make a document type soft deleted by either marking the class with an attribute:
@@ -562,7 +566,8 @@ Implementing `ISoftDeleted` on your document means that:
 * The `IsDeleted` and `DeletedAt` properties will reflect the database state any time
   you load a document of a type that is configured as soft-deleted
 * Those same properties will be updated when you delete a document that is in memory
-  if you call `IDocumentSession.Delete<T>(T document)`
+  if you call `IDocumentSession.Delete<T>(T document)`, unless the document is already marked
+  as deleted, in which case `DeletedAt` keeps its first value, just like the database row
 
 Any document type that implements `ISoftDeleted` will automatically be configured as
 soft-deleted by Marten when a `DocumentStore` is initialized.

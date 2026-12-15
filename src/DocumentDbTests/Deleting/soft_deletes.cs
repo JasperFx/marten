@@ -883,6 +883,30 @@ public class soft_deletes: StoreContext<SoftDeletedFixture>, IClassFixture<SoftD
         loadedDoc.Deleted.ShouldBeTrue();
         loadedDoc.DeletedAt.ShouldNotBeNull();
     }
+
+    /// <summary>
+    ///     #6313: the database keeps the first <c>mt_deleted_at</c> on a repeated soft delete, so the in-memory
+    ///     <see cref="ISoftDeleted.DeletedAt" /> must not move either, or the object disagrees with its row.
+    /// </summary>
+    [Fact]
+    public async Task repeated_delete_does_not_move_ISoftDeleted_DeletedAt_on_in_memory_document()
+    {
+        var doc = new SoftDeletedDocument { Id = "restamp-in-memory" };
+        theSession.Store(doc);
+        await theSession.SaveChangesAsync();
+
+        theSession.Delete(doc);
+        await theSession.SaveChangesAsync();
+
+        var first = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        doc.DeletedAt = first;
+
+        theSession.Delete(doc);
+        await theSession.SaveChangesAsync();
+
+        doc.Deleted.ShouldBeTrue();
+        doc.DeletedAt.ShouldBe(first);
+    }
 }
 
 public class soft_deletes_with_partitioning: OneOffConfigurationsContext, IAsyncLifetime
@@ -1587,6 +1611,44 @@ public class soft_deletes_with_partitioning: OneOffConfigurationsContext, IAsync
         });
 
         #endregion
+    }
+
+    /// <summary>
+    ///     #6313 on a table list-partitioned by <c>mt_deleted</c>, through a sub-class: a soft delete of a row that
+    ///     is already deleted must not re-stamp <c>mt_deleted_at</c>. The row sits in the deleted partition here, and
+    ///     the sub-class delete goes through the hierarchy root's storage.
+    /// </summary>
+    [Fact]
+    public async Task repeated_soft_delete_of_a_sub_class_keeps_deleted_at_on_a_partitioned_table()
+    {
+        var planted = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var admin = new AdminUser { UserName = "restamp-partitioned" };
+
+        theSession.Store(admin);
+        await theSession.SaveChangesAsync();
+
+        theSession.Delete(admin);
+        await theSession.SaveChangesAsync();
+
+        var table = theStore.Options.Storage.MappingFor(typeof(User)).TableName;
+        await using (var conn = theStore.Storage.Database.CreateConnection())
+        {
+            await conn.OpenAsync();
+            await conn.CreateCommand($"update {table} set mt_deleted_at = :at where id = :id")
+                .With("at", planted.UtcDateTime).With("id", admin.Id).ExecuteNonQueryAsync();
+        }
+
+        theSession.Delete<AdminUser>(admin.Id);
+        await theSession.SaveChangesAsync();
+
+        await using (var conn = theStore.Storage.Database.CreateConnection())
+        {
+            await conn.OpenAsync();
+            var raw = await conn.CreateCommand($"select mt_deleted_at from {table} where id = :id")
+                .With("id", admin.Id).ExecuteScalarAsync();
+            var deletedAt = raw is DateTimeOffset offset ? offset : new DateTimeOffset((DateTime)raw!, TimeSpan.Zero);
+            deletedAt.ToUniversalTime().ShouldBe(planted);
+        }
     }
 }
 
