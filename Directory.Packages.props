@@ -1366,9 +1366,12 @@
              partitioned mt_events can go back to unpartitioned (blue_green_side_effect_gate no longer works around it).
            * Sequential Guid ids through JasperFx's SequentialGuid, with IGuidGenerator overloads. Marten's closed-shape
              registrations pass SequentialGuid.PostgresOrder explicitly. -->
-    <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.1.0" />
-    <PackageVersion Include="Weasel.Postgresql" Version="10.1.0" />
-    <PackageVersion Include="Weasel.Storage" Version="10.1.0" />
+    <!-- Weasel 10.2.0 (from 10.1.0). weasel#948 (PR weasel#949): DocumentStorageDescriptor.BindsStreamVersionTenant,
+         which the closed-shape builder sets so the inline snapshot's existing-row stream-version lookups bind the tenant
+         and prune mt_streams partitions (#6317). -->
+    <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.2.0" />
+    <PackageVersion Include="Weasel.Postgresql" Version="10.2.0" />
+    <PackageVersion Include="Weasel.Storage" Version="10.2.0" />
     <PackageVersion Include="WolverineFx.Marten" Version="4.2.0" />
     <!-- The whole test suite is on xunit v3. VSTest stays the execution mode, so the
          Nuke targets and the GitHub workflows are unaffected. -->
