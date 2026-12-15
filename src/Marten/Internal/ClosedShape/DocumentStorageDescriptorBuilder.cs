@@ -314,7 +314,15 @@ internal static class DocumentStorageDescriptorBuilder
             // #4821 INC-4: the moved (Weasel.Storage) operations consume Marten's Postgres
             // exception transform + missing-document exception through descriptor seams.
             exceptionTransform: MartenOperationExceptionTransform.Instance,
-            createMissingDocumentException: static (docType, id) => new Marten.Exceptions.NonExistentDocumentException(docType, id));
+            createMissingDocumentException: static (docType, id) => new Marten.Exceptions.NonExistentDocumentException(docType, id))
+        {
+            // #6317 (weasel#948): the existing-row stream-version lookups bind the tenant as a parameter rather
+            // than referencing {table}.tenant_id, so PostgreSQL prunes mt_streams to the one tenant partition at
+            // plan time under UseTenantPartitionedEvents. Weasel binds the extra slot only with this flag on, and
+            // only when UseVersionFromMatchingStream and IsConjoined both hold, which is exactly when the SQL
+            // built by BuildUpsertOrOverwriteSql and BuildUpdateSql below carries it.
+            BindsStreamVersionTenant = true
+        };
     }
 
     /// <summary>
@@ -441,14 +449,15 @@ internal static class DocumentStorageDescriptorBuilder
         var versionColumn = Marten.Schema.SchemaConstants.VersionColumn;
         var conflictKey = BuildConflictKey(mapping);
 
-        // The ON CONFLICT branch reads existing-row columns directly via
-        // {table}.id / {table}.tenant_id, so when UseVersionFromMatchingStream
-        // is set we wire the stream subquery to those qualified names rather
-        // than rebinding new ? slots.
+        // The ON CONFLICT branch reads the existing row's id directly via
+        // {table}.id. The tenant is bound as a ? slot instead (#6317): a column
+        // reference cannot prune mt_streams partitions at plan time, so under
+        // UseTenantPartitionedEvents every tenant's partition was planned. The
+        // conflict target is (tenant_id, id), so the bound tenant is always the
+        // conflicting row's. Weasel binds it between the two revision slots of
+        // each subquery (DocumentStorageDescriptor.BindsStreamVersionTenant).
         var streamIdExpr = $"{table}.id";
-        var streamTenantExpr = isConjoined
-            ? $"{table}.{Marten.Storage.Metadata.TenantIdColumn.Name}"
-            : null;
+        var streamTenantExpr = isConjoined ? "?" : null;
 
         var updateAssignments = new List<string>(1 + binders.Count) { "data = excluded.data" };
         foreach (var b in binders)
@@ -553,13 +562,12 @@ internal static class DocumentStorageDescriptorBuilder
         var table = mapping.TableName.QualifiedName;
         var versionColumn = Marten.Schema.SchemaConstants.VersionColumn;
 
-        // UPDATE operates on the existing row; reference its id / tenant_id
-        // by qualified column name when we need them in the stream-version
-        // subquery, no extra ? slots needed.
+        // UPDATE operates on the existing row; reference its id by qualified
+        // column name in the stream-version subquery. The tenant is a bound ?
+        // slot (#6317), as in the upsert's ON CONFLICT branch, so mt_streams
+        // partitions prune at plan time.
         var streamIdExpr = $"{table}.id";
-        var streamTenantExpr = isConjoined
-            ? $"{table}.{Marten.Storage.Metadata.TenantIdColumn.Name}"
-            : null;
+        var streamTenantExpr = isConjoined ? "?" : null;
 
         var setAssignments = new List<string>(1 + binders.Count) { "data = ?" };
         foreach (var b in binders)
