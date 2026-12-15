@@ -240,6 +240,54 @@ public class single_tag_projections: OneOffConfigurationsContext
     }
 
     [Fact]
+    public async Task a_single_tag_projection_and_an_aggregate_by_tag_document_in_one_composite()
+    {
+        StoreOptions(opts =>
+        {
+            #region sample_marten_single_tag_projection_in_a_composite
+
+            opts.Events.RegisterTagType<RoomNumber>("room");
+
+            // The composite reads the stored tags back for its tag-grouped members
+            opts.Projections.CompositeProjectionFor("rooms", composite =>
+            {
+                composite.Add<RoomProjection>();
+                composite.Snapshot<Housekeeping>();
+            });
+
+            #endregion
+        });
+
+        #region sample_marten_tagging_events_for_a_single_tag_projection
+
+        await using var session = theStore.LightweightSession();
+
+        // Each event is in a stream of its own; the RoomNumber tag says which room it is about
+        var booking = session.Events.BuildEvent(new RoomBooked(3));
+        booking.WithTag(new RoomNumber(101));
+        session.Events.StartStream(Guid.NewGuid(), booking);
+
+        // One cleaning round covers two rooms, so it folds into both rooms' documents
+        var cleaning = session.Events.BuildEvent(new RoomCleaned());
+        cleaning.WithTag(new RoomNumber(101), new RoomNumber(102));
+        session.Events.StartStream(Guid.NewGuid(), cleaning);
+
+        await session.SaveChangesAsync();
+
+        #endregion
+
+        using var daemon = await theStore.BuildProjectionDaemonAsync();
+        await daemon.StartAllAsync();
+        await theStore.WaitForNonStaleProjectionDataAsync(Generous);
+
+        var room = (await loadAsync<Room>(101)).ShouldNotBeNull();
+        room.Nights.ShouldBe(3);
+        room.Cleanings.ShouldBe(1);
+
+        (await loadAsync<Housekeeping>(101)).ShouldNotBeNull().Cleanings.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task rebuilding_one_tag_value_of_an_inline_projection()
     {
         StoreOptions(opts =>
@@ -315,7 +363,13 @@ public class single_tag_projections: OneOffConfigurationsContext
         StoreOptions(opts =>
         {
             registerTags(opts);
+
+            #region sample_marten_registering_an_async_single_tag_projection
+
+            // The async daemon reads each event's stored RoomNumber tags back to group it
             opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Async);
+
+            #endregion
         });
 
         await seedAsync();

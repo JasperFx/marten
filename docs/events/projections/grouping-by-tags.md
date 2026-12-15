@@ -85,6 +85,12 @@ session.Events.StartStream(Guid.NewGuid(), fee);
 Tagging an event with two values of one tag type needs the default `DcbStorageMode.TagTables` storage. `HStore` mode
 refuses an event that carries two values of one tag type.
 
+::: tip
+When the tag is a projection's only grouping, as it is for `AccountBalanceProjection`, a
+[`SingleTagProjection`](/events/projections/single-tag-projections) <Badge type="tip" text="10.2" /> declares the
+`IdentityFromTag<TTag>()` for you and adds `Advanced.RebuildSingleTagAsync<T>()` for rebuilding one tag value's document.
+:::
+
 ## Why Not an `Identity()` Delegate?
 
 You could write the same projection with `Identity<TEvent>(e => e.Account)` delegates:

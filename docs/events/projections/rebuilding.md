@@ -371,6 +371,10 @@ When the document is written by an **asynchronous** single-stream projection, Ma
 
 Inline and live projections always take the third path, since there is no shard to race.
 
+A document kept by a [single tag projection](/events/projections/single-tag-projections) is keyed by a tag value rather
+than a stream, so rebuild it with `Advanced.RebuildSingleTagAsync<T>(tagValue)` <Badge type="tip" text="10.2" />,
+which takes the same three paths. See [Rebuilding One Tag Value's Document](/events/projections/single-tag-projections#rebuilding-one-tag-value).
+
 You can also rebuild one identity through a running daemon directly. It works for any single-stream projection the
 daemon runs, and for a multi-stream projection that Marten can find one identity's events for: one grouped with
 `IdentityFromStream<TEvent>()` or [`IdentityFromTag<TTag>()`](/events/projections/grouping-by-tags), or one with

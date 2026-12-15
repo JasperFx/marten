@@ -113,7 +113,8 @@ Marten supplies these main recipes for constructing projections.
 
 1. [Single Stream Projections](/events/projections/aggregate-projections) combine events from a single stream into a single view.
 2. [Multi Stream Projections](/events/projections/multi-stream-projections) are a specialized form of projection that allows you to aggregate a view against arbitrary groupings of events across streams,
-   including [grouping by DCB tags](/events/projections/grouping-by-tags).
+   including [grouping by DCB tags](/events/projections/grouping-by-tags) and
+   [single tag projections](/events/projections/single-tag-projections), one document per value of a DCB tag.
 3. [Event Projections](/events/projections/event-projections) are a recipe for building projections that create or delete one or more documents for a single event
 4. [Explicit Aggregations](/events/projections/explicit) are a recipe for building aggregate projections that require more logic than
    can be accomplished with the conventional methods. Example usages are soft-deleted aggregate documents that maybe be recreated later or
