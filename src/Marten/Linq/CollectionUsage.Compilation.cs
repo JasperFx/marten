@@ -913,6 +913,11 @@ public partial class CollectionUsage
         EnsureJoinKeyInCte(outerStatement, outerStorage, outerKeyMember.TypedLocator);
         EnsureJoinKeyInCte(innerStatement, innerStorage, innerKeyMember.TypedLocator);
 
+        // #6318: the join's projection, OrderBy() and GroupBy() read a side's Id as <cte>.id, so both CTEs
+        // select d.id even when QueryOnly storage leaves it out
+        EnsureJoinKeyInCte(outerStatement, outerStorage, "d.id");
+        EnsureJoinKeyInCte(innerStatement, innerStorage, "d.id");
+
         // Replace d. prefix with CTE aliases for the ON clause
         var outerKeyLocator = outerKeyMember.TypedLocator.Replace("d.", outerCteAlias + ".");
         var innerKeyLocator = innerKeyMember.TypedLocator.Replace("d.", innerCteAlias + ".");
