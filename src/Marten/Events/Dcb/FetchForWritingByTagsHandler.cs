@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Text;
 using System.Collections.Generic;
 using System.Data.Common;
 using System.IO;
@@ -281,6 +282,16 @@ internal static class DcbBoundaryEventsSql
     public static void WriteWhere(ICommandBuilder builder, EventGraph events, EventTagQuery query, string tenantId,
         string[]? eventTypeNames)
     {
+        WriteWhere(builder, events, query, tenantId, eventTypeNames, excludeSkipped: true);
+    }
+
+    /// <param name="excludeSkipped">
+    /// #6314: false only for the conflict diagnostic, which looks for the event that moved a tag's version,
+    /// skipped or not. Every read leaves skipped events out.
+    /// </param>
+    public static void WriteWhere(ICommandBuilder builder, EventGraph events, EventTagQuery query, string tenantId,
+        string[]? eventTypeNames, bool excludeSkipped)
+    {
         builder.Append(" where ");
         if (events.DcbStorageMode == DcbStorageMode.HStore)
         {
@@ -302,6 +313,11 @@ internal static class DcbBoundaryEventsSql
         // #5677: archived events are excluded, as in every other event query
         builder.Append(" and e.is_archived = false");
 
+        if (excludeSkipped)
+        {
+            WriteNotSkipped(builder, events);
+        }
+
         // If the aggregator has event type filtering, apply it to limit the returned events
         if (eventTypeNames != null)
         {
@@ -311,6 +327,32 @@ internal static class DcbBoundaryEventsSql
             builder.Append(")");
         }
     }
+
+    /// <summary>
+    /// #6314: <c> and e.is_skipped = false</c> when skipped events are left out
+    /// (<see cref="EventGraph.EnableEventSkippingInProjectionsOrSubscriptions" />). Every DCB read (tag queries,
+    /// <c>AggregateByTagsAsync</c>, the <c>FetchForWritingByTags</c> fold, <c>EventsExistAsync</c>) treats a skipped
+    /// event as absent, as <c>FetchForWriting</c> (#6302), the Live plans and the daemon do. The boundary's conflict
+    /// check is the tag version side table, which this does not touch.
+    /// </summary>
+    public static void WriteNotSkipped(ICommandBuilder builder, EventGraph events)
+    {
+        if (events.EnableEventSkippingInProjectionsOrSubscriptions)
+        {
+            builder.Append(NotSkippedSql);
+        }
+    }
+
+    /// <inheritdoc cref="WriteNotSkipped(ICommandBuilder, EventGraph)" />
+    public static void WriteNotSkipped(StringBuilder sb, EventGraph events)
+    {
+        if (events.EnableEventSkippingInProjectionsOrSubscriptions)
+        {
+            sb.Append(NotSkippedSql);
+        }
+    }
+
+    private const string NotSkippedSql = " and e.is_skipped = false";
 
     /// <summary>How many of the events a boundary read are still there.</summary>
     public static void WriteCount(ICommandBuilder builder, EventGraph events, DcbBoundaryRead read)

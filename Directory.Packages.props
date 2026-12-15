@@ -984,19 +984,21 @@
          aggregate version-member rule, replaces DocumentMapping's own copy (#6230's StreamVersionMember). Also
          ProjectionCoordinatorBase logs a failed lock attempt at Warning (jasperfx#1409) and a pause-time cancellation at
          Debug (jasperfx#1425), and the aggregate evolver generator analyses every aggregate parameter (jasperfx#1423). -->
-    <PackageVersion Include="JasperFx" Version="3.26.0" />
-    <PackageVersion Include="JasperFx.Events" Version="3.26.0" />
+    <!-- JasperFx 3.27.0 (from 3.26.0). jasperfx#1427: Event Model keyed reads and a declarable view lifecycle. No Marten
+         code change; taken so Marten 10.3.0 ships on the same JasperFx as Wolverine 7.2. -->
+    <PackageVersion Include="JasperFx" Version="3.27.0" />
+    <PackageVersion Include="JasperFx.Events" Version="3.27.0" />
     <!-- Test-only (CoreTests): the Dynamic LINQ criteria engine jasperfx#1421 moved out of JasperFx. CoreTests runs the
          document diagnostics criteria tests and calls System.Linq.Dynamic.Core directly, and does not reference
          Marten.Testing, which gets the engine through JasperFx.Events.ComplianceTests. Marten itself never references it. -->
-    <PackageVersion Include="JasperFx.DynamicLinq" Version="3.26.0" />
+    <PackageVersion Include="JasperFx.DynamicLinq" Version="3.27.0" />
     <!--
       The shared cross-store event sourcing compliance suites (#5116). Source-only package: the
       suites compile inside EventSourcingTests so JasperFx's aggregate source generator can bind
       Marten's own session types. Marten.Testing needs it too because MartenComplianceFixture,
       which closes the seam, lives beside the rest of the harness.
     -->
-    <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.26.0" />
+    <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.27.0" />
     <!--
       No longer ahead of the rest of the JasperFx line. As of the 2.59.0 bump (marten#5305) the
       whole family moves together, and this note is kept for the history below. This package is
@@ -1015,11 +1017,11 @@
       which does not care how the instance was constructed. The generator is otherwise byte-identical
       from 2.38.0 through 2.42.0, so this is an isolated swap of that one fix.
     -->
-    <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.26.0">
+    <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.27.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageVersion>
-    <PackageVersion Include="JasperFx.SourceGenerator" Version="3.26.0" />
+    <PackageVersion Include="JasperFx.SourceGenerator" Version="3.27.0" />
     <PackageVersion Include="Jil" Version="3.0.0-alpha2" />
     <PackageVersion Include="Lamar" Version="7.1.1" />
     <PackageVersion Include="Lamar.Microsoft.DependencyInjection" Version="15.0.0" />
@@ -1364,9 +1366,12 @@
              partitioned mt_events can go back to unpartitioned (blue_green_side_effect_gate no longer works around it).
            * Sequential Guid ids through JasperFx's SequentialGuid, with IGuidGenerator overloads. Marten's closed-shape
              registrations pass SequentialGuid.PostgresOrder explicitly. -->
-    <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.1.0" />
-    <PackageVersion Include="Weasel.Postgresql" Version="10.1.0" />
-    <PackageVersion Include="Weasel.Storage" Version="10.1.0" />
+    <!-- Weasel 10.2.0 (from 10.1.0). weasel#948 (PR weasel#949): DocumentStorageDescriptor.BindsStreamVersionTenant,
+         which the closed-shape builder sets so the inline snapshot's existing-row stream-version lookups bind the tenant
+         and prune mt_streams partitions (#6317). -->
+    <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.2.0" />
+    <PackageVersion Include="Weasel.Postgresql" Version="10.2.0" />
+    <PackageVersion Include="Weasel.Storage" Version="10.2.0" />
     <PackageVersion Include="WolverineFx.Marten" Version="4.2.0" />
     <!-- The whole test suite is on xunit v3. VSTest stays the execution mode, so the
          Nuke targets and the GitHub workflows are unaffected. -->

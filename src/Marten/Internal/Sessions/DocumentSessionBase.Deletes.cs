@@ -30,7 +30,10 @@ public abstract partial class DocumentSessionBase
         var deletion = documentStorage.DeleteForDocument(entity, TenantId);
         _workTracker.Add(deletion);
 
-        if (entity is ISoftDeleted softDeleted)
+        // #6313: a soft delete of a document that is already deleted is a no-op in the database (the statement
+        // skips rows with mt_deleted = true), so it leaves the in-memory DeletedAt alone too, rather than the
+        // object disagreeing with the row.
+        if (entity is ISoftDeleted { Deleted: false } softDeleted)
         {
             softDeleted.Deleted = true;
             softDeleted.DeletedAt = DateTimeOffset.UtcNow;
