@@ -10,6 +10,7 @@ using JasperFx;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using JasperFx.Descriptors;
+using JasperFx.Events.Aggregation;
 using Marten.Exceptions;
 using Marten.Internal;
 using Marten.Linq.Members;
@@ -254,28 +255,15 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
         }
     }
 
-    // Mirrors JasperFx.Events.Aggregation.AggregateVersioning<T>: a writable int or long property, or an int or long
-    // field, marked with an IVersionAttribute first; otherwise the one named "version" without [JasperFxIgnore]
-    [UnconditionalSuppressMessage("Trimming", "IL2070",
+    // #6230. The aggregate version-member rule is JasperFx's own (jasperfx#1403): a writable int or long property, or
+    // an int or long field, marked with an IVersionAttribute first; otherwise the one named "version" without
+    // [JasperFxIgnore]. VersionMemberFor carries [DynamicallyAccessedMembers] for those members; DocumentType is not
+    // annotated, so the requirement is suppressed here exactly as the hand-rolled copy suppressed IL2070 before.
+    [UnconditionalSuppressMessage("Trimming", "IL2067",
         Justification = "The document type of a registered aggregate projection is preserved by its registration, as AggregateVersioning<T> assumes for the same members.")]
     private static MemberInfo? findAggregateVersionMember(Type documentType)
     {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-
-        var props = documentType.GetProperties(flags)
-            .Where(x => x.CanWrite)
-            .Where(x => x.PropertyType == typeof(int) || x.PropertyType == typeof(long))
-            .OfType<MemberInfo>();
-
-        var fields = documentType.GetFields(flags)
-            .Where(x => x.FieldType == typeof(int) || x.FieldType == typeof(long))
-            .OfType<MemberInfo>();
-
-        var members = props.Concat(fields).ToArray();
-
-        return members.FirstOrDefault(x => x.GetCustomAttributes().OfType<IVersionAttribute>().Any())
-               ?? members.FirstOrDefault(x =>
-                   x.Name.EqualsIgnoreCase("version") && !x.HasAttribute<JasperFxIgnoreAttribute>());
+        return AggregateVersioning.VersionMemberFor(documentType);
     }
 
     public HiloSettings HiloSettings
