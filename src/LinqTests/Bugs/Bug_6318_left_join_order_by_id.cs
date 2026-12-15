@@ -19,6 +19,12 @@ public sealed record Bug6318Row(Bug6318Item Item, string? ParentCode);
 
 public sealed record Bug6318ChildRow(string Code, Guid? ChildId);
 
+public sealed record Bug6318Touched(Guid ItemId, string By);
+
+public sealed record Bug6318TouchRow(string Code, string By);
+
+public sealed record Bug6318EventRow(string Code, Guid EventId);
+
 // #6318: ordering joined rows by a side's Id referenced <cte>.id, a column the side's CTE did not select
 public class Bug_6318_left_join_order_by_id: BugIntegrationContext
 {
@@ -89,5 +95,39 @@ public class Bug_6318_left_join_order_by_id: BugIntegrationContext
 
         rows.Where(r => r.ChildId != null).Select(r => r.ChildId)
             .ShouldBe(_items.Where(x => x.ParentId != null).Select(x => (Guid?)x.Id).Order());
+    }
+
+    [Fact]
+    public async Task join_to_raw_event_data_keyed_on_an_event_member()
+    {
+        await Seed();
+        theSession.Events.StartStream(Guid.NewGuid(), new Bug6318Touched(_items[1].Id, "Ann"));
+        await theSession.SaveChangesAsync();
+
+        // event storage names its columns without the d. prefix, so the CTE must not select id twice
+        var rows = await _query.Query<Bug6318Item>()
+            .Join(_query.Events.QueryRawEventDataOnly<Bug6318Touched>(), c => c.Id, e => e.ItemId,
+                (c, e) => new Bug6318TouchRow(c.Code, e.By))
+            .OrderBy(r => r.Code)
+            .ToListAsync();
+
+        rows.ShouldBe([new Bug6318TouchRow("1700", "Ann")]);
+    }
+
+    [Fact]
+    public async Task join_to_raw_events_keyed_on_a_column()
+    {
+        await Seed();
+        theSession.Events.StartStream(_items[2].Id, new Bug6318Touched(_items[2].Id, "Bo"));
+        await theSession.SaveChangesAsync();
+
+        // the key and the ordering read event columns, which event storage lists without the d. prefix
+        var rows = await _query.Query<Bug6318Item>()
+            .Join(_query.Events.QueryAllRawEvents(), c => c.Id, e => e.StreamId,
+                (c, e) => new Bug6318EventRow(c.Code, e.Id))
+            .OrderBy(r => r.EventId)
+            .ToListAsync();
+
+        rows.Select(r => r.Code).ShouldBe(["17"]);
     }
 }

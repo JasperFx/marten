@@ -1770,7 +1770,9 @@ public partial class CollectionUsage
         var selectClause = statement.SelectClause;
         var currentFields = selectClause.SelectFields();
 
-        if (currentFields.Contains(keyLocator))
+        // event storage lists its columns without the d. prefix ("stream_id"); selecting d.stream_id again
+        // made the CTE's column ambiguous (42702)
+        if (currentFields.Any(x => x == keyLocator || "d." + x == keyLocator))
         {
             return;
         }
