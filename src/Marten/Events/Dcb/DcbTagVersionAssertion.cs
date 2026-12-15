@@ -336,7 +336,8 @@ internal class DcbTagVersionAssertion: IStorageOperation
                 builder.Append("select e.seq_id, e.type from ");
                 builder.Append(_events.DatabaseSchemaName);
                 builder.Append(".mt_events e");
-                DcbBoundaryEventsSql.WriteWhere(builder, _events, EventTagQuery.FromConditions(moved), tenantId, null);
+                DcbBoundaryEventsSql.WriteWhere(builder, _events, EventTagQuery.FromConditions(moved), tenantId, null,
+                    excludeSkipped: false);
                 builder.Append(" and e.seq_id > ");
                 builder.AppendParameter(conflict.LastSeenSequence);
                 builder.Append(" order by e.seq_id limit 1");

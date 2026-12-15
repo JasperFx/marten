@@ -158,6 +158,7 @@ internal partial class QueryEventStore
 
         // #5677: archived events are excluded, as in every other event query
         sb.Append(" and e.is_archived = false");
+        DcbBoundaryEventsSql.WriteNotSkipped(sb, _store.Events);
 
         // If the aggregator has event type filtering, apply it to limit the returned events
         if (aggregatorEventTypeNames is { Length: > 0 })

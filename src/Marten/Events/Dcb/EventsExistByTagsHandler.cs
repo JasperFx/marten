@@ -51,6 +51,7 @@ internal class EventsExistByTagsHandler: IQueryHandler<bool>
 
             // #5677: archived events are excluded, as in every other event query
             builder.Append(" and e.is_archived = false");
+            DcbBoundaryEventsSql.WriteNotSkipped(builder, _store.Events);
 
             builder.Append(" limit 1)");
             return;
@@ -143,6 +144,7 @@ internal class EventsExistByTagsHandler: IQueryHandler<bool>
         }
 
         builder.Append(" and e.is_archived = false");
+        DcbBoundaryEventsSql.WriteNotSkipped(builder, _store.Events);
 
         builder.Append(" limit 1)");
     }
