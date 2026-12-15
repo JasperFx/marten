@@ -710,6 +710,10 @@ events and the appends, is in [A Projected Document per Tag Value](/events/dcb#p
 also exact, so the daemon can park, replay or rebuild one document at a time. See
 [Grouping Multi-Stream Projections by Tags](/events/projections/grouping-by-tags).
 
+When the tag is the projection's only grouping, [`SingleTagProjection<TDoc, TTag, TId>`](/events/projections/single-tag-projections)
+<Badge type="tip" text="10.2" /> declares `IdentityFromTag<TTag>()` for you, and an `[AggregateByTag]` document does
+without a projection class at all.
+
 ## Custom Grouper
 
 ::: warning

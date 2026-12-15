@@ -549,5 +549,8 @@ composite batch, so any entity the upstream just produced is reachable by id reg
   so an error applying an event in the async daemon pauses the whole composite
 * An aggregate inside a composite projection can't own a [natural key](/events/natural-keys#composite-projections);
   building the `DocumentStore` throws an `InvalidProjectionException` if one does
+* Members grouped by a DCB tag (`IdentityFromTag()` projections, [single tag projections](/events/projections/single-tag-projections)
+  and `[AggregateByTag]` snapshots) receive their events from Marten 10.2 on, when the composite started reading the
+  stored tags back. Before that they silently got none
 
 Any other questions? You might have to reach out to the Marten team via Discord.
