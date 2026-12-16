@@ -60,6 +60,24 @@ public class Bug6332BareRoomConverter: System.Text.Json.Serialization.JsonConver
         => writer.WriteNumberValue(value.Value);
 }
 
+[StjConverter(typeof(Bug6332RegisteredEmailConverter))]
+public readonly record struct Bug6332RegisteredEmail(string Value);
+
+public class Bug6332RegisteredEmailConverter: System.Text.Json.Serialization.JsonConverter<Bug6332RegisteredEmail>
+{
+    public override Bug6332RegisteredEmail Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        => new(reader.GetString()!);
+
+    public override void Write(Utf8JsonWriter writer, Bug6332RegisteredEmail value, JsonSerializerOptions options)
+        => writer.WriteStringValue(value.Value);
+}
+
+public class Bug6332Subscriber
+{
+    public Guid Id { get; set; }
+    public Bug6332RegisteredEmail Email { get; set; }
+}
+
 // No converter: stored as {"Value": "a@b.com"}
 public readonly record struct Bug6332PlainEmail(string Value);
 
@@ -222,19 +240,29 @@ public class Bug_6332_strong_typed_value_equality: BugIntegrationContext
     [Fact]
     public async Task a_registered_value_type_still_queries_as_its_value()
     {
-        await storeGuestsAsync(opts =>
+        // Its own type: RegisterValueType also teaches the process-wide PostgresqlProvider the type's column type,
+        // which would change how every other store in this test process treats Bug6332BareEmail
+        StoreOptions(opts =>
         {
             opts.UseSystemTextJsonForSerialization();
-            opts.RegisterValueType(typeof(Bug6332BareEmail));
+            opts.RegisterValueType(typeof(Bug6332RegisteredEmail));
         });
 
-        var email = new Bug6332BareEmail("alice@example.com");
-        (await theSession.Query<Bug6332Guest>().Where(x => x.Email == email).ToListAsync())
-            .Select(x => x.Id).ShouldBe([_alice.Id]);
+        var alice = new Bug6332Subscriber { Id = Guid.NewGuid(), Email = new("alice@example.com") };
+        var bob = new Bug6332Subscriber { Id = Guid.NewGuid(), Email = new("bob@example.com") };
+        theSession.Store(alice, bob);
+        await theSession.SaveChangesAsync();
+
+        var json = await theSession.Json.FindByIdAsync<Bug6332Subscriber>(alice.Id);
+        json.ShouldNotContain("\"Value\"");
+
+        var email = new Bug6332RegisteredEmail("alice@example.com");
+        (await theSession.Query<Bug6332Subscriber>().Where(x => x.Email == email).ToListAsync())
+            .Select(x => x.Id).ShouldBe([alice.Id]);
 
         // Registered, it orders as the bare value too
-        (await theSession.Query<Bug6332Guest>().OrderBy(x => x.Email).ToListAsync())
-            .Select(x => x.Id).ShouldBe([_alice.Id, _bob.Id]);
+        (await theSession.Query<Bug6332Subscriber>().OrderBy(x => x.Email).ToListAsync())
+            .Select(x => x.Id).ShouldBe([alice.Id, bob.Id]);
     }
 
     [Fact]
