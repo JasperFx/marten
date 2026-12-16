@@ -60,3 +60,25 @@ var store = DocumentStore.For(opts =>
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L1389-L1402' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_registering_custom_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+## Naming the documents a custom projection writes
+
+A custom projection writes its documents in its own code, so nothing in its registration says what they are. That
+matters twice:
+
+* **Rebuilds.** A rebuild deletes the documents a projection is known to write before it replays the events. For a
+  custom projection that is none, so a rebuild replays onto the documents the last run left behind.
+* **The Event Model.** The store derives one View slice per document a projection writes, which is how
+  `describe-event-model` and Wolverine's `scaffold` know a declared view is built. A custom projection that names nothing
+  gets no slice.
+
+Name the documents at registration, as teardown targets:
+
+```cs
+opts.Projections.Add(new CleaningScheduleProjection(), ProjectionLifecycle.Async, "CleaningSchedule",
+    asyncConfiguration: x => x.DeleteViewTypeOnTeardown<CleaningSchedule>());
+```
+
+A rebuild of the projection now deletes every `CleaningSchedule` first, and the store derives a `CleaningSchedule` View
+slice handled by `CleaningScheduleProjection`. That slice merges with a declared `model.View<CleaningSchedule>()`. See
+[JasperFx/wolverine#6713](https://github.com/JasperFx/wolverine/issues/6713).
