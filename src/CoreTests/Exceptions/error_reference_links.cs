@@ -35,6 +35,7 @@ public class error_reference_links
         yield return [new DefaultTenantUsageDisabledException("Use a tenant."), "default-tenant-usage-disabled-exception"];
         yield return [new InvalidStreamOperationException("not now"), "invalid-stream-operation-exception"];
         yield return [new StreamTypeMissingException(), "stream-type-missing-exception"];
+        yield return [new MandatoryStreamTypeAppendException(Guid.NewGuid()), "stream-type-missing-exception"];
     }
 
     [Theory]

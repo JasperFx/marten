@@ -10,6 +10,7 @@ using Marten.Exceptions;
 using Marten.Testing.Harness;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 using Shouldly;
 using Xunit;
 
@@ -66,6 +67,8 @@ public class mandatory_stream_type_behavior : OneOffConfigurationsContext
     [InlineData(EventAppendMode.Rich, StreamIdentity.AsString)]
     [InlineData(EventAppendMode.Quick, StreamIdentity.AsGuid)]
     [InlineData(EventAppendMode.Quick, StreamIdentity.AsString)]
+    [InlineData(EventAppendMode.QuickWithServerTimestamps, StreamIdentity.AsGuid)]
+    [InlineData(EventAppendMode.QuickWithServerTimestamps, StreamIdentity.AsString)]
     public async Task throw_on_append_with_no_existing_stream(EventAppendMode mode, StreamIdentity identity)
     {
         StoreOptions(opts =>
@@ -75,19 +78,143 @@ public class mandatory_stream_type_behavior : OneOffConfigurationsContext
             opts.Events.UseMandatoryStreamTypeDeclaration = true;
         });
 
-        if (identity == StreamIdentity.AsGuid)
-        {
-            theSession.Events.Append(Guid.NewGuid(), new AEvent());
-        }
-        else
-        {
-            theSession.Events.Append(Guid.NewGuid().ToString(), new AEvent());
-        }
+        object streamId = identity == StreamIdentity.AsGuid ? Guid.NewGuid() : Guid.NewGuid().ToString();
 
-        await Should.ThrowAsync<NonExistentStreamException>(async () =>
+        // A plain Append that declares no aggregate type
+        appendTo(theSession, streamId, new AEvent());
+
+        var ex = await Should.ThrowAsync<NonExistentStreamException>(async () =>
         {
             await theSession.SaveChangesAsync();
         });
+
+        // marten#6325: the message says what actually happened, and does not blame AppendOptimistic or
+        // AppendExclusive, neither of which was called
+        ex.ShouldBeOfType<MandatoryStreamTypeAppendException>();
+        ex.Id.ShouldBe(streamId);
+        ex.Message.ShouldContain($"Event stream '{streamId}' does not exist");
+        ex.Message.ShouldContain(nameof(EventGraph.UseMandatoryStreamTypeDeclaration));
+        ex.Message.ShouldContain("StartStream<T>()");
+        ex.Message.ShouldContain("StreamAction.AggregateType");
+        ex.Message.ShouldNotContain("AppendOptimistic");
+        ex.Message.ShouldNotContain("AppendExclusive");
+
+        // ...and nothing was written
+        await using var query = theStore.QuerySession();
+        (await fetchStateAsync(query, streamId)).ShouldBeNull();
+        (await readStreamTypeColumnAsync(streamId)).ShouldBeNull();
+    }
+
+    /// <summary>
+    ///     marten#6325: an Append whose StreamAction carries an AggregateType has declared its stream type, so
+    ///     under UseMandatoryStreamTypeDeclaration it starts a missing stream (Wolverine's
+    ///     <c>Storage.AppendEvents&lt;T&gt;</c> does exactly this), and the new mt_streams row records that type
+    ///     just as StartStream&lt;T&gt; would.
+    /// </summary>
+    [Theory]
+    [InlineData(EventAppendMode.Rich, StreamIdentity.AsGuid)]
+    [InlineData(EventAppendMode.Rich, StreamIdentity.AsString)]
+    [InlineData(EventAppendMode.Quick, StreamIdentity.AsGuid)]
+    [InlineData(EventAppendMode.Quick, StreamIdentity.AsString)]
+    [InlineData(EventAppendMode.QuickWithServerTimestamps, StreamIdentity.AsGuid)]
+    [InlineData(EventAppendMode.QuickWithServerTimestamps, StreamIdentity.AsString)]
+    public async Task append_with_a_declared_aggregate_type_starts_the_stream(EventAppendMode mode, StreamIdentity identity)
+    {
+        StoreOptions(opts =>
+        {
+            opts.Events.AppendMode = mode;
+            opts.Events.StreamIdentity = identity;
+            opts.Events.UseMandatoryStreamTypeDeclaration = true;
+        });
+
+        object streamId = identity == StreamIdentity.AsGuid ? Guid.NewGuid() : Guid.NewGuid().ToString();
+
+        await using (var session = theStore.LightweightSession())
+        {
+            var action = appendTo(session, streamId, new AEvent(), new BEvent());
+            action.ActionType.ShouldBe(StreamActionType.Append);
+            action.AggregateType = typeof(SimpleAggregate);
+
+            await session.SaveChangesAsync();
+        }
+
+        // The stream type column is written on insert, as StartStream<SimpleAggregate> would write it
+        (await readStreamTypeColumnAsync(streamId)).ShouldBe(theStore.Events.AggregateAliasFor(typeof(SimpleAggregate)));
+
+        await using (var query = theStore.QuerySession())
+        {
+            var state = await fetchStateAsync(query, streamId);
+            state.ShouldNotBeNull();
+            state.Version.ShouldBe(2);
+            state.AggregateType.ShouldBe(typeof(SimpleAggregate));
+        }
+
+        // The stream exists now, so a later undeclared Append is an ordinary append
+        await using (var session = theStore.LightweightSession())
+        {
+            appendTo(session, streamId, new CEvent());
+            await session.SaveChangesAsync();
+        }
+
+        await using (var query = theStore.QuerySession())
+        {
+            var state = await fetchStateAsync(query, streamId);
+            state.ShouldNotBeNull();
+            state.Version.ShouldBe(3);
+            state.AggregateType.ShouldBe(typeof(SimpleAggregate));
+        }
+    }
+
+    [Theory]
+    [InlineData(StreamIdentity.AsGuid)]
+    [InlineData(StreamIdentity.AsString)]
+    public async Task append_optimistic_to_a_missing_stream_still_names_append_optimistic(StreamIdentity identity)
+    {
+        StoreOptions(opts =>
+        {
+            opts.Events.StreamIdentity = identity;
+            opts.Events.UseMandatoryStreamTypeDeclaration = true;
+        });
+
+        var ex = await Should.ThrowAsync<NonExistentStreamException>(async () =>
+        {
+            if (identity == StreamIdentity.AsGuid)
+            {
+                await theSession.Events.AppendOptimistic(Guid.NewGuid(), new AEvent());
+            }
+            else
+            {
+                await theSession.Events.AppendOptimistic(Guid.NewGuid().ToString(), new AEvent());
+            }
+        });
+
+        ex.ShouldNotBeOfType<MandatoryStreamTypeAppendException>();
+        ex.Message.ShouldContain("AppendOptimistic");
+    }
+
+    private static StreamAction appendTo(IDocumentSession session, object streamId, params object[] events)
+    {
+        return streamId is Guid id
+            ? session.Events.Append(id, events)
+            : session.Events.Append((string)streamId, events);
+    }
+
+    private static Task<StreamState?> fetchStateAsync(IQuerySession session, object streamId)
+    {
+        return streamId is Guid id
+            ? session.Events.FetchStreamStateAsync(id)
+            : session.Events.FetchStreamStateAsync((string)streamId);
+    }
+
+    private async Task<string?> readStreamTypeColumnAsync(object streamId)
+    {
+        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            $"select type from {theStore.Events.DatabaseSchemaName}.mt_streams where id = @id", conn);
+        cmd.Parameters.AddWithValue("id", streamId);
+        var value = await cmd.ExecuteScalarAsync();
+        return value is DBNull ? null : (string?)value;
     }
 
     [Theory]
@@ -156,7 +283,8 @@ public class mandatory_stream_type_behavior : OneOffConfigurationsContext
             opts.Connection(builder.Configuration.GetConnectionString("marten"));
 
             // Force users to supply a stream type on StartStream, and disallow
-            // appending events if the stream does not already exist
+            // appending events if the stream does not already exist, unless
+            // the append itself declares the stream type
             opts.Events.UseMandatoryStreamTypeDeclaration = true;
         });
 

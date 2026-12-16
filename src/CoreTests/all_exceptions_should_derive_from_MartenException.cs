@@ -24,7 +24,11 @@ public class all_exceptions_should_derive_from_MartenException
             // catch (JasperFx.Events.DefaultTenantUsageDisabledException) actually catches on Marten --
             // it compiled and silently missed before. Multiple inheritance is not available, so the
             // cross-store catch was chosen over MartenException; see the issue for the tradeoff.
-            typeof(DefaultTenantUsageDisabledException)
+            typeof(DefaultTenantUsageDisabledException),
+            // marten#6325. The mandatory-stream-type refusal of an undeclared Append is still a
+            // JasperFx.Events.NonExistentStreamException, which is what it always threw, so existing
+            // catches (Wolverine's included) keep handling it; only its message is Marten's own.
+            typeof(MandatoryStreamTypeAppendException)
         };
 
         var exceptionTypes = typeof(MartenException).Assembly.GetTypes()
