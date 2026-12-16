@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -275,6 +276,39 @@ public class projection_event_model_source_registration: HostedStoreContext
     }
 
     /// <summary>
+    /// wolverine#6713. A batch IProjection writes its documents in its own code, so registered bare it names
+    /// nothing and the store derives no slice for it. Named as a teardown target at registration, the document is
+    /// among its published types, and the store derives the View slice, handled by the projection.
+    /// </summary>
+    [Fact]
+    public async Task a_batch_projection_naming_its_document_at_registration_derives_a_view_slice()
+    {
+        var host = await StartHostAsync(opts =>
+        {
+            opts.Projections.Add(new SignalBoardProjection(), ProjectionLifecycle.Async, "SignalBoard",
+                asyncConfiguration: x => x.DeleteViewTypeOnTeardown<SignalBoard>());
+        });
+
+        var slice = (await slicesFrom(host.Services)).ShouldHaveSingleItem();
+
+        slice.Name.ShouldBe(nameof(SignalBoard));
+        slice.Pattern.ShouldBe(SlicePattern.View);
+        slice.ProjectionTypes.Select(x => x.Name).ShouldBe([nameof(SignalBoardProjection)]);
+        slice.ReadModelTypes.Select(x => x.Name).ShouldBe([nameof(SignalBoard)]);
+    }
+
+    [Fact]
+    public async Task a_batch_projection_that_names_nothing_derives_no_slice()
+    {
+        var host = await StartHostAsync(opts =>
+        {
+            opts.Projections.Add(new SignalBoardProjection(), ProjectionLifecycle.Async, "SignalBoard");
+        });
+
+        (await slicesFrom(host.Services)).ShouldBeEmpty();
+    }
+
+    /// <summary>
     /// Null is a legal value and means "the default model" — it must not trip the blank guard.
     /// </summary>
     [Fact]
@@ -304,4 +338,25 @@ public class AncillaryTally
     public int Lowered { get; set; }
 
     public void Apply(SignalLowered e) => Lowered++;
+}
+
+public class SignalBoard
+{
+    public Guid Id { get; set; }
+    public string Flag { get; set; } = string.Empty;
+}
+
+/// <summary>A batch projection that writes its documents in its own code (wolverine#6713).</summary>
+public class SignalBoardProjection: Marten.Events.Projections.IProjection
+{
+    public Task ApplyAsync(IDocumentOperations operations, IReadOnlyList<JasperFx.Events.IEvent> events,
+        CancellationToken cancellation)
+    {
+        foreach (var raised in events.Select(x => x.Data).OfType<SignalRaised>())
+        {
+            operations.Store(new SignalBoard { Id = Guid.NewGuid(), Flag = raised.Flag });
+        }
+
+        return Task.CompletedTask;
+    }
 }
