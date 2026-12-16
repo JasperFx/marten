@@ -42,6 +42,7 @@ projection: a `Select()` into an object that SQL can't build is completed on the
 | `==`, `!=`, `>`, `>=`, `<`, `<=`, `&&`, `\|\|` and `!` on members, including members of members (`x.Inner.Number`) and comparisons between two members | [Filtering Documents](/documents/querying/linq/operators#filtering-documents) |
 | Arithmetic and `%` inside a predicate | [Modulo Queries](/documents/querying/linq/operators#modulo-queries) |
 | Boolean members: `x.Flag`, `!x.Flag`, `x.Flag == false` | [Searching with Boolean Flags](/documents/querying/linq/booleans) |
+| `==` and `!=` on a value type you have not registered, compared as the stored JSON, whether its converter writes the bare value or an object | [Value Types Marten Hasn't Been Told About](/documents/identity#unregistered-value-types) |
 | `== null`, `!= null` and `HasValue` | [Searching for NULL Values](/documents/querying/linq/nulls) |
 | Captured variables, including the optional filter `!captured.HasValue \|\| x.Id == captured` | [Optional Filters](/documents/querying/linq/nulls#optional-filters) |
 | A local array, `List<T>` or `HashSet<T>`: `ids.Contains(x.Id)`, a SQL `IN` | [Contains() over a Local Collection](/documents/querying/linq/operators#contains-over-a-local-collection) |
@@ -159,6 +160,7 @@ projection: a `Select()` into an object that SQL can't build is completed on the
 | After `SelectMany()`, a `Select()` into an object followed by `Where()`, `OrderBy()`, `Distinct()` or an aggregate, or a `GroupBy()` of the flattened rows | `BadLinqExpressionException` | Apply the operator before the `Select()` |
 | `DistinctBy()` directly on the documents | `BadLinqExpressionException` | `Select()` first, then `DistinctBy()` |
 | A negative index, `x.Values[-1]` | `BadLinqExpressionException` | Index from the start of the array |
+| `>`, `<` and the other ordering comparisons on a value type you have not registered | `BadLinqExpressionException`, saying what the stored JSON allows | `opts.RegisterValueType(typeof(T))`. See [Value Types Marten Hasn't Been Told About](/documents/identity#unregistered-value-types) |
 | `CompareTo()` compared with anything other than 0 | `BadLinqExpressionException` | Compare the result with 0 |
 | `GroupJoin()` as the last operator | `NotSupportedException` | Follow it with `SelectMany()` |
 | `FullJoin()`, and the join shapes listed under [Join, LeftJoin, RightJoin and FullJoin](/documents/querying/linq/group-join#join-leftjoin-rightjoin-and-fulljoin) | `BadLinqExpressionException` | Query each side and combine in memory, or use `session.QueryAsync<T>(sql)` |
