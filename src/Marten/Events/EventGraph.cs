@@ -953,7 +953,9 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
         // #6235: the shared discovery (jasperfx#1349) keeps the rules Marten's own copy had (#5619, #5649): primitive
         // identities and explicit registrations are left alone, a non-wrapper identity is passed over quietly, and
         // anything else is logged with the explicit RegisterTagType line, never thrown
-        DiscoverTagTypesFrom(Options.Projections.All, logger);
+        // #6331: an identity wrapping a value no tag table can hold is passed over and logged rather than registered
+        DiscoverTagTypesFrom(ProjectionsForTagDiscovery(Options.Projections.All, logger), logger);
+        AssertTagTypesAreSupported();
         warnAboutInlineSideEffects(logger);
     }
 

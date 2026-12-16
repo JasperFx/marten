@@ -147,7 +147,40 @@ public record CourseId(Guid Value);
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/dcb_documentation_samples.cs#L16-L20' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_dcb_tag_type_definitions' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-Supported inner value types: `Guid`, `string`, `int`, `long`, `short`.
+Supported inner value types: `Guid`, `string`, `int`, `long`, `short`. Each tag type gets a tag table whose `value`
+column has the matching PostgreSQL type (`uuid`, `text`, `integer`, `bigint`, `smallint`).
+
+Any other inner type is refused where the tag type is registered: `RegisterTagType<TTag>()`, `RegisterTagType<TTag>(tableSuffix)`
+and `RegisterTagType<TTag, TInner>(unwrapper)` all throw an `InvalidOperationException` while the store is
+being configured. A tag type registered some other way is refused when the `DocumentStore` is built. Earlier versions
+accepted such a tag and only refused it when its tag table was built, usually at host start:
+
+```text
+Unsupported tag value type 'DateOnly' for tag type 'HotelManagement.BookingWeek'. Supported types: string, Guid,
+int, long, short. A tag table keeps the tag's inner value in a column of that type, so wrap one of them instead: a
+day, for example, as its ISO 'yyyy-MM-dd' text or its DateOnly.DayNumber.
+```
+
+[Automatic tag type registration](#automatic-tag-type-registration) never throws, so an aggregate identity that wraps
+an unsupported type is not registered as a tag type, and the store logs a warning with the same message.
+
+`DateOnly`, `DateTime` and `DateTimeOffset` are not supported. A tag value travels to PostgreSQL as text in several
+places (the quick append function's arrays, `hstore` tags in `DcbStorageMode.HStore`, tag value paging), and a date
+written that way depends on the culture and, for `DateTime`, on its `Kind`. Polecat and Fisher refuse them as well.
+A day-bucketed tag, which is a natural DCB key, wraps the date's ISO text instead, which also sorts in date order:
+
+```cs
+// A week's bookings, keyed by its Monday
+public readonly record struct BookingWeek(string Value)
+{
+    public BookingWeek(DateOnly monday): this(monday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) { }
+
+    public DateOnly Monday => DateOnly.ParseExact(Value, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+}
+
+// Two public properties, so name the inner value rather than have Marten infer it
+opts.Events.RegisterTagType<BookingWeek, string>(x => x.Value, "booking_week");
+```
 
 Tags work with both **Rich** and **Quick** append modes (the default is `QuickWithServerTimestamps`). In Rich mode, tags are inserted using pre-assigned sequence numbers. In Quick mode, the `mt_quick_append_events` function writes the tags in the same call that inserts the events: one array parameter per registered tag type with `DcbStorageMode.TagTables`, or one `hstore[]` with `DcbStorageMode.HStore`. Those arrays carry one value of each tag type per event, so with `TagTables`, any further values of the same type on one event are written as follow-up tag rows, found by the event's id. A `StartStream` that does not go through the function (`EventAppendMode.Quick`, archived stream partitioning or strict stream identity) writes all of its tags with follow-up statements found by event id.
 
