@@ -192,24 +192,45 @@ builder.Services.AddMarten(opts =>
     opts.Connection(builder.Configuration.GetConnectionString("marten"));
 
     // Force users to supply a stream type on StartStream, and disallow
-    // appending events if the stream does not already exist
+    // appending events if the stream does not already exist, unless
+    // the append itself declares the stream type
     opts.Events.UseMandatoryStreamTypeDeclaration = true;
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/mandatory_stream_type_behavior.cs#L151-L163' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_usemandatorystreamtypedeclaration' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/mandatory_stream_type_behavior.cs#L279-L292' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_usemandatorystreamtypedeclaration' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 This causes a couple side effects that **force stricter usage of Marten**:
 
 1. Marten will throw a `StreamTypeMissingException` exception if you call a `StartStream()` overload that doesn't include the stream type
-2. Marten will throw a `NonExistentStreamException` if you try to append events to a stream that does not already exist
+2. Marten will throw a `NonExistentStreamException` if you try to append events to a stream that does not already exist,
+   unless the append declares the stream type (see below)
 
 That second effect is the one that surprises people, because it is the **only** place where plain `Append()` is not
 start-or-append. Everywhere else, `Append()` on an unknown stream id quietly starts the stream (see the tip under
-[Appending Events](#appending-events) above); with `UseMandatoryStreamTypeDeclaration` turned on, the stream must have been
-started with a type first. `AppendOptimistic()` and `AppendExclusive()` throw `NonExistentStreamException` for a missing
-stream regardless of this setting — they read the stream's current version before appending, so there has to be one, and they
-look only within the session's tenant.
+[Appending Events](#appending-events) above); with `UseMandatoryStreamTypeDeclaration` turned on, a new stream has to
+declare its type. `StartStream<T>()` declares it, and so does an `Append()` whose `StreamAction` carries an `AggregateType`
+([#6325](https://github.com/JasperFx/marten/issues/6325)):
+
+```cs
+// The stream may not exist yet. Because the append declares its stream type,
+// Marten starts the stream if it is missing, and the new mt_streams row records
+// the Order type exactly as StartStream<Order>() would. If the stream already
+// exists, this is an ordinary append.
+var action = session.Events.Append(orderId, new OrderPlaced(...));
+action.AggregateType = typeof(Order);
+
+await session.SaveChangesAsync();
+```
+
+This is what Wolverine's `Storage.AppendEvents<T>()` side effect does. An `Append()` with no aggregate type that would
+start a stream is still refused when the session is saved, with a `NonExistentStreamException` whose message says that the
+stream does not exist and that `UseMandatoryStreamTypeDeclaration` requires `StartStream<T>()` or a declared aggregate type.
+Nothing from that session is written.
+
+`AppendOptimistic()` and `AppendExclusive()` throw `NonExistentStreamException` for a missing
+stream regardless of this setting, and whether or not a type is declared — they read the stream's current version before
+appending, so there has to be one, and they look only within the session's tenant. Only their message names them.
 
 ## Appending with an Expected Version
 

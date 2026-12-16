@@ -62,9 +62,12 @@ internal class RichEventAppender: IEventAppender
                     TenantPropagation.MetadataContextFor(session, stream));
                 session.QueueOperation(storage.InsertStream(stream));
             }
-            else if (eventGraph.UseMandatoryStreamTypeDeclaration && stream.IsStarting())
+            // marten#6325: an Append that carries an AggregateType has declared its stream type, so under
+            // UseMandatoryStreamTypeDeclaration it may start the stream (RichStreamAppendingStep has already
+            // queued the mt_streams insert, which writes that type). Only an undeclared one is refused.
+            else if (eventGraph.UseMandatoryStreamTypeDeclaration && stream.IsStarting() && !stream.HasDeclaredStreamType())
             {
-                throw new NonExistentStreamException(eventGraph.StreamIdentity == StreamIdentity.AsGuid
+                throw new MandatoryStreamTypeAppendException(eventGraph.StreamIdentity == StreamIdentity.AsGuid
                     ? stream.Id
                     : stream.Key);
             }

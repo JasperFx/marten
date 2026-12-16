@@ -584,11 +584,16 @@ public abstract class QuickAppendEventsOperationBase : IStorageOperation, IExcep
             // Append — not a Start — to a non-existent stream is the case this guard is meant to
             // catch, so exclude StartStream actions here. Without this, a partitioned StartStream
             // throws NonExistentStreamException and the events get tombstoned (#4611).
+            //
+            // marten#6325: an Append that carries an AggregateType has declared its stream type, so it may start
+            // the stream too -- the function's mt_streams insert writes that type from the stream_type parameter,
+            // exactly as a StartStream<T> would. Only an Append with no declared type is refused.
             if (Events is { UseMandatoryStreamTypeDeclaration: true }
                 && events[0].Version == 1
-                && Stream.ActionType != StreamActionType.Start)
+                && Stream.ActionType != StreamActionType.Start
+                && !Stream.HasDeclaredStreamType())
             {
-                throw new NonExistentStreamException(Events.StreamIdentity == StreamIdentity.AsGuid
+                throw new MandatoryStreamTypeAppendException(Events.StreamIdentity == StreamIdentity.AsGuid
                     ? Stream.Id
                     : Stream.Key);
             }
