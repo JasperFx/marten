@@ -697,3 +697,31 @@ public async Task store_several_and_use_in_LINQ_order_by()
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/ValueTypeTests/VogenIds/linq_querying_with_value_types.cs#L29-L76' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_value_type_in_linq-1' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+#### Value Types Marten Hasn't Been Told About {#unregistered-value-types}
+
+A value type you have not registered with `RegisterValueType()`, and that is not a document's identity, is stored
+and queried like any other child object. How it looks in the JSON depends on its serializer: a strong-typed value
+with a `JsonConverter` that writes the bare value is stored as `"Email": "alice@example.com"`, and one without a
+converter as `"Email": {"Value": "alice@example.com"}`.
+
+`==` and `!=` work on such a member either way. Marten serializes the value you compare with, using the store's own
+serializer and therefore its converters, and compares it with the stored JSON:
+
+```cs
+// GuestEmail is a record struct with a JsonConverter that writes the bare string
+var email = new GuestEmail("alice@example.com");
+var guests = await session.Query<Guest>()
+    .Where(x => x.Email == email)
+    .ToListAsync();
+```
+
+Anything else on the member, such as `>`, `OrderBy()`, `IsOneOf()` or a computed index, needs the member to be read
+as its wrapped value, so register the type with `opts.RegisterValueType(typeof(GuestEmail))`. Registration assumes
+the JSON holds the bare value, which is what Vogen, StronglyTypedId and a bare-value `JsonConverter` write.
+
+::: warning
+Don't query `x.Email.Value` on a type whose converter writes the bare value. The stored JSON has no `Value` member,
+so the query runs and silently matches nothing. `x.Email.Value` is right only when the type is stored as an object.
+Earlier versions refused `x.Email == email` with a message that suggested exactly that.
+:::

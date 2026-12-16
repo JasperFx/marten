@@ -14,20 +14,21 @@ public class Bug_1473_warn_about_custom_value_types_in_linq : IntegrationContext
     }
 
     [Fact]
-    public async Task get_a_descriptive_exception_message()
+    public async Task equality_on_a_child_object_compares_its_stored_json()
     {
-        var ex = await Should.ThrowAsync<BadLinqExpressionException>(async () =>
-        {
-            await theSession
-                .Query<MyClass>()
-                .Where(x => x.CustomObject == new CustomObject())
-                .ToListAsync();
-        });
+        // #6332: == on a member Marten stores as a child object used to throw a BadLinqExpressionException.
+        // It now compares the stored JSON with the value as the store serializes it
+        var doc = new MyClass { Id = System.Guid.NewGuid().ToString(), CustomObject = new CustomObject { Name = "Bug1473" } };
+        var other = new MyClass { Id = System.Guid.NewGuid().ToString(), CustomObject = new CustomObject { Name = "Other" } };
+        theSession.Store(doc, other);
+        await theSession.SaveChangesAsync();
 
-        // #6223: the message ends with a link to the error reference page
-        ex.Message.ShouldBe(JasperFx.ExceptionHelpLink.AppendTo(
-            "Marten cannot support custom value types in Linq expression. Please query on either simple properties of the value type, or register a custom IMemberSource for this value type.",
-            Marten.Exceptions.MartenErrorReference.BadLinqExpression));
+        var found = await theSession
+            .Query<MyClass>()
+            .Where(x => x.CustomObject == new CustomObject { Name = "Bug1473" })
+            .ToListAsync();
+
+        found.Select(x => x.Id).ShouldBe([doc.Id]);
     }
 }
 
