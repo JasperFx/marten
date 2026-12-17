@@ -913,6 +913,11 @@ public partial class CollectionUsage
         EnsureJoinKeyInCte(outerStatement, outerStorage, outerKeyMember.TypedLocator);
         EnsureJoinKeyInCte(innerStatement, innerStorage, innerKeyMember.TypedLocator);
 
+        // #6318: the join's projection, OrderBy() and GroupBy() read a side's Id as <cte>.id, so both CTEs
+        // select d.id even when QueryOnly storage leaves it out
+        EnsureJoinKeyInCte(outerStatement, outerStorage, "d.id");
+        EnsureJoinKeyInCte(innerStatement, innerStorage, "d.id");
+
         // Replace d. prefix with CTE aliases for the ON clause
         var outerKeyLocator = outerKeyMember.TypedLocator.Replace("d.", outerCteAlias + ".");
         var innerKeyLocator = innerKeyMember.TypedLocator.Replace("d.", innerCteAlias + ".");
@@ -1765,7 +1770,9 @@ public partial class CollectionUsage
         var selectClause = statement.SelectClause;
         var currentFields = selectClause.SelectFields();
 
-        if (currentFields.Contains(keyLocator))
+        // event storage lists its columns without the d. prefix ("stream_id"); selecting d.stream_id again
+        // made the CTE's column ambiguous (42702)
+        if (currentFields.Any(x => x == keyLocator || "d." + x == keyLocator))
         {
             return;
         }
