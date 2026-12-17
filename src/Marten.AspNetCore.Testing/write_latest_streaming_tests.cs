@@ -45,6 +45,38 @@ public class write_latest_guid_streaming_tests: IntegrationContext
     }
 
     [Fact]
+    public async Task stream_latest_aggregate_by_guid_from_a_query_session()
+    {
+        var orderId = Guid.NewGuid();
+
+        var store = theHost.Services.GetRequiredService<IDocumentStore>();
+        await using (var session = store.LightweightSession())
+        {
+            session.Events.StartStream<Order>(orderId, new OrderPlaced("Read only", 5m), new OrderShipped());
+            await session.SaveChangesAsync();
+        }
+
+        // WriteLatest on IQueryEventStore (#6330)
+        var result = await theHost.Scenario(s =>
+        {
+            s.Get.Url($"/query/order/{orderId}");
+            s.StatusCodeShouldBe(200);
+            s.ContentTypeShouldBe("application/json");
+        });
+
+        var read = result.ReadAsJson<Order>();
+        read.ShouldNotBeNull();
+        read.Description.ShouldBe("Read only");
+        read.Shipped.ShouldBeTrue();
+
+        await theHost.Scenario(s =>
+        {
+            s.Get.Url($"/query/order/{Guid.NewGuid()}");
+            s.StatusCodeShouldBe(404);
+        });
+    }
+
+    [Fact]
     public async Task stream_latest_aggregate_by_guid_miss()
     {
         await theHost.Scenario(s =>
@@ -165,5 +197,45 @@ public class write_latest_string_streaming_tests: IAsyncLifetime
         read.Description.ShouldBe("Gadget");
         read.Amount.ShouldBe(149.99m);
         read.Shipped.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task stream_latest_aggregate_by_string_from_a_query_session()
+    {
+        var orderId = "order-" + Guid.NewGuid().ToString("N");
+
+        await using (var session = Store.LightweightSession())
+        {
+            session.Events.StartStream<NamedOrder>(orderId, new OrderPlaced("Read only widget", 12.5m));
+            await session.SaveChangesAsync();
+        }
+
+        // WriteLatest on IQueryEventStore (#6330)
+        var result = await theHost.Scenario(s =>
+        {
+            s.Get.Url($"/query/named-order/{orderId}");
+            s.StatusCodeShouldBe(200);
+            s.ContentTypeShouldBe("application/json");
+        });
+        result.ReadAsJson<NamedOrder>()!.Description.ShouldBe("Read only widget");
+
+        // StreamAggregate<T>(IQuerySession, string)
+        var minimal = await theHost.Scenario(s =>
+        {
+            s.Get.Url($"/minimal/query/named-order/{orderId}");
+            s.StatusCodeShouldBe(200);
+        });
+        minimal.ReadAsJson<NamedOrder>()!.Description.ShouldBe("Read only widget");
+
+        await theHost.Scenario(s =>
+        {
+            s.Get.Url($"/query/named-order/missing-{Guid.NewGuid():N}");
+            s.StatusCodeShouldBe(404);
+        });
+        await theHost.Scenario(s =>
+        {
+            s.Get.Url($"/minimal/query/named-order/missing-{Guid.NewGuid():N}");
+            s.StatusCodeShouldBe(404);
+        });
     }
 }

@@ -45,6 +45,14 @@ internal partial class FetchLivePlan<TDoc, TId>
             }
         }
 
+        return await readLatest(session, id, cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     Fold the stream's committed events, which is all a query session (#6330) can see.
+    /// </summary>
+    private async ValueTask<TDoc?> readLatest(QuerySession session, TId id, CancellationToken cancellation)
+    {
         var selector = await _identityStrategy.EnsureEventStorageExists<TDoc>(session, cancellation)
             .ConfigureAwait(false);
 
@@ -83,9 +91,15 @@ internal partial class FetchLivePlan<TDoc, TId>
         return snapshot;
     }
 
-    public async Task<bool> StreamForReading(DocumentSessionBase session, TId id, Stream destination, CancellationToken cancellation)
+    public Task<bool> StreamForReading(DocumentSessionBase session, TId id, Stream destination,
+        CancellationToken cancellation)
+        => StreamForReading((QuerySession)session, id, destination, cancellation);
+
+    public async Task<bool> StreamForReading(QuerySession session, TId id, Stream destination, CancellationToken cancellation)
     {
-        var aggregate = await FetchForReading(session, id, cancellation).ConfigureAwait(false);
+        var aggregate = session is DocumentSessionBase documentSession
+            ? await FetchForReading(documentSession, id, cancellation).ConfigureAwait(false)
+            : await readLatest(session, id, cancellation).ConfigureAwait(false);
         if (aggregate == null) return false;
 
         // Direct UTF-8 serialization into a pooled buffer then a single async write to

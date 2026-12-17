@@ -41,7 +41,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>
     ///     <see cref="SnapshotRaceException" />, and once more with detection off when the redos run out.
     ///     See <see cref="SnapshotRaceRedos" />.
     /// </summary>
-    private async Task<T> withSnapshotRaceRedos<T>(DocumentSessionBase session, TId id,
+    private async Task<T> withSnapshotRaceRedos<T>(QuerySession session, TId id,
         Func<bool, Task<T>> fetch)
     {
         for (var attempt = 0; attempt < SnapshotRaceRedos; attempt++)
@@ -100,9 +100,9 @@ internal partial class FetchAsyncPlan<TDoc, TId>
     ///     so a redo goes back to the row regardless, and whatever is in the session's identity map for this id
     ///     is the caller's own document rather than anything this fetch put there.
     /// </remarks>
-    private void forgetSnapshot(DocumentSessionBase session, TId id) => forgetSnapshot(_storage, session, id);
+    private void forgetSnapshot(QuerySession session, TId id) => forgetSnapshot(_storage, session, id);
 
-    internal static void forgetSnapshot(IDocumentStorage<TDoc, TId> storage, DocumentSessionBase session, TId id)
+    internal static void forgetSnapshot(IDocumentStorage<TDoc, TId> storage, QuerySession session, TId id)
     {
         if (storage is IValueTypeRevisions<TId> wrapped)
         {

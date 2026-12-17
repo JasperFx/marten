@@ -76,7 +76,11 @@ internal partial class FetchInlinedPlan<TDoc, TId>
         return snapshot;
     }
 
-    public async Task<bool> StreamForReading(DocumentSessionBase session, TId id, Stream destination, CancellationToken cancellation)
+    public Task<bool> StreamForReading(DocumentSessionBase session, TId id, Stream destination,
+        CancellationToken cancellation)
+        => StreamForReading((QuerySession)session, id, destination, cancellation);
+
+    public async Task<bool> StreamForReading(QuerySession session, TId id, Stream destination, CancellationToken cancellation)
     {
         var storage = findDocumentStorage(session);
         await session.Database.EnsureStorageExistsAsync(typeof(TDoc), cancellation).ConfigureAwait(false);

@@ -28,150 +28,8 @@ namespace Marten.Events;
 
 [UnconditionalSuppressMessage("Trimming", "IL2090",
     Justification = "Class-level: generic class type-argument flow on the aggregator / storage instantiation. Types preserved at the projection-registration boundary.")]
-internal partial class EventStore: IEventIdentityStrategy<Guid>, IEventIdentityStrategy<string>
+internal partial class EventStore
 {
-    // 9.0 (#4374): cache fetch plans by a small readonly struct key with stable
-    // RuntimeTypeHandle-based hashing rather than a value tuple. The ImHashMap node
-    // comparison would otherwise route through ValueTuple<,>.Equals which compares
-    // Type references via object.Equals + boxes; this dedicated key uses reference
-    // equality directly and combines the two RuntimeTypeHandle hashes for the lookup.
-    private readonly struct AggregateFetchKey: IEquatable<AggregateFetchKey>
-    {
-        public readonly Type Aggregate;
-        public readonly Type Id;
-
-        public AggregateFetchKey(Type aggregate, Type id)
-        {
-            Aggregate = aggregate;
-            Id = id;
-        }
-
-        public bool Equals(AggregateFetchKey other) => Aggregate == other.Aggregate && Id == other.Id;
-        public override bool Equals(object? obj) => obj is AggregateFetchKey other && Equals(other);
-        public override int GetHashCode() =>
-            HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Aggregate),
-                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Id));
-    }
-
-    private ImHashMap<AggregateFetchKey, object> _fetchStrategies = ImHashMap<AggregateFetchKey, object>.Empty;
-
-    async Task<IEventStorage> IEventIdentityStrategy<Guid>.EnsureEventStorageExists<T>(
-        DocumentSessionBase session, CancellationToken cancellation)
-    {
-        var selector = _store.Events.EnsureAsGuidStorage(_session);
-        await session.Database.EnsureStorageExistsAsync(typeof(IEvent), cancellation).ConfigureAwait(false);
-
-        return selector;
-    }
-
-    IEventStream<TDoc> IEventIdentityStrategy<Guid>.StartStream<TDoc>(TDoc? document, DocumentSessionBase session,
-        Guid id, CancellationToken cancellation) where TDoc : class
-    {
-        // #6094: a stream this session already started (an earlier fetch of the same new stream, or a refused
-        // batch the caller is retrying) gets the same action, or the session would start it twice
-        if (!session.WorkTracker.TryFindStream(id, _store.Events.TenantToMatch(session), out var action)
-            || action.ActionType != StreamActionType.Start)
-        {
-            action = _store.Events.StartEmptyStream(session, id);
-        }
-
-        action.AggregateType = typeof(TDoc);
-        action.ExpectedVersionOnServer = 0;
-
-        return new EventStream<TDoc>(session, _store.Events, id, document, cancellation, action);
-    }
-
-    IEventStream<TDoc> IEventIdentityStrategy<Guid>.AppendToStream<TDoc>(TDoc? document, DocumentSessionBase session,
-        Guid id, long version, CancellationToken cancellation) where TDoc : class
-    {
-        var action = session.Events.Append(id);
-        action.ExpectedVersionOnServer = version;
-        return new EventStream<TDoc>(session, _store.Events, id, document, cancellation, action);
-    }
-
-    IQueryHandler<IReadOnlyList<IEvent>> IEventIdentityStrategy<Guid>.BuildEventQueryHandler(bool isGlobal, Guid id,
-        IEventStorage selector, ISqlFragment? filter = null)
-    {
-        var statement = new EventStatement(selector, _store.Options.EventGraph) { StreamId = id, TenantId = isGlobal ? StorageConstants.DefaultTenantId : _tenant.TenantId};
-        if (filter != null)
-        {
-            statement.Filters = [filter];
-        }
-
-        return new ListQueryHandler<IEvent>(statement, selector);
-    }
-
-    IQueryHandler<IReadOnlyList<IEvent>> IEventIdentityStrategy<Guid>.BuildEventQueryHandler(bool isGlobal, Guid id,
-        ISqlFragment? filter)
-    {
-        var selector = _store.Events.EnsureAsGuidStorage(_session);
-        var statement = new EventStatement(selector, _store.Options.EventGraph) { StreamId = id, TenantId = isGlobal ? StorageConstants.DefaultTenantId : _tenant.TenantId };
-        if (filter != null)
-        {
-            statement.Filters = [filter];
-        }
-
-        return new ListQueryHandler<IEvent>(statement, selector);
-    }
-
-    IQueryHandler<IReadOnlyList<IEvent>> IEventIdentityStrategy<string>.BuildEventQueryHandler(bool isGlobal, string id,
-        ISqlFragment? filter)
-    {
-        var selector = _store.Events.EnsureAsStringStorage(_session);
-        var statement = new EventStatement(selector, _store.Options.EventGraph) { StreamKey = id, TenantId = isGlobal ? StorageConstants.DefaultTenantId : _tenant.TenantId };
-        if (filter != null)
-        {
-            statement.Filters = [filter];
-        }
-
-        return new ListQueryHandler<IEvent>(statement, selector);
-    }
-
-    async Task<IEventStorage> IEventIdentityStrategy<string>.EnsureEventStorageExists<T>(
-        DocumentSessionBase session, CancellationToken cancellation)
-    {
-        var selector = _store.Events.EnsureAsStringStorage(_session);
-        await session.Database.EnsureStorageExistsAsync(typeof(IEvent), cancellation).ConfigureAwait(false);
-
-        return selector;
-    }
-
-    IEventStream<TDoc> IEventIdentityStrategy<string>.StartStream<TDoc>(TDoc? document, DocumentSessionBase session,
-        string id, CancellationToken cancellation) where TDoc : class
-    {
-        // #6094: see the Guid overload
-        if (!session.WorkTracker.TryFindStream(id, _store.Events.TenantToMatch(session), out var action)
-            || action.ActionType != StreamActionType.Start)
-        {
-            action = _store.Events.StartEmptyStream(session, id);
-        }
-
-        action.AggregateType = typeof(TDoc);
-        action.ExpectedVersionOnServer = 0;
-
-        return new EventStream<TDoc>(session, _store.Events, id, document, cancellation, action);
-    }
-
-    IEventStream<TDoc> IEventIdentityStrategy<string>.AppendToStream<TDoc>(TDoc? document,
-        DocumentSessionBase session, string id, long version, CancellationToken cancellation) where TDoc : class
-    {
-        var action = session.Events.Append(id);
-        action.ExpectedVersionOnServer = version;
-        return new EventStream<TDoc>(session, _store.Events, id, document, cancellation, action);
-    }
-
-    IQueryHandler<IReadOnlyList<IEvent>> IEventIdentityStrategy<string>.BuildEventQueryHandler(bool isGlobal, string id,
-        IEventStorage selector, ISqlFragment? filter = null)
-    {
-        var statement = new EventStatement(selector, _store.Options.EventGraph) { StreamKey = id, TenantId = isGlobal ? StorageConstants.DefaultTenantId : _tenant.TenantId };
-        if (filter != null)
-        {
-            statement.Filters = [filter];
-        }
-
-        return new ListQueryHandler<IEvent>(statement, selector);
-    }
-
     public Task<IEventStream<T>> FetchForWriting<T, TId>(TId id, CancellationToken cancellation = default)
         where T : class where TId : notnull
     {
@@ -324,218 +182,6 @@ internal partial class EventStore: IEventIdentityStrategy<Guid>, IEventIdentityS
         }
     }
 
-    public Task<bool> StreamLatestJson<T>(Guid id, Stream destination, CancellationToken cancellation = default) where T : class
-    {
-        var plan = FindFetchPlan<T, Guid>();
-        return plan.StreamForReading(_session, id, destination, cancellation);
-    }
-
-    public Task<bool> StreamLatestJson<T>(string id, Stream destination, CancellationToken cancellation = default) where T : class
-    {
-        var plan = FindFetchPlan<T, string>();
-        return plan.StreamForReading(_session, id, destination, cancellation);
-    }
-
-    internal IAggregateFetchPlan<TDoc, TId> FindFetchPlan<TDoc, TId>() where TDoc : class where TId : notnull
-    {
-        var options = ((IMartenSession)_session).Options;
-
-        // #5344: only assert the store's stream identity when TId is actually being used to address
-        // a *stream*. A [NaturalKey] whose type happens to be Guid or string is not a stream id, and
-        // asserting here refused a primitive `string` natural key on a Guid-identity store outright
-        // (EventGraph.GuidIdentityMismatchMessage) before any planner got a look at it. A wrapped
-        // natural key never hit this because it is neither Guid
-        // nor string, which is why only the primitive case was broken.
-        if (!IsNaturalKeyIdentity<TDoc, TId>(options))
-        {
-            if (typeof(TId) == typeof(Guid))
-            {
-                options.EventGraph.EnsureAsGuidStorage(_session);
-            }
-            else if (typeof(TId) == typeof(string))
-            {
-                options.EventGraph.EnsureAsStringStorage(_session);
-            }
-            // else: natural key type — event storage initialization deferred to the plan
-        }
-
-        // Use (TDoc, TId) as cache key to support both stream id and natural key lookups
-        var cacheKey = new AggregateFetchKey(typeof(TDoc), typeof(TId));
-        if (_fetchStrategies.TryFind(cacheKey, out var stored))
-        {
-            return (IAggregateFetchPlan<TDoc, TId>)stored;
-        }
-
-        var plan = determineFetchPlan<TDoc, TId>(options);
-
-        _fetchStrategies = _fetchStrategies.AddOrUpdate(cacheKey, plan);
-
-        return plan;
-    }
-
-    [UnconditionalSuppressMessage("Trimming", "IL2026",
-        Justification = "ValueTypeInfo.UnWrapper<TOuter, TInner>() uses FastExpressionCompiler only when dynamic code is supported. Under Native AOT it takes a reflective fallback, and its own warning message calls the warning conservative.")]
-    private IAggregateFetchPlan<TDoc, TId> determineFetchPlan<TDoc, TId>(StoreOptions options) where TDoc : class where TId : notnull
-    {
-        // Every fetch API comes through here, session and batch alike. A null key can never match a
-        // stream, and the caller already knows when it has one, so TKey? is refused rather than quietly
-        // treated as TKey. The notnull constraint only warns for Nullable<T>.
-        if (Nullable.GetUnderlyingType(typeof(TId)) is { } underlying)
-        {
-            throw new ArgumentException(
-                $"{typeof(TDoc).FullNameInCode()} cannot be fetched by {typeof(TId).FullNameInCode()}. Fetch by {underlying.FullNameInCode()} instead, and handle a null value before fetching.");
-        }
-
-        // For natural key types, try natural key planners first before attempting the cast to
-        // IEventIdentityStrategy<TId>. #5344: a natural key is usually a wrapper (neither Guid nor
-        // string), but it can also be a primitive `string` on a Guid-identity store — in which case
-        // it still is not a stream identifier, so it belongs on this branch too.
-        if (IsNaturalKeyIdentity<TDoc, TId>(options) ||
-            (typeof(TId) != typeof(Guid) && typeof(TId) != typeof(string)))
-        {
-            // Auto-discover natural key from [NaturalKey] attribute on the aggregate type
-            // BEFORE iterating planners, so the projection is registered and available
-            if (tryAutoRegisterNaturalKeyProjection<TDoc, TId>(options))
-            {
-                // The projection was just auto-registered, which adds a NaturalKeyTable
-                // to the IEvent feature schema. Reset the schema existence check so
-                // EnsureStorageExistsAsync(typeof(IEvent)) will re-evaluate and create
-                // the natural key table.
-                if (_session.Database is MartenDatabase martenDb)
-                {
-                    martenDb.ResetSchemaExistenceChecks();
-                }
-            }
-
-            foreach (var planner in options.Projections.allPlanners())
-            {
-                // Pass null identity - natural key planners don't use it
-                if (planner.TryMatch<TDoc, TId>(null!, options, out var naturalKeyPlan))
-                {
-                    return naturalKeyPlan;
-                }
-            }
-
-            // #5144: not a natural key, but possibly a strong-typed identifier wrapping the stream
-            // identity -- PaymentId(Guid), InvoiceId(string) and friends. That *is* the stream id,
-            // so unwrap it and reuse the plan for the underlying type rather than inventing a
-            // parallel one. Only Guid and string backings can address a stream.
-            var valueType = options.TryFindValueType(typeof(TId));
-            if (valueType != null)
-            {
-                if (valueType.SimpleType == typeof(Guid))
-                {
-                    return new UnwrappedIdentityFetchPlan<TDoc, TId, Guid>(
-                        FindFetchPlan<TDoc, Guid>(), valueType.UnWrapper<TId, Guid>());
-                }
-
-                if (valueType.SimpleType == typeof(string))
-                {
-                    return new UnwrappedIdentityFetchPlan<TDoc, TId, string>(
-                        FindFetchPlan<TDoc, string>(), valueType.UnWrapper<TId, string>());
-                }
-
-                throw new InvalidOperationException(
-                    $"The strong-typed identifier {typeof(TId).FullNameInCode()} wraps {valueType.SimpleType.FullNameInCode()}, which cannot identify an event stream. Only Guid and string backed identifiers are supported here.");
-            }
-        }
-        else
-        {
-            foreach (var planner in options.Projections.allPlanners())
-            {
-                if (planner.TryMatch<TDoc, TId>((IEventIdentityStrategy<TId>)this, options, out var plan))
-                {
-                    return plan;
-                }
-            }
-        }
-
-        throw new InvalidOperationException(
-            $"Unable to determine a fetch plan for aggregate {typeof(TDoc).FullNameInCode()}. Is there a valid single stream aggregation projection for this type?");
-    }
-
-    /// <summary>
-    /// #5344: is <typeparamref name="TId"/> the aggregate's <em>natural</em> key rather than its
-    /// stream identifier?
-    /// </summary>
-    /// <remarks>
-    /// The store's own stream identity always wins, so on a string-identity store
-    /// <c>FetchLatest&lt;T, string&gt;(value)</c> addresses the stream and never the natural key,
-    /// exactly as it did before. What this adds is the other half: on a Guid-identity store a
-    /// <c>string</c> cannot possibly name a stream, so a <c>[NaturalKey] string</c> is the only
-    /// thing it can mean. Falls back to probing the attribute directly because the natural key
-    /// projection may not be registered yet — <see cref="tryAutoRegisterNaturalKeyProjection{TDoc,TId}"/>
-    /// runs later, inside <see cref="determineFetchPlan{TDoc,TId}"/>.
-    /// </remarks>
-    internal static bool IsNaturalKeyIdentity<TDoc, TId>(StoreOptions options)
-        where TDoc : class where TId : notnull
-    {
-        var streamIdentityType = options.EventGraph.StreamIdentity == StreamIdentity.AsGuid
-            ? typeof(Guid)
-            : typeof(string);
-
-        if (typeof(TId) == streamIdentityType)
-        {
-            return false;
-        }
-
-        if (options.Projections.TryFindAggregate(typeof(TDoc), out var projection))
-        {
-            return NaturalKeyFetchPlanner.FindNaturalKey(projection, typeof(TId)) != null;
-        }
-
-        // The aggregate may declare its key as TKey?, which is the TKey key
-        return FindNaturalKeyProperty<TDoc>() is { } property &&
-               NaturalKeyDefinition.KeyTypeOf(property.PropertyType) == typeof(TId);
-    }
-
-    [UnconditionalSuppressMessage("Trimming", "IL2072",
-        Justification = "Aggregate types reaching the fetch planners are preserved at the projection-registration boundary.")]
-    private static PropertyInfo? FindNaturalKeyProperty<TDoc>() =>
-        typeof(TDoc).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .FirstOrDefault(p => p.GetCustomAttribute<NaturalKeyAttribute>() is { SourceProjection: null });
-
-    /// <summary>
-    /// Auto-discovers a natural key from [NaturalKey] attribute on the aggregate type
-    /// and registers an Inline snapshot projection if no projection exists yet.
-    /// This enables FetchForWriting with natural keys on self-aggregating types
-    /// without requiring explicit projection registration.
-    /// </summary>
-    /// <returns>True if a projection was newly registered</returns>
-    private static bool tryAutoRegisterNaturalKeyProjection<TDoc, TId>(StoreOptions options)
-        where TDoc : class where TId : notnull
-    {
-        // Skip if a projection is already registered for this aggregate type
-        if (options.Projections.TryFindAggregate(typeof(TDoc), out _))
-        {
-            return false;
-        }
-
-        var naturalKeyProp = FindNaturalKeyProperty<TDoc>();
-
-        // A TKey? property is the TKey key
-        if (naturalKeyProp == null ||
-            NaturalKeyDefinition.KeyTypeOf(naturalKeyProp.PropertyType) != typeof(TId))
-        {
-            return false;
-        }
-
-        // #6298: the check and the registration are one step, so two concurrent first fetches register one
-        // projection between them. The registration publishes a new Projections.All (appendProjectionSource), which
-        // readers on other threads pick up without a lock, and the next save rebuilds the inline projections from it.
-        lock (options.Projections.RuntimeRegistrationLock)
-        {
-            if (options.Projections.TryFindAggregate(typeof(TDoc), out _))
-            {
-                return false;
-            }
-
-            // Register an Inline snapshot projection so the natural key infrastructure
-            // (natural key table, inline projection, NaturalKeyFetchPlanner) all activate
-            options.Projections.Snapshot<TDoc>(SnapshotLifecycle.Inline);
-            return true;
-        }
-    }
 }
 
 public interface IAggregateFetchPlan<TDoc, in TId> where TDoc : notnull
@@ -558,6 +204,43 @@ public interface IAggregateFetchPlan<TDoc, in TId> where TDoc : notnull
 
     Task<bool> StreamForReading(DocumentSessionBase session, TId id, Stream destination, CancellationToken cancellation);
 
+    /// <summary>
+    ///     Write the latest aggregate's JSON to <paramref name="destination" /> from any session (#6330). A
+    ///     query session has no pending events and nothing to write back, so that is the aggregate as the
+    ///     committed events leave it.
+    /// </summary>
+    /// <remarks>
+    ///     Marten's own plans implement this. The default, for a custom plan written before 10.4, hands a
+    ///     document session to <see cref="StreamForReading(DocumentSessionBase, TId, Stream, CancellationToken)" />
+    ///     and, for a query session, serializes what the plan's read-only
+    ///     <see cref="BuildQueryHandler(QuerySession, TId)" /> returns.
+    /// </remarks>
+    Task<bool> StreamForReading(QuerySession session, TId id, Stream destination, CancellationToken cancellation)
+    {
+        return session is DocumentSessionBase documentSession
+            ? StreamForReading(documentSession, id, destination, cancellation)
+            : streamFromQuerySessionAsync(this, session, id, destination, cancellation);
+    }
+
+    private static async Task<bool> streamFromQuerySessionAsync(IAggregateFetchPlan<TDoc, TId> plan,
+        QuerySession session, TId id, Stream destination, CancellationToken cancellation)
+    {
+        await session.Database.EnsureStorageExistsAsync(typeof(IEvent), cancellation).ConfigureAwait(false);
+        if (plan.Lifecycle != ProjectionLifecycle.Live)
+        {
+            await session.Database.EnsureStorageExistsAsync(typeof(TDoc), cancellation).ConfigureAwait(false);
+        }
+
+        var aggregate = await session.ExecuteHandlerAsync(plan.BuildQueryHandler(session, id), cancellation)
+            .ConfigureAwait(false);
+        if (aggregate == null) return false;
+
+        using var buffer = new Services.PooledByteBufferWriter();
+        session.Serializer.WriteTo(buffer, aggregate);
+        await destination.WriteAsync(buffer.WrittenMemory, cancellation).ConfigureAwait(false);
+        return true;
+    }
+
     // These two methods are for batching
     IQueryHandler<IEventStream<TDoc>> BuildQueryHandler(QuerySession session, TId id,
         long expectedStartingVersion);
@@ -570,6 +253,19 @@ public interface IAggregateFetchPlan<TDoc, in TId> where TDoc : notnull
 public interface IEventIdentityStrategy<in TId>
 {
     Task<IEventStorage> EnsureEventStorageExists<T>(DocumentSessionBase session, CancellationToken cancellation);
+
+    /// <summary>
+    ///     #6330: the same from any session, so a fetch plan can read from a query session. Marten's own strategy
+    ///     implements it; the default only accepts a document session.
+    /// </summary>
+    Task<IEventStorage> EnsureEventStorageExists<T>(QuerySession session, CancellationToken cancellation)
+    {
+        return session is DocumentSessionBase documentSession
+            ? EnsureEventStorageExists<T>(documentSession, cancellation)
+            : throw new NotSupportedException(
+                $"{GetType().FullNameInCode()} cannot read events from a query session. Implement EnsureEventStorageExists<T>(QuerySession, CancellationToken).");
+    }
+
     void BuildCommandForReadingVersionForStream(bool isGlobal, ICommandBuilder builder, TId id, bool forUpdate);
 
     IEventStream<TDoc> StartStream<TDoc>(TDoc? document, DocumentSessionBase session, TId id,

@@ -140,6 +140,17 @@ public static class StreamingMinimalEndpoints
             (string id, IDocumentSession session)
                 => new StreamAggregate<NamedOrder>(session, id));
 
+        #region sample_stream_aggregate_from_a_query_session
+        // #6330: a read-only endpoint can take IQuerySession
+        app.MapGet("/minimal/query/order/{id:guid}",
+            (Guid id, IQuerySession session)
+                => new StreamAggregate<Order>(session, id));
+        #endregion
+
+        app.MapGet("/minimal/query/named-order/{id}",
+            (string id, IQuerySession session)
+                => new StreamAggregate<NamedOrder>(session, id));
+
         // --- StreamOne<TDoc, TOut> — compiled query ---
 
         app.MapGet("/minimal/compiled/issue/{id:guid}",

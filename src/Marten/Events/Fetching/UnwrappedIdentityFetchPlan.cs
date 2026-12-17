@@ -62,6 +62,10 @@ internal class UnwrappedIdentityFetchPlan<TDoc, TId, TInner>: IAggregateFetchPla
 
     public Task<bool> StreamForReading(DocumentSessionBase session, TId id, Stream destination,
         CancellationToken cancellation)
+        => StreamForReading((QuerySession)session, id, destination, cancellation);
+
+    public Task<bool> StreamForReading(QuerySession session, TId id, Stream destination,
+        CancellationToken cancellation)
         => _inner.StreamForReading(session, _unwrap(id), destination, cancellation);
 
     public IQueryHandler<IEventStream<TDoc>> BuildQueryHandler(QuerySession session, TId id,

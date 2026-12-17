@@ -12,49 +12,6 @@ namespace Marten.Events;
 
 internal partial class EventStore
 {
-    public void BuildCommandForReadingVersionForStream(bool isGlobal, ICommandBuilder builder, Guid streamId,
-        bool forUpdate)
-    {
-        builder.Append("select version from ");
-        builder.Append(_store.Events.DatabaseSchemaName);
-        builder.Append('.');
-        builder.Append("mt_streams where id = ");
-        builder.AppendParameter(streamId);
-
-        if (_store.Events.TenancyStyle == TenancyStyle.Conjoined && !isGlobal)
-        {
-            builder.Append(" and tenant_id = ");
-            builder.AppendParameter(builder.TenantId);
-        }
-
-        if (forUpdate)
-        {
-            builder.Append(" for update");
-        }
-    }
-
-    public void BuildCommandForReadingVersionForStream(bool isGlobal, ICommandBuilder builder, string streamKey,
-        bool forUpdate)
-    {
-        builder.Append("select version from ");
-        builder.Append(_store.Events.DatabaseSchemaName);
-        builder.Append('.');
-        builder.Append("mt_streams where id = ");
-        builder.AppendParameter(streamKey);
-
-        if (_store.Events.TenancyStyle == TenancyStyle.Conjoined && !isGlobal)
-        {
-            builder.Append(" and tenant_id = ");
-            builder.AppendParameter(builder.TenantId);
-        }
-
-        if (forUpdate)
-        {
-            builder.Append(" for update");
-        }
-    }
-
-
     // AppendOptimistic and AppendExclusive are EventOperationsBase's (jasperfx#1047); the version read they
     // need is readVersionForAppendAsync, in EventStore.Operations.cs
 

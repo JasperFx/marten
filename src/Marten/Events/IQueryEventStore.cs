@@ -1,5 +1,9 @@
 #nullable enable
 
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using JasperFx.Events;
 using Marten.Linq;
 
@@ -32,4 +36,24 @@ public interface IQueryEventStore : JasperFx.Events.IQueryEventStore
     /// </summary>
     /// <returns></returns>
     IMartenQueryable<IEvent> QueryAllRawEvents();
+
+    /// <summary>
+    ///     Stream the raw JSON of the latest projected aggregate T by id directly to a destination stream.
+    ///     This avoids any deserialization/serialization round-trip when the aggregate is stored inline or
+    ///     the async projection is caught up. Returns true if found, false if not found.
+    /// </summary>
+    /// <remarks>
+    ///     #6330: available from a query session as well as a document session, so a read-only endpoint
+    ///     can take <see cref="IQuerySession" />. A query session has no pending events, so it reads the
+    ///     aggregate as the committed events leave it.
+    /// </remarks>
+    /// <returns>True if the aggregate was found and written to the destination stream</returns>
+    Task<bool> StreamLatestJson<T>(Guid id, Stream destination, CancellationToken cancellation = default) where T : class;
+
+    /// <summary>
+    ///     Stream the raw JSON of the latest projected aggregate T by string id directly to a destination
+    ///     stream. Returns true if found, false if not found. See
+    ///     <see cref="StreamLatestJson{T}(Guid, Stream, CancellationToken)" />.
+    /// </summary>
+    Task<bool> StreamLatestJson<T>(string id, Stream destination, CancellationToken cancellation = default) where T : class;
 }

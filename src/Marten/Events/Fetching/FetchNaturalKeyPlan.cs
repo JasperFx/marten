@@ -506,6 +506,10 @@ internal abstract class FetchNaturalKeyPlan<TDoc, TNaturalKey, TId>: IAggregateF
     // StreamLatestJson only takes a stream id, so nothing streams an aggregate's JSON by natural key
     public Task<bool> StreamForReading(DocumentSessionBase session, TNaturalKey id, Stream destination,
         CancellationToken cancellation)
+        => StreamForReading((QuerySession)session, id, destination, cancellation);
+
+    public Task<bool> StreamForReading(QuerySession session, TNaturalKey id, Stream destination,
+        CancellationToken cancellation)
         => throw new NotSupportedException(
             $"Streaming {typeof(TDoc).FullNameInCode()} as JSON by natural key is not supported. Use StreamLatestJson with the stream id.");
 

@@ -914,6 +914,70 @@ public class streaming_result_types_tests: IntegrationContext
         });
     }
 
+    // ───────────── StreamAggregate<T> from an IQuerySession (#6330) ─────────────
+
+    [Fact]
+    public async Task stream_aggregate_from_a_query_session_returns_latest_aggregate_as_json()
+    {
+        var orderId = Guid.NewGuid();
+        await using (var session = theHost.Services.GetRequiredService<IDocumentStore>().LightweightSession())
+        {
+            session.Events.StartStream<Order>(orderId, new OrderPlaced("Read only", 7.50m));
+            await session.SaveChangesAsync();
+        }
+
+        var result = await theHost.Scenario(s =>
+        {
+            s.Get.Url($"/minimal/query/order/{orderId}");
+            s.StatusCodeShouldBe(200);
+            s.ContentTypeShouldBe("application/json");
+        });
+
+        var order = result.ReadAsJson<Order>();
+        order.Id.ShouldBe(orderId);
+        order.Description.ShouldBe("Read only");
+        result.Context.Response.Headers["ETag"].ToString().ShouldBe("\"1\"");
+    }
+
+    [Fact]
+    public async Task stream_aggregate_from_a_query_session_returns_404_for_unknown_id()
+    {
+        await theHost.Scenario(s =>
+        {
+            s.Get.Url($"/minimal/query/order/{Guid.NewGuid()}");
+            s.StatusCodeShouldBe(404);
+        });
+    }
+
+    [Fact]
+    public async Task stream_aggregate_from_a_query_session_returns_304_when_if_none_match_matches()
+    {
+        var orderId = Guid.NewGuid();
+        await using (var session = theHost.Services.GetRequiredService<IDocumentStore>().LightweightSession())
+        {
+            session.Events.StartStream<Order>(orderId, new OrderPlaced("Cached read only", 3.00m));
+            await session.SaveChangesAsync();
+        }
+
+        await theHost.Scenario(s =>
+        {
+            s.Get.Url($"/minimal/query/order/{orderId}");
+            s.WithRequestHeader("If-None-Match", "\"1\"");
+            s.StatusCodeShouldBe(304);
+        });
+    }
+
+    [Fact]
+    public void stream_aggregate_from_a_query_session_advertises_produces_T_and_404_in_metadata()
+    {
+        var metadata = EndpointMetadataFor("GET", "/minimal/query/order/{id:guid}");
+
+        metadata.OfType<IProducesResponseTypeMetadata>()
+            .ShouldContain(m => m.StatusCode == 200 && m.Type == typeof(Order));
+        metadata.OfType<IProducesResponseTypeMetadata>()
+            .ShouldContain(m => m.StatusCode == 404);
+    }
+
     // ───────────── StreamAggregate<T> ETag / If-None-Match ─────────────
 
     [Fact]

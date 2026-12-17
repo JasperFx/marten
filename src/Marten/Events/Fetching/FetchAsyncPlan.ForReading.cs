@@ -112,7 +112,11 @@ internal partial class FetchAsyncPlan<TDoc, TId>
         return snapshot;
     }
 
-    public async Task<bool> StreamForReading(DocumentSessionBase session, TId id, Stream destination, CancellationToken cancellation)
+    public Task<bool> StreamForReading(DocumentSessionBase session, TId id, Stream destination,
+        CancellationToken cancellation)
+        => StreamForReading((QuerySession)session, id, destination, cancellation);
+
+    public async Task<bool> StreamForReading(QuerySession session, TId id, Stream destination, CancellationToken cancellation)
     {
         await _identityStrategy.EnsureEventStorageExists<TDoc>(session, cancellation).ConfigureAwait(false);
         await session.Database.EnsureStorageExistsAsync(typeof(TDoc), cancellation).ConfigureAwait(false);
@@ -128,7 +132,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>
             .ConfigureAwait(false);
     }
 
-    private async Task<bool> streamForReading(DocumentSessionBase session, TId id, Stream destination,
+    private async Task<bool> streamForReading(QuerySession session, TId id, Stream destination,
         IEventStorage selector, bool detectSnapshotRace, CancellationToken cancellation)
     {
         var builder = new BatchBuilder { TenantId = session.TenantId };
