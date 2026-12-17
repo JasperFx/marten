@@ -68,4 +68,21 @@ public class WriteLatestController: ControllerBase
     }
 
     #endregion
+
+    #region sample_write_latest_aggregate_from_a_query_session
+
+    // #6330: a read-only endpoint can stream the aggregate from an IQuerySession
+    [HttpGet("/query/order/{orderId:guid}")]
+    public Task GetOrderReadOnly(Guid orderId, [FromServices] IQuerySession session)
+    {
+        return session.Events.WriteLatest<Order>(orderId, HttpContext);
+    }
+
+    #endregion
+
+    [HttpGet("/query/named-order/{orderId}")]
+    public Task GetNamedOrderReadOnly(string orderId, [FromServices] IQuerySession session)
+    {
+        return session.Events.WriteLatest<NamedOrder>(orderId, HttpContext);
+    }
 }

@@ -153,7 +153,12 @@ internal abstract class AdvancedSqlQueryHandlerBase<TResult>
             return new ScalarStringSelectClause(string.Empty, string.Empty);
         }
 
-        if (PostgresqlProvider.Instance.HasTypeMapping(typeof(T)))
+        // #6336: this store's view of the mapping, so a value type only another store registered reads as JSON
+        var isMapped = session is IMartenSession martenSession
+            ? martenSession.Options.HasTypeMapping(typeof(T))
+            : PostgresqlProvider.Instance.HasTypeMapping(typeof(T));
+
+        if (isMapped)
         {
             // Value types can be null via Nullable<T> (ScalarSelectClause<T>); reference types like
             // byte[] are already naturally nullable and can't close over Nullable<T>, so they need

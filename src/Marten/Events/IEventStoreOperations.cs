@@ -49,14 +49,14 @@ public interface IEventStoreOperations : JasperFx.Events.IEventStoreOperations, 
     /// <param name="cancellation"></param>
     /// <typeparam name="T"></typeparam>
     /// <returns>True if the aggregate was found and written to the destination stream</returns>
-    Task<bool> StreamLatestJson<T>(Guid id, Stream destination, CancellationToken cancellation = default) where T : class;
+    new Task<bool> StreamLatestJson<T>(Guid id, Stream destination, CancellationToken cancellation = default) where T : class;
 
     /// <summary>
     ///     Stream the raw JSON of the projected aggregate T by id directly to a destination stream.
     /// This avoids any deserialization/serialization round-trip when the aggregate is stored inline or
     /// the async projection is caught up. Returns true if found, false if not found.
     /// </summary>
-    Task<bool> StreamLatestJson<T>(string id, Stream destination, CancellationToken cancellation = default) where T : class;
+    new Task<bool> StreamLatestJson<T>(string id, Stream destination, CancellationToken cancellation = default) where T : class;
 
     /// <summary>
     ///     Project the aggregate T for the stream, including the events pending in this session, exactly as

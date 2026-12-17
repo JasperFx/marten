@@ -120,7 +120,8 @@ public partial class StoreOptions
             return new ChildCollectionMember(this, parent, casing, member, memberType);
         }
 
-        var pgType = PostgresqlProvider.Instance.GetDatabaseType(memberType, serializer.EnumStorage);
+        // #6336: this store's view of the mapping, not the process-wide provider's
+        var pgType = GetDatabaseType(memberType, serializer.EnumStorage);
 
         if (pgType.EqualsIgnoreCase("jsonb"))
         {

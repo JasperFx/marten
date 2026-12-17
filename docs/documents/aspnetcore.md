@@ -287,7 +287,7 @@ while also contributing correct OpenAPI metadata:
 | ------------------------ | ----------------------------------------------- | ------------------------------ | ---------------------- |
 | `StreamOne<T>`           | `IQueryable<T>` — regular Marten document query | Single `T`                     | yes                    |
 | `StreamMany<T>`          | `IQueryable<T>` — regular Marten document query | JSON array `T[]`               | no (empty array = 200) |
-| `StreamAggregate<T>`     | `IDocumentSession` + stream id — event-sourced  | Single `T`                     | yes                    |
+| `StreamAggregate<T>`     | `IQuerySession` + stream id — event-sourced     | Single `T`                     | yes                    |
 | `StreamPaged<T>`         | `IQueryable<T>` — regular Marten document query | Paged JSON envelope            | no (empty page = 200)  |
 | `StreamPagedByCursor<T>` | `IQueryable<T>` (with `OrderBy`/`ThenBy`)       | { "items": T[], "nextCursor" } | no (empty array = 200) |
 | `StreamEventState`       | `IQuerySession` + stream id — event stream      | Single `StreamStateResponse`   | yes                    |
@@ -355,13 +355,23 @@ through the `IResult` wrapper.
 
 ```csharp
 app.MapGet("/orders/{id:guid}",
-    (Guid id, IDocumentSession session) =>
+    (Guid id, IQuerySession session) =>
         new StreamAggregate<Order>(session, id));
 ```
 
 Returns `200 application/json` with the JSON of the latest projected aggregate
 state, or `404` if no stream exists. A constructor overload accepts `string`
 ids for stores configured with string-keyed streams.
+
+::: tip 10.4
+`StreamAggregate<T>` takes an `IQuerySession` as of Marten 10.4, so a read-only endpoint does not need
+a document session. The `IDocumentSession` constructors are still there and behave as before. A query
+session has no pending events, so it streams the aggregate as the committed events leave it.
+
+The same goes for the method underneath it. `StreamLatestJson<T>()` is on `IQueryEventStore`, so
+`querySession.Events.StreamLatestJson<T>(id, stream)` works, and the `WriteLatest<T>(id, httpContext)`
+extension method in `Marten.AspNetCore` takes `session.Events` from either kind of session.
+:::
 
 ### `StreamEventState` — event stream metadata <Badge type="tip" text="9.20" />
 

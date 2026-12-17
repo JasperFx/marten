@@ -439,31 +439,14 @@ public static class QueryableExtensions
     /// <param name="contentType"></param>
     /// <param name="onFoundStatus">Defaults to 200</param>
     /// <typeparam name="T"></typeparam>
-    public static async Task WriteLatest<T>(
+    public static Task WriteLatest<T>(
         this IEventStoreOperations events,
         Guid id,
         HttpContext context,
         string contentType = "application/json",
         int onFoundStatus = 200
     ) where T : class
-    {
-        var stream = Marten.Internal.SharedMemoryStreamManager.GetStream();
-        var found = await events.StreamLatestJson<T>(id, stream, context.RequestAborted).ConfigureAwait(false);
-        if (found)
-        {
-            context.Response.StatusCode = onFoundStatus;
-            context.Response.ContentLength = stream.Length;
-            context.Response.ContentType = contentType;
-
-            stream.Position = 0;
-            await stream.CopyToAsync(context.Response.Body, context.RequestAborted).ConfigureAwait(false);
-        }
-        else
-        {
-            context.Response.StatusCode = 404;
-            context.Response.ContentLength = 0;
-        }
-    }
+        => ((IQueryEventStore)events).WriteLatest<T>(id, context, contentType, onFoundStatus);
 
     /// <summary>
     /// Write the raw JSON of the latest projected aggregate T by string id directly to the HttpContext response,
@@ -475,8 +458,52 @@ public static class QueryableExtensions
     /// <param name="contentType"></param>
     /// <param name="onFoundStatus">Defaults to 200</param>
     /// <typeparam name="T"></typeparam>
-    public static async Task WriteLatest<T>(
+    public static Task WriteLatest<T>(
         this IEventStoreOperations events,
+        string id,
+        HttpContext context,
+        string contentType = "application/json",
+        int onFoundStatus = 200
+    ) where T : class
+        => ((IQueryEventStore)events).WriteLatest<T>(id, context, contentType, onFoundStatus);
+
+    /// <summary>
+    /// Write the raw JSON of the latest projected aggregate T by Guid id directly to the HttpContext response,
+    /// from a query session's or a document session's events (#6330). Avoids deserialization/serialization
+    /// round-trips when possible. Returns 404 if not found.
+    /// </summary>
+    /// <param name="events"><c>session.Events</c> of an <see cref="IQuerySession"/> or <see cref="IDocumentSession"/></param>
+    /// <param name="id"></param>
+    /// <param name="context"></param>
+    /// <param name="contentType"></param>
+    /// <param name="onFoundStatus">Defaults to 200</param>
+    /// <typeparam name="T"></typeparam>
+    public static async Task WriteLatest<T>(
+        this IQueryEventStore events,
+        Guid id,
+        HttpContext context,
+        string contentType = "application/json",
+        int onFoundStatus = 200
+    ) where T : class
+    {
+        var stream = Marten.Internal.SharedMemoryStreamManager.GetStream();
+        var found = await events.StreamLatestJson<T>(id, stream, context.RequestAborted).ConfigureAwait(false);
+        await writeLatestAsync(context, stream, found, contentType, onFoundStatus).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Write the raw JSON of the latest projected aggregate T by string id directly to the HttpContext response,
+    /// from a query session's or a document session's events (#6330). Avoids deserialization/serialization
+    /// round-trips when possible. Returns 404 if not found.
+    /// </summary>
+    /// <param name="events"><c>session.Events</c> of an <see cref="IQuerySession"/> or <see cref="IDocumentSession"/></param>
+    /// <param name="id"></param>
+    /// <param name="context"></param>
+    /// <param name="contentType"></param>
+    /// <param name="onFoundStatus">Defaults to 200</param>
+    /// <typeparam name="T"></typeparam>
+    public static async Task WriteLatest<T>(
+        this IQueryEventStore events,
         string id,
         HttpContext context,
         string contentType = "application/json",
@@ -485,6 +512,12 @@ public static class QueryableExtensions
     {
         var stream = Marten.Internal.SharedMemoryStreamManager.GetStream();
         var found = await events.StreamLatestJson<T>(id, stream, context.RequestAborted).ConfigureAwait(false);
+        await writeLatestAsync(context, stream, found, contentType, onFoundStatus).ConfigureAwait(false);
+    }
+
+    private static async Task writeLatestAsync(HttpContext context, System.IO.MemoryStream stream, bool found,
+        string contentType, int onFoundStatus)
+    {
         if (found)
         {
             context.Response.StatusCode = onFoundStatus;

@@ -195,13 +195,46 @@ public partial class StoreOptions
     ///     F# option types are deliberately excluded, as they were before: neither probe ever accepted
     ///     one (ValueTypeIdGeneration rejects classes, and the DU probe requires a name ending in "Id"),
     ///     so registering them here would be a new behaviour rather than a preserved one.
+    ///
+    ///     #6336: the provider is one singleton per process, so the mapping is recorded in
+    ///     <see cref="ValueTypeColumnMappings" /> as well, and a store that has not registered the type
+    ///     itself does not see it (<see cref="HasTypeMapping" />, <see cref="GetDatabaseType" />).
     /// </remarks>
     private static void registerValueTypeMapping(ValueTypeInfo valueType)
     {
         var dbType = PostgresqlProvider.Instance.GetDatabaseType(valueType.SimpleType, EnumStorage.AsInteger);
         var parameterType = PostgresqlProvider.Instance.TryGetDbType(valueType.SimpleType);
 
-        PostgresqlProvider.Instance.RegisterMapping(valueType.OuterType, dbType, parameterType);
+        ValueTypeColumnMappings.RegisterForValueType(valueType.OuterType, dbType, parameterType);
+    }
+
+    /// <summary>
+    ///     #6336: does this store map <paramref name="type" /> to a scalar column type? The same as
+    ///     <c>PostgresqlProvider.Instance.HasTypeMapping()</c>, except that a mapping another store added by
+    ///     registering a value type is not seen by a store that has not registered that type itself.
+    /// </summary>
+    internal bool HasTypeMapping(Type type)
+    {
+        return PostgresqlProvider.Instance.HasTypeMapping(type) && !isValueTypeRegisteredOnlyElsewhere(type);
+    }
+
+    /// <summary>
+    ///     #6336: the Postgres column type of <paramref name="type" /> in this store. The same as
+    ///     <c>PostgresqlProvider.Instance.GetDatabaseType()</c>, except that a value type another store
+    ///     registered, and this one did not, is <c>jsonb</c> here, as it is in a process where no store
+    ///     registered it.
+    /// </summary>
+    internal string GetDatabaseType(Type type, EnumStorage enumStorage)
+    {
+        return isValueTypeRegisteredOnlyElsewhere(type)
+            ? "jsonb"
+            : PostgresqlProvider.Instance.GetDatabaseType(type, enumStorage);
+    }
+
+    private bool isValueTypeRegisteredOnlyElsewhere(Type type)
+    {
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        return ValueTypeColumnMappings.IsPerStore(underlying) && TryFindValueType(underlying) == null;
     }
 
     public void RegisterFSharpOptionValueTypes()

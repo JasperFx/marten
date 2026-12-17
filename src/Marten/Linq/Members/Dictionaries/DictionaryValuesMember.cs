@@ -43,8 +43,9 @@ internal class DictionaryValuesMember : QueryableMember, ICollectionMember, IVal
 
         SelectManyUsage = new SelectManyValueCollection(ElementType, _parent, options);
 
-        var innerPgType = PostgresqlProvider.Instance.GetDatabaseType(ElementType, EnumStorage.AsInteger);
-        var pgType = PostgresqlProvider.Instance.HasTypeMapping(ElementType) ? innerPgType + "[]" : "jsonb";
+        // #6336: this store's view of the element type's mapping
+        var innerPgType = options.GetDatabaseType(ElementType, EnumStorage.AsInteger);
+        var pgType = options.HasTypeMapping(ElementType) ? innerPgType + "[]" : "jsonb";
         Element = new SimpleElementMember(ElementType, pgType);
 
         if (ElementType.IsSimple() || (ElementType.IsNullable() && ElementType.GenericTypeArguments[0].IsSimple()))

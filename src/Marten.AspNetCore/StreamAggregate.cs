@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using System.Threading.Tasks;
+using Marten.Events;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -10,7 +11,7 @@ namespace Marten.AspNetCore;
 /// <summary>
 /// Minimal-API / Wolverine.Http endpoint return value that streams the latest projected
 /// JSON of an event-sourced aggregate directly to the <see cref="HttpContext.Response"/>.
-/// Uses <see cref="QueryableExtensions.WriteLatest{T}(Marten.Events.IEventStoreOperations, Guid, HttpContext, string, int)"/>
+/// Uses <see cref="QueryableExtensions.WriteLatest{T}(Marten.Events.IQueryEventStore, Guid, HttpContext, string, int)"/>
 /// under the hood, which pulls the latest aggregate state from the event store without a
 /// deserialize/serialize round-trip.
 /// <para>
@@ -23,11 +24,15 @@ namespace Marten.AspNetCore;
 /// latest aggregate state from events before streaming. Use <see cref="StreamOne{T}"/>
 /// for regular Marten documents that are stored directly (not event-sourced).
 /// </para>
+/// <para>
+/// A read-only endpoint can pass an <see cref="IQuerySession"/> (#6330). An <see cref="IDocumentSession"/>
+/// works as before.
+/// </para>
 /// </summary>
 /// <typeparam name="T">The aggregate type.</typeparam>
 public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider where T : class
 {
-    private readonly IDocumentSession _session;
+    private readonly IQuerySession _session;
     private readonly Guid _guidId;
     private readonly string? _stringId;
     private readonly bool _useGuid;
@@ -36,7 +41,25 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
     /// Stream the latest aggregate state of type <typeparamref name="T"/> for
     /// the aggregate whose stream is identified by <paramref name="id"/>.
     /// </summary>
-    public StreamAggregate(IDocumentSession session, Guid id)
+    public StreamAggregate(IDocumentSession session, Guid id): this((IQuerySession)session, id)
+    {
+    }
+
+    /// <summary>
+    /// Stream the latest aggregate state of type <typeparamref name="T"/> for
+    /// the aggregate whose stream is identified by string <paramref name="id"/>
+    /// (for Marten stores configured with string-keyed streams).
+    /// </summary>
+    public StreamAggregate(IDocumentSession session, string id): this((IQuerySession)session, id)
+    {
+    }
+
+    /// <summary>
+    /// Stream the latest aggregate state of type <typeparamref name="T"/> for
+    /// the aggregate whose stream is identified by <paramref name="id"/>, from a
+    /// read-only <see cref="IQuerySession"/> (#6330).
+    /// </summary>
+    public StreamAggregate(IQuerySession session, Guid id)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _guidId = id;
@@ -47,9 +70,10 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
     /// <summary>
     /// Stream the latest aggregate state of type <typeparamref name="T"/> for
     /// the aggregate whose stream is identified by string <paramref name="id"/>
-    /// (for Marten stores configured with string-keyed streams).
+    /// (for Marten stores configured with string-keyed streams), from a
+    /// read-only <see cref="IQuerySession"/> (#6330).
     /// </summary>
-    public StreamAggregate(IDocumentSession session, string id)
+    public StreamAggregate(IQuerySession session, string id)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _stringId = id ?? throw new ArgumentNullException(nameof(id));

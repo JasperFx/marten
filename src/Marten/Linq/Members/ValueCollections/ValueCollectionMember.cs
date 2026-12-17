@@ -37,10 +37,12 @@ public class ValueCollectionMember: QueryableMember, ICollectionMember, IValueCo
 
         ElementType = MemberType.DetermineElementType()!;
         var rawLocator = RawLocator;
-        var innerPgType = PostgresqlProvider.Instance.GetDatabaseType(ElementType, EnumStorage.AsInteger);
-        var pgType = PostgresqlProvider.Instance.HasTypeMapping(ElementType) ? innerPgType + "[]" : "jsonb";
+        // #6336: this store's view of the element type's mapping
+        var innerPgType = storeOptions.GetDatabaseType(ElementType, EnumStorage.AsInteger);
+        var isMapped = storeOptions.HasTypeMapping(ElementType);
+        var pgType = isMapped ? innerPgType + "[]" : "jsonb";
 
-        if (PostgresqlProvider.Instance.HasTypeMapping(ElementType))
+        if (isMapped)
         {
             _explodedElementSource = ElementType == typeof(string)
                 ? $"select elem.value as data from jsonb_array_elements_text(CAST({rawLocator} as jsonb)) as elem"

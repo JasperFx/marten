@@ -25,8 +25,9 @@ namespace Marten.Linq.Members.Unions;
 ///     <para>
 ///         System.Text.Json writes a union as its bare active case: no wrapper and no discriminator
 ///         (jasperfx#1037). So a case is recognised only by what its JSON looks like. A primitive case by
-///         its JSON kind, which no other case may share; an object case by the properties it always writes
-///         and the properties only the other object cases write.
+///         its JSON kind, which no other case may share; an object case by the properties only the other
+///         object cases write and, where those are not enough to rule a case out, the properties it always
+///         writes that the other case never does (#6329).
 ///     </para>
 ///     <para>
 ///         ⚠️ <b>Only properties that are always written can be required.</b> A serializer configured with
@@ -169,10 +170,48 @@ internal sealed class UnionShape
             var absent = objects.SelectMany(x => x.AllProperties).Where(x => !current.AllProperties.Contains(x))
                 .Distinct(StringComparer.Ordinal).ToArray();
 
-            shape._tests[current.CaseType] = UnionCaseTest.ObjectWith(current.AlwaysWritten.ToArray(), absent);
+            shape._tests[current.CaseType] = UnionCaseTest.ObjectWith(RequiredToTellApart(current, objects), absent);
         }
 
         return shape;
+    }
+
+    /// <summary>
+    ///     #6329: the properties a row must have to be a <paramref name="current" />, which are only the ones
+    ///     needed to tell it from another case.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Requiring every property the case always writes made the test depend on the case's whole current
+    ///         shape. Adding a property to a case then hid every row stored before the change from LINQ, with no
+    ///         error, while the same rows still loaded as that case.
+    ///     </para>
+    ///     <para>
+    ///         A row of another case that always writes a property this case does not have already fails the
+    ///         absent-property test, so nothing needs to be required to rule it out. Only another case that
+    ///         the absent properties cannot rule out needs a required property, and only one this case always
+    ///         writes and that case never does: a property both write tells nothing apart. When the absent
+    ///         properties rule out every other case, nothing is required.
+    ///     </para>
+    /// </remarks>
+    private static string[] RequiredToTellApart(CaseDescription current, IReadOnlyList<CaseDescription> others)
+    {
+        var required = new List<string>();
+        foreach (var other in others)
+        {
+            var ruledOutByAbsence = other.AlwaysWritten.Any(x => !current.AllProperties.Contains(x));
+            if (ruledOutByAbsence) continue;
+
+            foreach (var property in current.AlwaysWritten)
+            {
+                if (!other.AllProperties.Contains(property) && !required.Contains(property, StringComparer.Ordinal))
+                {
+                    required.Add(property);
+                }
+            }
+        }
+
+        return required.ToArray();
     }
 
     private static CaseDescription Describe(Type caseType, JsonSerializerOptions options, bool enumsAsStrings)

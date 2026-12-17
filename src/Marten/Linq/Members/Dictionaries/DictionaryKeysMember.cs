@@ -29,8 +29,9 @@ internal class DictionaryKeysMember: QueryableMember, ICollectionMember, IValueC
         ElementType = parent.ValueType;
 
         var rawLocator = $"jsonb_path_query_array({parent.TypedLocator}, '$.keyvalue().key')";
-        var innerPgType = PostgresqlProvider.Instance.GetDatabaseType(ElementType, EnumStorage.AsInteger);
-        var pgType = PostgresqlProvider.Instance.HasTypeMapping(ElementType) ? innerPgType + "[]" : "jsonb";
+        // #6336: this store's view of the element type's mapping
+        var innerPgType = options.GetDatabaseType(ElementType, EnumStorage.AsInteger);
+        var pgType = options.HasTypeMapping(ElementType) ? innerPgType + "[]" : "jsonb";
 
         ArrayLocator = $"CAST(ARRAY(SELECT jsonb_array_elements_text(CAST({rawLocator} as jsonb))) as {innerPgType}[])";
 

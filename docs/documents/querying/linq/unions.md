@@ -92,4 +92,54 @@ Marten throws `BadLinqExpressionException` rather than return rows that look rig
 - A union inside a child collection predicate, such as `x.Lines.Any(l => l.Payment.Value is Card)`.
 - A patch path through a case, such as `Set(x => ((Card)x.Payment.Value).Last4, "2222")`. Patch the whole union
   instead.
-- The Newtonsoft serializer.
+- A LINQ query on a union member with the Newtonsoft serializer. Storing and loading such a document works; see
+  [Unions with the Newtonsoft Serializer](#newtonsoft).
+
+## How a Case Is Recognized {#how-a-case-is-recognized}
+
+The stored JSON has no discriminator, so Marten recognizes a case by its shape:
+
+- A primitive case by its JSON kind: a string, a number, a boolean or an array.
+- An object case by the properties the other object cases write and it doesn't have. A `Card` row is an object
+  without `Amount`, and a `Cash` row an object without `Last4`.
+- Only when that is not enough, by the properties the case always writes and the other case never does. With
+  `Deposited(decimal Amount)` and `Withdrawn(decimal Amount, string Reason)`, a `Withdrawn` row is an object with
+  `Reason`, and a `Deposited` row an object without it.
+
+### Adding a Property to a Case <Badge type="tip" text="10.4" /> {#adding-a-property-to-a-case}
+
+Rows stored before a case gained a property don't have it. Before 10.4, a case required every property it always
+writes, so adding `Holder` to `Card` hid every `Card` stored earlier from `x.Payment.Value is Card`, and
+`!(x.Payment.Value is Card)` returned them, while the same rows still loaded as `Card`. A case now requires only the
+properties it needs to be told from another case, so in the example above the old `Card` rows still match.
+
+::: warning
+A required property can still hide old rows. If the property you add is the one that tells a case from another case,
+as `Reason` does for `Withdrawn` above, the rows stored before it existed don't match that case. Declare the new
+property nullable and configure the serializer to leave a `null` out
+(`DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull`), or rewrite the stored rows, for example with a
+[patch](/documents/partial-updates-patching) or by loading and storing them again.
+:::
+
+## Unions with the Newtonsoft Serializer <Badge type="tip" text="10.4" /> {#newtonsoft}
+
+`Marten.Newtonsoft` reads and writes a union member with its own Json.NET converter. Json.NET has no union support of its
+own: it wrote the union as an object with a `Value` property and couldn't set it back, so before 10.4 the member loaded as
+the default union, and the next save of the document stored that over the real case.
+
+The converter keeps the shape Json.NET wrote, and adds the case's type, whatever your `TypeNameHandling` is:
+
+```json
+{"Payment": {"Value": {"$type": "Card, MyApp", "Last4": "1234"}}}
+```
+
+A primitive case is written bare when its JSON kind is enough to tell which case it is, and as
+`{"$type": ..., "$value": ...}` when another case is written as the same kind, as `int` and `double` are.
+A `$type` is only ever matched against the union's own cases.
+
+Documents stored by earlier versions read back with their case, as long as the stored JSON says which case it is:
+Json.NET's own `$type`, which Marten's default `TypeNameHandling.Auto` writes, or a JSON kind only one case has. A
+stored value that could be more than one case throws a `JsonSerializationException` instead of loading as the default
+union. Store such a document again from the object it came from to record its case.
+
+LINQ over a union member still needs System.Text.Json, which writes the bare case that Marten's SQL reads.

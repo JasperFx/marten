@@ -115,6 +115,8 @@ public class ValueTypeIdGeneration: ValueTypeInfo, IIdGeneration, IStrongTypedId
         var parameterType = PostgresqlProvider.Instance.TryGetDbType(identityType);
 
         PostgresqlProvider.Instance.RegisterMapping(outerType, dbType, parameterType);
+        // #6336: an identity's mapping is process-wide, as the id machinery that reads it is
+        ValueTypeColumnMappings.MarkProcessWide(outerType);
 
         idGeneration = ctor != null
             ? new ValueTypeIdGeneration(outerType, innerProperty, identityType, ctor)

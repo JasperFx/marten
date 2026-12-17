@@ -725,3 +725,33 @@ Don't query `x.Email.Value` on a type whose converter writes the bare value. The
 so the query runs and silently matches nothing. `x.Email.Value` is right only when the type is stored as an object.
 Earlier versions refused `x.Email == email` with a message that suggested exactly that.
 :::
+
+#### Each Store Has Its Own Value Types <Badge type="tip" text="10.4" /> {#value-types-per-store}
+
+`RegisterValueType()` registers the type with the store you are configuring and no other. A second `DocumentStore` in
+the same process, such as an [ancillary store](/configuration/hostbuilder#ancillary-marten-stores) or a
+store per tenant group, sees the type only if its own options register it too. A store that hasn't registered it treats
+the member as an [unregistered value type](#unregistered-value-types): stored and compared as JSON.
+
+Before 10.4, registering a value type in one store also changed how every other store in the process translated
+LINQ over that type, so the SQL depended on which store had been configured first. If you have several stores that
+query the same value type as its inner value, register it in each of them:
+
+```cs
+var orders = DocumentStore.For(opts =>
+{
+    opts.Connection(ordersConnectionString);
+    opts.RegisterValueType(typeof(GuestEmail));
+});
+
+var billing = DocumentStore.For(opts =>
+{
+    opts.Connection(billingConnectionString);
+
+    // Without this, billing compares GuestEmail members as JSON instead of as their string
+    opts.RegisterValueType(typeof(GuestEmail));
+});
+```
+
+A strong-typed identifier that a document uses as its id is the exception. Its column mapping is shared by every
+store in the process, as it was before, because the identity machinery is built once per id type.

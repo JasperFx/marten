@@ -92,6 +92,8 @@ public class FSharpDiscriminatedUnionIdGeneration: ValueTypeInfo, IIdGeneration,
         var parameterType = PostgresqlProvider.Instance.TryGetDbType(identityType);
 
         PostgresqlProvider.Instance.RegisterMapping(idType, dbType, parameterType);
+        // #6336: an identity's mapping is process-wide, as the id machinery that reads it is
+        ValueTypeColumnMappings.MarkProcessWide(idType);
 
         idGeneration = ctor != null
             ? new FSharpDiscriminatedUnionIdGeneration(idType, innerProperty, identityType, ctor)
