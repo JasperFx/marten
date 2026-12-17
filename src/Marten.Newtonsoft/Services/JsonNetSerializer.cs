@@ -29,7 +29,10 @@ public class JsonNetSerializer: ISerializer
     {
         TypeNameHandling = TypeNameHandling.None,
         DateFormatHandling = DateFormatHandling.IsoDateFormat,
-        ContractResolver = new JsonNetContractResolver()
+        ContractResolver = new JsonNetContractResolver(),
+
+        // #6328: a C# union round-trips instead of reading back as the default union
+        Converters = { JsonNetUnionConverter.WithoutTypes }
     };
 
     private readonly Lazy<JsonSerializer> _clean;
@@ -50,7 +53,9 @@ public class JsonNetSerializer: ISerializer
         // TypeNameHandling.Auto would otherwise record a lazy LINQ iterator's concrete type,
         // which cannot be reconstructed -- the document writes cleanly and then fails every
         // read. See #5076.
-        Converters = { JsonNetLazyEnumerableConverter.Instance }
+        // #6328: a C# union round-trips instead of reading back as the default union, which the next
+        // save then stored over the real case.
+        Converters = { JsonNetLazyEnumerableConverter.Instance, JsonNetUnionConverter.Instance }
     };
 
     #endregion
@@ -66,7 +71,7 @@ public class JsonNetSerializer: ISerializer
         // Objects mode stamps $type onto everything, so a lazy LINQ sequence reaching this
         // path -- PatchOperation writes polymorphic patch values through it -- hits the same
         // unreadable-$type problem as the document serializer. See #5076.
-        Converters = { JsonNetLazyEnumerableConverter.Instance }
+        Converters = { JsonNetLazyEnumerableConverter.Instance, JsonNetUnionConverter.Instance }
     };
 
     private readonly Lazy<JsonSerializer> _withTypes;
