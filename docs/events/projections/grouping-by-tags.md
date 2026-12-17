@@ -4,6 +4,9 @@
 type with `IdentityFromTag<TTag>()`, and that's now the way we'd recommend building most multi-stream projections whose
 identity is something like an account, an order or a customer.
 
+For a worked tutorial on tagging events and enforcing a boundary across streams, see
+[Event Sourcing with Dynamic Consistency Boundaries](https://jasperfx.net/news/event-sourcing-with-dynamic-consistency-boundaries).
+
 ## An Example
 
 The tag type is a strong-typed identifier wrapping one value. Here are the tag type and the events for a little billing

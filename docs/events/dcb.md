@@ -11,6 +11,10 @@ In traditional event sourcing, consistency is enforced per-stream using optimist
 3. **Aggregate** tagged events into a view (like a live aggregation, but cross-stream)
 4. **Enforce consistency** at save time -- detecting if new matching events were appended since you last read
 
+::: tip
+For a worked tutorial, see [Event Sourcing with Dynamic Consistency Boundaries](https://jasperfx.net/news/event-sourcing-with-dynamic-consistency-boundaries) on jasperfx.net.
+:::
+
 ## Registering Tag Types
 
 Tag types are strong-typed identifiers (typically `record` types wrapping a primitive). Register them during store configuration:
