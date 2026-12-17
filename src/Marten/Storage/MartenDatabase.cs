@@ -48,8 +48,21 @@ public partial class MartenDatabase: PostgresqlDatabase, IMartenDatabase, IProje
         // #4874: flow the data-source ownership into the Weasel base (weasel#345/#346) so the inherited
         // async PostgresqlDatabase.DisposeAsync() also skips disposing a caller-owned NpgsqlDataSource —
         // the sync MartenDatabase.Dispose() below was already guarded by #4903, but the async path was not.
+    ): this(options, npgsqlDataSource, identifier, options.OwnsPrimaryDataSource)
+    {
+    }
+
+    /// <param name="ownsDataSource">
+    ///     False for a data source that something else disposes, such as one the store's
+    ///     <see cref="StoreOptions.NpgsqlDataSourceFactory" /> caches and hands to other databases too.
+    /// </param>
+    internal MartenDatabase(
+        StoreOptions options,
+        NpgsqlDataSource npgsqlDataSource,
+        string identifier,
+        bool ownsDataSource
     ): base(options, options.AutoCreateSchemaObjects, options.Advanced.Migrator, identifier, npgsqlDataSource,
-        options.OwnsPrimaryDataSource)
+        ownsDataSource)
     {
         _features = options.Storage;
         Options = options;

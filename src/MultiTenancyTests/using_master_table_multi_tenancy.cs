@@ -449,6 +449,48 @@ public class using_master_table_multi_tenancy : IAsyncLifetime
     }
 
     [Fact]
+    public async Task recording_a_cached_tenant_again_keeps_it_usable()
+    {
+        var tenancy = (MasterTableTenancy)theStore.Options.Tenancy;
+        var token = TestContext.Current.CancellationToken;
+
+        await tenancy.AddDatabaseRecordAsync("tenant1", tenant1ConnectionString, token);
+
+        await using (var session = theStore.QuerySession("tenant1"))
+        {
+            await session.Query<Target>().CountAsync(token);
+        }
+
+        // The same record again: the tenant stays enabled and its connection string does not change.
+        await tenancy.AddDatabaseRecordAsync("tenant1", tenant1ConnectionString, token);
+
+        await using var again = theStore.QuerySession("tenant1");
+        await again.Query<Target>().CountAsync(token);
+    }
+
+    [Fact]
+    public async Task a_tenant_disabled_and_enabled_again_is_usable()
+    {
+        var tenancy = (MasterTableTenancy)theStore.Options.Tenancy;
+        var token = TestContext.Current.CancellationToken;
+
+        await tenancy.AddDatabaseRecordAsync("tenant1", tenant1ConnectionString, token);
+
+        await using (var session = theStore.QuerySession("tenant1"))
+        {
+            await session.Query<Target>().CountAsync(token);
+        }
+
+        // Disabling evicts the tenant's database; enabling it again builds a new one on the same
+        // connection string (weasel#947).
+        await tenancy.DisableTenantAsync("tenant1", token);
+        await tenancy.EnableTenantAsync("tenant1", token);
+
+        await using var again = theStore.QuerySession("tenant1");
+        await again.Query<Target>().CountAsync(token);
+    }
+
+    [Fact]
     public async Task get_tenant_hit()
     {
         var tenancy = (MasterTableTenancy)theStore.Options.Tenancy;

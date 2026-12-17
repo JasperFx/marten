@@ -60,10 +60,17 @@ public class MasterTableTenancy: MasterTableTenancyBase<MartenDatabase, NpgsqlDa
     protected override NpgsqlDataSource BuildDataSource(string connectionString)
         => _options.NpgsqlDataSourceFactory.Create(Options.ConnectionString!);
 
+    /// <remarks>
+    ///     The data source comes from the store's factory, which caches one per connection string and hands
+    ///     the same one to every database built for it: to the database that replaces this one when the
+    ///     tenant is recorded again, and to this tenant after an eviction or another tenant on the same
+    ///     database. So the database does not dispose it; the factory does, when the store is disposed.
+    ///     As in <see cref="ShardedTenancy" /> (#6291).
+    /// </remarks>
     protected override MartenDatabase BuildDatabase(string tenantId, string connectionString)
     {
         var database = new MartenDatabase(_options, _options.NpgsqlDataSourceFactory.Create(connectionString),
-            tenantId);
+            tenantId, ownsDataSource: false);
         database.AddTenantId(tenantId);
         return database;
     }
