@@ -506,12 +506,12 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
 
         documentType.GetProperties()
             .Where(x => !x.HasAttribute<DuplicateFieldAttribute>() &&
-                        PostgresqlProvider.Instance.HasTypeMapping(x.PropertyType))
+                        StoreOptions.HasTypeMapping(x.PropertyType))
             .Each(prop => { prop.ForAttribute<MartenAttribute>(att => att.Modify(this, prop)); });
 
         documentType.GetFields()
             .Where(x => !x.HasAttribute<DuplicateFieldAttribute>() &&
-                        PostgresqlProvider.Instance.HasTypeMapping(x.FieldType))
+                        StoreOptions.HasTypeMapping(x.FieldType))
             .Each(fieldInfo => { fieldInfo.ForAttribute<MartenAttribute>(att => att.Modify(this, fieldInfo)); });
 
         // DuplicateFieldAttribute does not require TypeMappings check
