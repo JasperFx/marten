@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events;
@@ -36,6 +37,10 @@ internal class EfCoreProjectionStorage<
     TDoc, TId, TDbContext> : IProjectionStorage<TDoc, TId>
     where TDoc : class where TId : notnull where TDbContext : DbContext
 {
+    // Ids per LoadManyAsync query. Keeps the IN list well below PostgreSQL's parameter limit however the
+    // provider translates a parameterized collection, while still costing one round trip per thousand slices
+    private const int LoadManyChunkSize = 1000;
+
     public TDbContext DbContext { get; }
     private readonly string _tenantId;
 
@@ -137,18 +142,57 @@ internal class EfCoreProjectionStorage<
         // Not applicable for EF Core storage
     }
 
+    /// <summary>
+    ///     #6345. Loads the aggregates of every slice in a page. Ids are queried in chunks instead of one
+    ///     <c>FindAsync</c> round trip each, which made rebuilds of EF Core projections bound by database
+    ///     round trips, especially for custom groupings that fan one event out into many slices.
+    /// </summary>
     public async Task<IReadOnlyDictionary<TId, TDoc>> LoadManyAsync(TId[] identities, CancellationToken cancellationToken)
     {
         var dict = new Dictionary<TId, TDoc>();
+        if (identities.Length == 0)
+        {
+            return dict;
+        }
+
+        // Entities the DbContext already tracks are returned as they are, exactly as FindAsync resolves
+        // them, including ones added earlier in the same batch that are not in the database yet
+        var local = DbContext.Set<TDoc>().Local;
+        var untracked = new List<TId>();
         foreach (var id in identities)
         {
-            var entity = await DbContext.FindAsync<TDoc>(new object[] { id }, cancellationToken)
-                .ConfigureAwait(false);
-            if (entity != null)
+            var entry = local.FindEntry(id);
+            if (entry != null)
             {
-                dict[id] = entity;
+                dict[id] = entry.Entity;
+            }
+            else
+            {
+                untracked.Add(id);
             }
         }
+
+        var keyName = primaryKeyName();
+        foreach (var chunk in untracked.Chunk(LoadManyChunkSize))
+        {
+            // A list rather than the chunk array: with C# 14's first-class spans, array.Contains can bind to
+            // MemoryExtensions.Contains, which not every supported EF Core version translates
+            var ids = chunk.ToList();
+            var query = DbContext.Set<TDoc>()
+                .AsTracking()
+                .Where(x => ids.Contains(EF.Property<TId>(x, keyName)));
+
+            // Called explicitly: inside the Marten namespace, ToListAsync() binds to Marten's own extension
+            // for Marten queryables before EF Core's
+            var entities = await EntityFrameworkQueryableExtensions.ToListAsync(query, cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (var entity in entities)
+            {
+                dict[Identity(entity)] = entity;
+            }
+        }
+
         return dict;
     }
 
@@ -161,6 +205,17 @@ internal class EfCoreProjectionStorage<
     public void ArchiveStream(TId sliceId, string tenantId)
     {
         // Not applicable for EF Core storage
+    }
+
+    private string primaryKeyName()
+    {
+        var entityType = DbContext.Model.FindEntityType(typeof(TDoc))
+            ?? throw new InvalidOperationException($"{typeof(TDoc).Name} is not mapped in {typeof(TDbContext).Name}");
+
+        var pk = entityType.FindPrimaryKey()
+            ?? throw new InvalidOperationException($"{typeof(TDoc).Name} has no primary key configured in {typeof(TDbContext).Name}");
+
+        return pk.Properties[0].Name;
     }
 
     private void AddOrUpdate(TDoc entity)
