@@ -208,7 +208,7 @@ internal static class EventTagOperations
 
             // hstore values are always text — Npgsql will coerce the Dictionary<string,string>
             // to hstore via NpgsqlDbType.Hstore, so we stringify primitives here.
-            var value = rawValue.ToString()!;
+            var value = TagValueStringifier.Stringify(rawValue);
 
             // #5265: hstore maps one key to one value, and the key here is the tag type. A second
             // tag of the same type has nowhere to go, so this storage mode cannot represent it at
