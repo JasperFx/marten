@@ -27,11 +27,7 @@ public class compliance_suite_inventory
                     + "a rebuild yet: its composite teardown still tears down every member rather than asking "
                     + "CompositeProjection.MembersToTearDownAsync, and its compliance builder does not implement "
                     + "KeepUnchangedMembers(). That is the adoption marten#5247 tracks; "
-                    + "SupportsKeepingUnchangedCompositeMembers stays false until then",
-                [typeof(DcbDateOnlyTagCompliance<,,>)] =
-                    "New in JasperFx 3.32.0 (jasperfx#1453). One fact reads Tags after the two-argument QueryByTagsAsync, "
-                    + "which doesn't read tags back; only the includeTags overload does (jasperfx#1457). Until that ships, "
-                    + "EventSourcingTests.Dcb.date_only_tags covers the suite's facts for TagTables and HStore"
+                    + "SupportsKeepingUnchangedCompositeMembers stays false until then"
             });
     }
 

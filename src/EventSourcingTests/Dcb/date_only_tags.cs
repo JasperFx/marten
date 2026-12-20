@@ -39,8 +39,8 @@ public class BookingDayLoad
 /// #6341. A <see cref="DateOnly" /> DCB tag value, wrapped as <see cref="BookingDay" />, in every storage shape: a
 /// <c>date</c> column in tag tables, text in HStore, quick and rich append, single and conjoined tenancy, and a session
 /// whose DateStyle is not ISO. Wherever the value is text it is TagValueCodec's <c>yyyy-MM-dd</c>, whatever the culture
-/// of the process or the DateStyle of the session. The facts mirror JasperFx's DcbDateOnlyTagCompliance, which Marten
-/// can't enrol until jasperfx#1457 ships.
+/// of the process or the DateStyle of the session. JasperFx's DcbDateOnlyTagCompliance (enrolled as
+/// <c>dcb_date_only_tag_compliance</c>) runs the default mode; these facts cover the rest.
 /// </summary>
 [Collection("OneOffs")]
 public class date_only_tags: OneOffConfigurationsContext
