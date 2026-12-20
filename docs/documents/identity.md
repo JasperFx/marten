@@ -8,7 +8,8 @@ Besides being serializable, Marten's only other requirement for a .Net type to b
 1. `Guid`. If the id is a Guid, Marten will assign a new value for you when you persist the document for the first time if the id is empty.
 1. `Int` or `Long`. As of right now, Marten uses a [HiLo generator](http://stackoverflow.com/questions/282099/whats-the-hi-lo-algorithm) approach to assigning numeric identifiers by document type.
    Marten may support Postgresql sequences or star-based algorithms as later alternatives.
-1. _Strong Typed Identifiers_ where a type like the C# `public record struct NewGuidId(Guid Value);` wraps an inner `int`, `long`, `Guid`, or `string` value
+1. `DateOnly`, for one document per day. You always assign it. See [DateOnly Identity](#dateonly-identity).
+1. _Strong Typed Identifiers_ where a type like the C# `public record struct NewGuidId(Guid Value);` wraps an inner `int`, `long`, `Guid`, `string` or `DateOnly` value
 1. A single-case F# discriminated union can be used as the identifier. In this case, only `Guid` and `string` can be used as inner types, and you must set the ID yourself before saving the document (the ID cannot be automatically set by Marten since F# records are immutable and do not have setters - this would require deep copying arbitrary document types dynamically which is a relatively complex feature not supported at this time)
 1. When the ID member of a document is not settable or not public a `NoOpIdGeneration` strategy is used. This ensures that Marten does not set the ID itself, so the ID should be generated manually.
 
@@ -266,6 +267,57 @@ matters on a database that still has the pre-10 function, before the schema migr
 If you use a document type with a `string` identity member, you will be responsible for supplying the
 identity value to Marten on any object passed to any storage API like `IDocumentSession.Store()`. You can
 choose to use the _Identity Key_ option for automatic identity generation as shown in the next section.
+
+## DateOnly Identity <Badge type="tip" text="10.5" /> {#dateonly-identity}
+
+A `DateOnly` id gives you one document per day, such as a daily total or a roster. It can also be wrapped in a strong
+typed identifier like `BookingDay(DateOnly Value)`. Marten stores the id in a PostgreSQL `date` column, so a LINQ range
+or `OrderBy()` on the id uses the primary key in date order.
+
+<!-- snippet: sample_date_only_identity -->
+<a id='snippet-sample_date_only_identity'></a>
+```cs
+// One document per day, keyed by the day itself
+public class DailySales
+{
+    public DateOnly Id { get; set; }
+    public decimal Total { get; set; }
+}
+
+// Or a strong-typed identifier around a day
+public readonly record struct BookingDay(DateOnly Value);
+
+public class DayRoster
+{
+    public BookingDay Id { get; set; }
+    public List<string> Staff { get; set; } = new();
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Writing/Identity/date_only_ids.cs#L16-L32' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_date_only_identity' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Marten never generates a `DateOnly` id. Set it before you call `Store()`. A document whose id is still
+`default(DateOnly)` (0001-01-01) is refused with an `InvalidOperationException`. `LoadAsync()`, batched `Load()` and
+`LoadManyAsync()` all take a day:
+
+<!-- snippet: sample_load_many_by_date_only_id -->
+<a id='snippet-sample_load_many_by_date_only_id'></a>
+```cs
+theSession.Store(
+    new DailySales { Id = Monday, Total = 10m },
+    new DailySales { Id = Monday.AddDays(1), Total = 20m },
+    new DailySales { Id = Monday.AddDays(2), Total = 30m });
+await theSession.SaveChangesAsync();
+
+var days = await theSession.LoadManyAsync<DailySales>(Monday, Monday.AddDays(2), Monday.AddDays(9));
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Writing/Identity/date_only_ids.cs#L46-L54' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_load_many_by_date_only_id' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Wherever a `DateOnly` id has to be text, it is `yyyy-MM-dd`, whatever the culture of the process or the session's
+`DateStyle`. That includes the document diagnostics CritterWatch uses. A multi-stream projection can be keyed by a
+wrapped day. A raw `DateOnly` projection identity waits on
+[jasperfx#1458](https://github.com/JasperFx/jasperfx/issues/1458).
 
 ## Identity Key
 

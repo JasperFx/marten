@@ -16,9 +16,12 @@ using Xunit;
 
 namespace EventSourcingTests.Dcb;
 
+#region sample_dcb_date_only_tag
+// A day as a DCB tag: a date column in its tag table
 public readonly record struct BookingDay(DateOnly Value);
 
 public record DayRoomBooked(string Guest, [property: DcbTag] BookingDay Day);
+#endregion
 
 public record DayRoomCancelled(string Guest, [property: DcbTag] BookingDay Day);
 
