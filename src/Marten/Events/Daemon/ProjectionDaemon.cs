@@ -37,6 +37,33 @@ public partial class ProjectionDaemon: JasperFxAsyncDaemon<IDocumentOperations, 
         store.LogProjectionParkingOnce(logger);
     }
 
+    // #6354: the LISTEN wakeup MartenDatabase.StartProjectionDaemon built for this daemon alone
+    private PostgresqlListenWakeup? _listenWakeup;
+
+    internal void OwnListenWakeup(PostgresqlListenWakeup wakeup) => _listenWakeup = wakeup;
+
+    /// <summary>
+    ///     Stops this daemon's agents and releases what it holds, including the dedicated
+    ///     <c>LISTEN mt_events_appended</c> connection it opens when <c>UseListenNotifyForEventAppends</c> is on
+    ///     (#6354). Safe to call more than once.
+    /// </summary>
+    /// <remarks>
+    ///     Hides the base Dispose rather than overriding it, as it is not virtual. ProjectionDaemon names
+    ///     IProjectionDaemon in its own base list, which re-implements IDisposable too, so a disposal through either
+    ///     interface (a coordinator's, or a <c>using</c> over BuildProjectionDaemonAsync's result) lands here.
+    /// </remarks>
+    public new void Dispose()
+    {
+        // The base stops the high water loop first, so nothing is waiting on the wakeup when it goes
+        base.Dispose();
+
+        var wakeup = Interlocked.Exchange(ref _listenWakeup, null);
+        if (wakeup != null)
+        {
+            ((MartenDatabase)Database).ReleaseListenWakeup(wakeup);
+        }
+    }
+
     // #6309: late event recovery asks the daemon whether this node runs the database's lead shard before it probes
     private void attachLateEventRecovery(IHighWaterDetector detector)
     {

@@ -622,7 +622,9 @@ reconnects on a later cycle, so a missed notification only costs latency, never 
 
 Things to be aware of:
 
-* The daemon needs one extra, long-lived connection per database for the `LISTEN`.
+* The daemon needs one extra, long-lived connection per database for the `LISTEN`. Each daemon opens its own
+  and closes it when the daemon is disposed, and any left open are closed when the store is disposed. Stopping
+  a host disposes its daemons, so a stopped host leaves no listening sessions behind.
 * `LISTEN` is a session-level feature, so the listening connection cannot go through PgBouncer in
   transaction pooling mode. Connect it to the database directly or use session pooling.
 * The flag does nothing for events appended by other tools that do not send the `NOTIFY`; those are still
@@ -672,7 +674,7 @@ opts.Projections.Errors.ParkedReplayBatchSize = 10;
 | `LeadershipPollingTime` | 5000 | Milliseconds between the projection coordinator's passes, in which it tries to take leadership locks and starts any shard that isn't running. |
 | `AgentPauseTime` | 1 second | Used instead of `LeadershipPollingTime` between passes while any shard is paused. |
 | `DaemonLockId` | 4444 | The advisory lock id HotCold leadership is built on. With one database, each shard's lock is this value plus a hash of the schema name and shard name. With several databases, it is the lock for each database as it is. **Give every application that shares a database its own value.** |
-| `Wakeup` | `null` | An `IDaemonWakeup` that can end the high water agent's wait between polls early. With `null`, the agent just waits. `opts.Events.UseListenNotifyForEventAppends` replaces whatever is here with Marten's `LISTEN` listener when the daemon starts. See [Waking the Daemon with LISTEN/NOTIFY](#waking-the-daemon-with-listen-notify). |
+| `Wakeup` | `null` | An `IDaemonWakeup` that can end the high water agent's wait between polls early. With `null`, the agent just waits. With `opts.Events.UseListenNotifyForEventAppends` on, each daemon uses its own `LISTEN` listener instead, and this setting is left as it is. See [Waking the Daemon with LISTEN/NOTIFY](#waking-the-daemon-with-listen-notify). |
 | `OtelPrefix` | `"marten"` | The prefix of the high water agent's span and its skipping counter, `{OtelPrefix}.daemon.highwatermark` and `{OtelPrefix}.daemon.skipping`. It doesn't change the per-shard spans and metrics. See [Open Telemetry and Metrics](#open-telemetry-and-metrics). |
 
 Three more settings on `opts.Projections.Errors` tune [parking](#parking-a-failing-identity):

@@ -40,9 +40,23 @@ public sealed class PostgresqlListenWakeup(
 
     public async Task WaitAsync(TimeSpan timeout, CancellationToken token)
     {
+        // #6354: a disposed wakeup never reopens its LISTEN connection. A daemon still polling it (one whose
+        // database was disposed under it) waits out the timeout quietly instead.
+        if (_disposed)
+        {
+            await Task.Delay(timeout, token).ConfigureAwait(false);
+            return;
+        }
+
         try
         {
             await ensureListeningAsync(token).ConfigureAwait(false);
+        }
+        catch (Exception) when (_disposed && !token.IsCancellationRequested)
+        {
+            // #6354: Dispose() cancelled a LISTEN that was still being opened. Not a database outage, so no warning.
+            await Task.Delay(timeout, token).ConfigureAwait(false);
+            return;
         }
         catch (OperationCanceledException)
         {
@@ -96,20 +110,42 @@ public sealed class PostgresqlListenWakeup(
 
     private async Task ensureListeningAsync(CancellationToken token)
     {
-        if (_connection != null) return;
+        if (_connection != null || _disposed) return;
 
-        await _connectionLock.WaitAsync(token).ConfigureAwait(false);
+        // #6354: Dispose() cancels _lifetime, so a LISTEN still being opened when the wakeup is disposed gives up
+        // instead of holding Dispose() up for the length of a connection timeout.
+        using var opening = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+
+        await _connectionLock.WaitAsync(opening.Token).ConfigureAwait(false);
         try
         {
-            if (_connection != null) return;
+            if (_connection != null || _disposed) return;
 
-            var conn = await dataSource.OpenConnectionAsync(token).ConfigureAwait(false);
-            conn.Notification += onNotification;
-
-            await using (var cmd = conn.CreateCommand())
+            var conn = await dataSource.OpenConnectionAsync(opening.Token).ConfigureAwait(false);
+            try
             {
+                conn.Notification += onNotification;
+
+                await using var cmd = conn.CreateCommand();
                 cmd.CommandText = $"LISTEN {channel}";
-                await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                await cmd.ExecuteNonQueryAsync(opening.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                // #6354: a LISTEN that failed must not strand the connection it was opened on
+                conn.Notification -= onNotification;
+                await conn.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+
+            // #6354: disposed while the LISTEN was being opened. Dispose() is waiting on _connectionLock and will
+            // find no connection, so this one is closed here or it outlives the wakeup.
+            if (_disposed)
+            {
+                conn.Notification -= onNotification;
+                await unlistenAsync(conn).ConfigureAwait(false);
+                await conn.DisposeAsync().ConfigureAwait(false);
+                return;
             }
 
             _connection = conn;
@@ -164,6 +200,42 @@ public sealed class PostgresqlListenWakeup(
         }
     }
 
+    // #6354: disposing the connection hands it back to the data source's pool, not to the server, and Npgsql only
+    // resets a pooled session when it is next used. Until then the idle session would still be listening, with
+    // `LISTEN mt_events_appended` as its last statement, for as long as the pool keeps it. Unlisten first.
+    private void unlisten(NpgsqlConnection connection)
+    {
+        if (connection.State != System.Data.ConnectionState.Open) return;
+
+        try
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = $"UNLISTEN {channel}";
+            cmd.CommandTimeout = 5;
+            cmd.ExecuteNonQuery();
+        }
+        catch (Exception e)
+        {
+            // Best effort: a broken connector is discarded by the pool rather than reused
+            logger.LogDebug(e, "Unable to UNLISTEN PostgreSQL channel '{Channel}' while disposing the wakeup", channel);
+        }
+    }
+
+    private async Task unlistenAsync(NpgsqlConnection connection)
+    {
+        try
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = $"UNLISTEN {channel}";
+            cmd.CommandTimeout = 5;
+            await cmd.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            logger.LogDebug(e, "Unable to UNLISTEN PostgreSQL channel '{Channel}' while disposing the wakeup", channel);
+        }
+    }
+
     private void onNotification(object sender, NpgsqlNotificationEventArgs e)
     {
         _signal.Writer.TryWrite(true);
@@ -187,31 +259,57 @@ public sealed class PostgresqlListenWakeup(
             // by a defensive caller; nothing else to do.
         }
 
-        // Best-effort wait for the receive loop to unwind. If the connector's
-        // cancel is slow we'd rather risk a brief block here than throw out
-        // of Dispose into a daemon shutdown path. No CT — we already cancelled
-        // _lifetime above; this Wait is just a join barrier with a bound.
+        // #6354: join any LISTEN being opened right now. It either finishes first and leaves its connection for us
+        // below, or sees _disposed and closes the connection itself. Bounded, so a wedged open cannot hang a
+        // shutdown; the cancellation above normally ends it at once.
+        var locked = false;
         try
         {
 #pragma warning disable MA0040
-            _receiveTask?.Wait(TimeSpan.FromSeconds(2));
+            locked = _connectionLock.Wait(TimeSpan.FromSeconds(5));
 #pragma warning restore MA0040
         }
-        catch
+        catch (ObjectDisposedException)
         {
-            // Ignore — receive loop has its own swallows; this guards
-            // pathological connector states only.
         }
 
-        if (_connection != null)
+        try
         {
-            _connection.Notification -= onNotification;
-            try { _connection.Dispose(); } catch { /* connector may already be in a torn-down state */ }
-            _connection = null;
-        }
+            // Best-effort wait for the receive loop to unwind. If the connector's
+            // cancel is slow we'd rather risk a brief block here than throw out
+            // of Dispose into a daemon shutdown path. No CT — we already cancelled
+            // _lifetime above; this Wait is just a join barrier with a bound.
+            try
+            {
+#pragma warning disable MA0040
+                _receiveTask?.Wait(TimeSpan.FromSeconds(2));
+#pragma warning restore MA0040
+            }
+            catch
+            {
+                // Ignore — receive loop has its own swallows; this guards
+                // pathological connector states only.
+            }
 
-        _signal.Writer.TryComplete();
-        _connectionLock.Dispose();
-        _lifetime.Dispose();
+            var connection = Interlocked.Exchange(ref _connection, null);
+            if (connection != null)
+            {
+                connection.Notification -= onNotification;
+                unlisten(connection);
+                try { connection.Dispose(); } catch { /* connector may already be in a torn-down state */ }
+            }
+
+            _signal.Writer.TryComplete();
+        }
+        finally
+        {
+            // _connectionLock and _lifetime are left undisposed: neither holds an unmanaged resource here (no
+            // AvailableWaitHandle, no timer), and a WaitAsync racing this Dispose may still touch them. Disposing
+            // them only turned that race into an ObjectDisposedException logged as a lost database connection.
+            if (locked)
+            {
+                _connectionLock.Release();
+            }
+        }
     }
 }

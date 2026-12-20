@@ -220,6 +220,9 @@ public partial class MartenDatabase: PostgresqlDatabase, IMartenDatabase, IProje
 
     public void Dispose()
     {
+        // #6354: before the data source, which does not close a connection that is still rented to a LISTEN
+        disposeListenWakeups();
+
         // #4874: never dispose a data source the caller owns (supplied via Connection(NpgsqlDataSource)
         // / UseNpgsqlDataSource). Disposing it aborts every connection rented from it — fatal when the
         // caller shares one across stores or a running daemon still holds connections. OwnsDataSource is
@@ -242,6 +245,9 @@ public partial class MartenDatabase: PostgresqlDatabase, IMartenDatabase, IProje
     // (weasel#346), matching Dispose() above.
     public new async ValueTask DisposeAsync()
     {
+        // #6354: before the data source, which does not close a connection that is still rented to a LISTEN
+        disposeListenWakeups();
+
         ((IDisposable)Tracker)?.Dispose();
         await base.DisposeAsync().ConfigureAwait(false);
     }
