@@ -174,7 +174,7 @@ instead.
 [Automatic tag type registration](#automatic-tag-type-registration) never throws, so an aggregate identity that wraps
 an unsupported type is not registered as a tag type, and the store logs a warning with the same message.
 
-#### A Day as a Tag <Badge type="tip" text="10.5" /> {#dateonly-tags}
+#### A Day as a Tag <Badge type="tip" text="10.5" /> {#date-only-tags}
 
 A day is a natural DCB key: a room's bookings for a night, or a team's capacity for a shift. Wrap a `DateOnly`:
 
