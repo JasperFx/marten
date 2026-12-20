@@ -18,6 +18,9 @@ internal class SchemaConstants
     public const string DeletedColumn = "mt_deleted";
     public const string DeletedAtColumn = "mt_deleted_at";
 
+    // #6351: the payload of an IBinaryDocument, kept out of the JSON
+    public const string BinaryDataColumn = "mt_binary";
+
     public const string MartenGeneratedNamespace = "Marten.Generated";
 
     public const string DefaultSchema = "public";

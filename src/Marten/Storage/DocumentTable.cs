@@ -86,6 +86,13 @@ internal class DocumentTable: Table
             AddColumn(_mapping.Metadata.SoftDeletedAt);
         }
 
+        // #6351: last, so it is the last column of the SELECT too. DocumentStorageDescriptorBuilder appends
+        // its read binder after every other one, and the two have to agree on position.
+        if (mapping.StoresBinaryData)
+        {
+            AddColumn(new BinaryDataColumn());
+        }
+
         Indexes.AddRange(mapping.Indexes);
 
         // tenant_id should always be first

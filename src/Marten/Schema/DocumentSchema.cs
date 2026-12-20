@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using JasperFx.Core;
@@ -14,6 +15,8 @@ internal class DocumentSchema: IFeatureSchema
 {
     private readonly DocumentMapping _mapping;
 
+    [UnconditionalSuppressMessage("Trimming", "IL2075",
+        Justification = "Reads the BinaryData property of an IBinaryDocument document type. Document types are preserved at the StoreOptions / Schema.For<T>() boundary per the AOT publishing guide, and the property implements an interface member, so it is kept with the type.")]
     public DocumentSchema(DocumentMapping mapping)
     {
         _mapping = mapping;
@@ -22,6 +25,15 @@ internal class DocumentSchema: IFeatureSchema
 
         foreach (var metadataColumn in Table.Columns.OfType<MetadataColumn>())
             metadataColumn.RegisterForLinqSearching(mapping);
+
+        // #6351: the payload is not in the JSON, so a LINQ reference to it has to read the mt_binary column
+        if (mapping.StoresBinaryData &&
+            mapping.DocumentType.GetProperty(nameof(JasperFx.IBinaryDocument.BinaryData)) is { } binaryData &&
+            binaryData.PropertyType == typeof(byte[]))
+        {
+            mapping.DuplicateField([binaryData], pgType: "bytea", columnName: SchemaConstants.BinaryDataColumn)
+                .OnlyForSearching = true;
+        }
     }
 
     public DocumentTable Table { get; }

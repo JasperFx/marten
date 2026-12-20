@@ -15,6 +15,10 @@ public class DirtyCheckingDocumentSession: DocumentSessionBase
     internal DirtyCheckingDocumentSession(DocumentStore store, SessionOptions sessionOptions,
         IConnectionLifetime connection): base(store, sessionOptions, connection)
     {
+        // #6351: the change trackers compare JSON, and an IBinaryDocument's payload is not in its JSON. This
+        // list wraps the tracker of every such document, whoever adds it (the selector on load, or the sweep's
+        // re-baseline after a save), in one that also compares the bytes.
+        ChangeTrackers = new BinaryDocumentChangeTrackers();
     }
 
     internal override DocumentTracking TrackingMode => DocumentTracking.DirtyTracking;

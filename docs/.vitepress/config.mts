@@ -161,6 +161,7 @@ const config: UserConfig<DefaultTheme.Config> = {
             { text: 'Opening Sessions', link: '/documents/sessions' },
             { text: 'Storing Documents', link: '/documents/storing' },
             { text: 'Deleting Documents', link: '/documents/deletes' },
+            { text: 'Binary Documents', link: '/documents/binary-documents' },
             { text: 'PostgreSQL Sequences', link: '/documents/sequences' },
             {
               text: 'Querying Documents', link: '/documents/querying/', collapsed: true, items: [
