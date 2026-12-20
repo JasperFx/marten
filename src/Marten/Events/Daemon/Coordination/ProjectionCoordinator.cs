@@ -168,6 +168,28 @@ public class ProjectionCoordinator: ProjectionCoordinatorBase, IProjectionCoordi
         }
     }
 
+    // marten#6348 (jasperfx#1455): a tenant database left the distribution, because it was evicted, or because it
+    // was enabled again and is now a new MartenDatabase under the same identifier. Drop just that daemon so the
+    // next pass builds one over the new database, instead of handing back the evicted database's daemon, which
+    // never projects again. The base class stops and disposes the daemon returned here and forgets its lock.
+    protected override bool TryRemoveResolvedDaemon(string databaseIdentifier, out IProjectionDaemon? daemon)
+    {
+        lock (_daemonLock)
+        {
+            if (_daemons.TryFind(databaseIdentifier, out var cached))
+            {
+                daemon = cached;
+                _daemons = _daemons.Remove(databaseIdentifier);
+            }
+            else
+            {
+                daemon = null;
+            }
+        }
+
+        return true;
+    }
+
     public override IProjectionDaemon DaemonForMainDatabase()
     {
         var database = (MartenDatabase)Store.Tenancy.Default.Database;
