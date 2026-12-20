@@ -72,6 +72,11 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     /// </remarks>
     public override bool SupportsNumericRevisions => true;
 
+    /// <summary>
+    /// #6341 (jasperfx#1453). DateOnly ids, raw and wrapped: a <c>date</c> id column, assigned and never generated.
+    /// </summary>
+    public override bool SupportsDateOnlyIds => true;
+
     public override bool SupportsConjoinedDocuments => true;
 
     /// <summary>

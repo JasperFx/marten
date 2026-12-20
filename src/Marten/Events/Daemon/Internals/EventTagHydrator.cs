@@ -12,6 +12,7 @@ using JasperFx.Core.Reflection;
 using JasperFx.Events;
 using JasperFx.Events.Tags;
 using JasperFx.MultiTenancy;
+using Marten.Events.Schema;
 using Marten.Internal.Sessions;
 using Npgsql;
 using NpgsqlTypes;
@@ -134,7 +135,11 @@ internal static class EventTagHydrator
             sql.Append(conjoined ? "tenant_id" : "null::text");
             sql.Append(", ");
             sql.Append(i.ToString(CultureInfo.InvariantCulture));
-            sql.Append(", value::text from ");
+            sql.Append(", ");
+
+            // #6341: a date comes back as TagValueCodec's yyyy-MM-dd, whatever the session's DateStyle
+            sql.Append(EventTagTable.ValueAsText("value", registrations[i].SimpleType));
+            sql.Append(" from ");
             sql.Append(schema);
             sql.Append(".mt_event_tag_");
             sql.Append(registrations[i].TableSuffix);
@@ -192,24 +197,21 @@ internal static class EventTagHydrator
 
         var wrapper = _wrappers.GetOrAdd(registration.TagType, tagType =>
         {
-            if (StrongTypedIdResolver.TryResolve(tagType, out var info, StrongTypedIdStyle.AnyType))
+            if (TagValueCodec.TryResolveWrapper(tagType, out var info))
             {
                 return raw => StrongTypedIdResolver.Wrap(info, raw);
             }
 
             throw new InvalidOperationException(
-                $"Marten can't build a {tagType.FullNameInCode()} tag from its stored value. A tag type read back for IdentityFromTag has to wrap a single Guid, string, int or long value.");
+                $"Marten can't build a {tagType.FullNameInCode()} tag from its stored value. A tag type read back for IdentityFromTag has to wrap a single {string.Join(", ", TagValueCodec.SupportedValueTypes.Select(x => x.Name))} value.");
         });
 
         return wrapper(value);
     }
 
+    // #6341: the shared codec, which reads back exactly what TagValueCodec.Format (and ValueAsText) wrote
     private static object parse(string text, Type simpleType)
     {
-        if (simpleType == typeof(Guid)) return Guid.Parse(text);
-        if (simpleType == typeof(int)) return int.Parse(text, CultureInfo.InvariantCulture);
-        if (simpleType == typeof(long)) return long.Parse(text, CultureInfo.InvariantCulture);
-        if (simpleType == typeof(short)) return short.Parse(text, CultureInfo.InvariantCulture);
-        return text;
+        return TagValueCodec.Parse(text, simpleType);
     }
 }

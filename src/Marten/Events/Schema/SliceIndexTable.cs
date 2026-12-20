@@ -67,7 +67,8 @@ internal class SliceIndexTable: Table
     public static Type SimpleTypeOf(Type identityType)
     {
         var target = Nullable.GetUnderlyingType(identityType) ?? identityType;
-        if (target == typeof(Guid) || target == typeof(string) || target == typeof(int) || target == typeof(long))
+        if (target == typeof(Guid) || target == typeof(string) || target == typeof(int) || target == typeof(long)
+            || target == typeof(DateOnly))
         {
             return target;
         }
@@ -78,7 +79,7 @@ internal class SliceIndexTable: Table
         }
 
         throw new ArgumentOutOfRangeException(nameof(identityType),
-            $"A slice index can't hold identities of type {identityType.FullNameInCode()}. Use a Guid, string, int or long identity, or a strong-typed identifier wrapping one.");
+            $"A slice index can't hold identities of type {identityType.FullNameInCode()}. Use a Guid, string, int, long or DateOnly identity, or a strong-typed identifier wrapping one.");
     }
 
     internal static string PostgresqlTypeFor(Type identityType)
@@ -87,6 +88,7 @@ internal class SliceIndexTable: Table
         if (simple == typeof(Guid)) return "uuid";
         if (simple == typeof(int)) return "integer";
         if (simple == typeof(long)) return "bigint";
+        if (simple == typeof(DateOnly)) return "date";
         return "varchar";
     }
 }

@@ -142,6 +142,13 @@ public static class ClosedShapeRegistration
             return BuildProvider<TDoc, long>(mapping, identification);
         }
 
+        // #6341: a DateOnly id is always assigned; nothing generates one, and default(DateOnly) is refused
+        if (mapping.IdType == typeof(DateOnly))
+        {
+            var identification = new DateOnlyIdentification<TDoc>(mapping.IdMember);
+            return BuildProvider<TDoc, DateOnly>(mapping, identification);
+        }
+
         // Use InvalidDocumentException so the live-aggregation path in
         // QuerySession.TryGetStorageForLiveAggregation can catch it and
         // register the type as identity-less (the codegen path threw

@@ -403,7 +403,7 @@ internal partial class BatchedQuery: IBatchedQuery
 
     internal class BatchLoadByKeys<TDoc>: IBatchLoadByKeys<TDoc> where TDoc : class
     {
-        private static readonly Type[] _identityTypes = [typeof(int), typeof(long), typeof(Guid), typeof(string)];
+        private static readonly Type[] _identityTypes = [typeof(int), typeof(long), typeof(Guid), typeof(string), typeof(DateOnly)];
         private readonly BatchedQuery _parent;
 
         public BatchLoadByKeys(BatchedQuery parent)

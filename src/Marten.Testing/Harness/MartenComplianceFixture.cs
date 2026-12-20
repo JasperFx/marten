@@ -152,6 +152,20 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     public override bool SupportsStreamIdentityTags => true;
 
     /// <summary>
+    /// jasperfx#1451. <see cref="Marten.Events.EventGraph" /> overrides <c>KnownEventTypes()</c> with its own event
+    /// mappings, so the tag type of a <c>[DcbTag]</c> member on an event registered with <c>AddEventType</c> is found.
+    /// </summary>
+    public override bool SupportsDcbTagMemberDiscovery => true;
+
+    /// <summary>
+    /// #6341 (jasperfx#1453). Marten stores DateOnly tag values (a <c>date</c> column, and TagValueCodec's yyyy-MM-dd
+    /// wherever the value is text), but this stays false while DcbDateOnlyTagCompliance is excused for jasperfx#1457:
+    /// the inventory refuses an excuse for a suite the fixture says it supports. EventSourcingTests.Dcb.date_only_tags
+    /// covers the suite's facts meanwhile. Flip it and enrol the suite once that ships.
+    /// </summary>
+    public override bool SupportsDateOnlyTags => false;
+
+    /// <summary>
     /// jasperfx#1420. <c>Marten.Events.Projections.SingleTagProjection</c> in both identity forms, and
     /// <c>Snapshot&lt;T&gt;()</c> of an <c>[AggregateByTag]</c> document.
     /// </summary>

@@ -22,7 +22,7 @@ internal class LoadByIdHandler<T, TId>: IQueryHandler<T> where T : notnull where
 {
     private readonly TId _id;
     private readonly IDocumentStorage<T> storage;
-    private static readonly Type[] _identityTypes = [typeof(int), typeof(long), typeof(string), typeof(Guid)];
+    private static readonly Type[] _identityTypes = [typeof(int), typeof(long), typeof(string), typeof(Guid), typeof(DateOnly)];
 
     public LoadByIdHandler(IDocumentStorage<T, TId> documentStorage, TId id)
     {

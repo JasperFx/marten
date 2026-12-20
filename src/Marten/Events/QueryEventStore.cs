@@ -9,6 +9,7 @@ using JasperFx.Events;
 using JasperFx.Events.Tags;
 using Marten.Events.Daemon.Internals;
 using Marten.Events.Dcb;
+using Marten.Events.Schema;
 using Marten.Events.Querying;
 using Marten.Linq.MatchesSql;
 using Marten.Internal.Sessions;
@@ -511,7 +512,8 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
                 sb.Append(schema);
                 sb.Append(".mt_event_tag_");
                 sb.Append(registration.TableSuffix);
-                sb.Append(" where lower(value::text) = ?");
+                // #6341: a date compares as TagValueCodec's yyyy-MM-dd, whatever the session's DateStyle
+                sb.Append(" where lower(").Append(EventTagTable.ValueAsText("value", registration.SimpleType)).Append(") = ?");
                 if (isConjoined)
                 {
                     sb.Append(" and tenant_id = d.tenant_id");

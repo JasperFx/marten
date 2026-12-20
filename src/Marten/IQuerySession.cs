@@ -493,6 +493,34 @@ public interface IQuerySession: IDisposable, IAsyncDisposable, IDocumentReadOper
     Task<IReadOnlyList<T>> LoadManyAsync<T>(CancellationToken token, IEnumerable<long> ids) where T : notnull;
 
     /// <summary>
+    ///     Load or find multiple documents by their <see cref="DateOnly" /> id (#6341)
+    /// </summary>
+    /// <typeparam name="T"></typeparam>
+    /// <returns></returns>
+    Task<IReadOnlyList<T>> LoadManyAsync<T>(params DateOnly[] ids) where T : notnull;
+
+    /// <summary>
+    ///     Load or find multiple documents by their <see cref="DateOnly" /> id (#6341)
+    /// </summary>
+    /// <typeparam name="T"></typeparam>
+    /// <returns></returns>
+    Task<IReadOnlyList<T>> LoadManyAsync<T>(IEnumerable<DateOnly> ids) where T : notnull;
+
+    /// <summary>
+    ///     Load or find multiple documents by their <see cref="DateOnly" /> id (#6341)
+    /// </summary>
+    /// <typeparam name="T"></typeparam>
+    /// <returns></returns>
+    Task<IReadOnlyList<T>> LoadManyAsync<T>(CancellationToken token, params DateOnly[] ids) where T : notnull;
+
+    /// <summary>
+    ///     Load or find multiple documents by their <see cref="DateOnly" /> id (#6341)
+    /// </summary>
+    /// <typeparam name="T"></typeparam>
+    /// <returns></returns>
+    Task<IReadOnlyList<T>> LoadManyAsync<T>(CancellationToken token, IEnumerable<DateOnly> ids) where T : notnull;
+
+    /// <summary>
     ///     Retrieve the current known version of the given document
     ///     according to this session. Will return null if the document is
     ///     not part of this session

@@ -20,6 +20,7 @@ using JasperFx.Events.Aggregation;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Tags;
 using JasperFx.MultiTenancy;
+using Marten.Events.Schema;
 using Marten.Events;
 using Marten.Events.Projections;
 using Marten.Internal.Sessions;
@@ -480,7 +481,9 @@ public partial class DocumentStore
             // renders it uppercase, so an operator's copy-pasted id must not depend on which store
             // answered. Lowering rather than ILIKE, which would treat _ and % in a tag value as
             // wildcards.
-            subqueries.Add($"e.seq_id in (select seq_id from {tagTable} where lower(value::text) = {paramName})");
+            // #6341: a date compares as TagValueCodec's yyyy-MM-dd, whatever the session's DateStyle
+            var valueText = EventTagTable.ValueAsText("value", registration.SimpleType);
+            subqueries.Add($"e.seq_id in (select seq_id from {tagTable} where lower({valueText}) = {paramName})");
             parameters.Add(new NpgsqlParameter($"tag_value_{idx}", tagValue.ToLowerInvariant()));
             idx++;
         }

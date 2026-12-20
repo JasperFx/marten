@@ -20,7 +20,7 @@ internal class CheckExistsByIdHandler<T, TId>: IQueryHandler<bool> where T : not
 {
     private readonly TId _id;
     private readonly IDocumentStorage<T> storage;
-    private static readonly Type[] _identityTypes = [typeof(int), typeof(long), typeof(string), typeof(Guid)];
+    private static readonly Type[] _identityTypes = [typeof(int), typeof(long), typeof(string), typeof(Guid), typeof(DateOnly)];
 
     public CheckExistsByIdHandler(IDocumentStorage<T, TId> documentStorage, TId id)
     {

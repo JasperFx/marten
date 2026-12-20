@@ -138,7 +138,9 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
     [GeneratedRegex("<|>")]
     private static partial Regex AliasSanitizer();
 
-    internal static readonly Type[] ValidIdTypes = [typeof(int), typeof(Guid), typeof(long), typeof(string)];
+    // #6341: DateOnly is an assigned id, never generated, in a date column
+    internal static readonly Type[] ValidIdTypes =
+        [typeof(int), typeof(Guid), typeof(long), typeof(string), typeof(DateOnly)];
     private readonly List<DuplicatedField> _duplicates = [];
     private readonly Lazy<DocumentSchema> _schema;
 

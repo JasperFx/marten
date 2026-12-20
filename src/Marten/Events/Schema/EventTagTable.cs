@@ -1,5 +1,6 @@
 using System;
 using System.Data.Common;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events.Tags;
@@ -82,15 +83,26 @@ internal class EventTagTable: Table
         return delta;
     }
 
-    private static string PostgresqlTypeFor(Type simpleType)
+    internal static string PostgresqlTypeFor(Type simpleType)
     {
         if (simpleType == typeof(string)) return "text";
         if (simpleType == typeof(Guid)) return "uuid";
         if (simpleType == typeof(int)) return "integer";
         if (simpleType == typeof(long)) return "bigint";
         if (simpleType == typeof(short)) return "smallint";
+        if (simpleType == typeof(DateOnly)) return "date";
 
         throw new ArgumentOutOfRangeException(nameof(simpleType),
-            $"Unsupported tag value type '{simpleType.Name}'. Supported types: string, Guid, int, long, short.");
+            $"Unsupported tag value type '{simpleType.Name}'. Supported types: {string.Join(", ", TagValueCodec.SupportedValueTypes.Select(x => x.Name))}.");
+    }
+
+    /// <summary>
+    ///     #6341: the SQL text of a tag table's value column, the same text <see cref="TagValueCodec.Format" /> writes.
+    ///     A plain <c>::text</c> cast of a <c>date</c> follows the session's DateStyle, so a date is rendered with
+    ///     <c>to_char</c> as <c>YYYY-MM-DD</c> instead.
+    /// </summary>
+    internal static string ValueAsText(string column, Type simpleType)
+    {
+        return simpleType == typeof(DateOnly) ? $"to_char({column}, 'YYYY-MM-DD')" : $"{column}::text";
     }
 }

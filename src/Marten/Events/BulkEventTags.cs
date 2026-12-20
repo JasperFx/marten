@@ -181,8 +181,9 @@ internal sealed class BulkEventTags
             int i => writer.WriteAsync(i, NpgsqlDbType.Integer, cancellation),
             long l => writer.WriteAsync(l, NpgsqlDbType.Bigint, cancellation),
             short s => writer.WriteAsync(s, NpgsqlDbType.Smallint, cancellation),
+            DateOnly d => writer.WriteAsync(d, NpgsqlDbType.Date, cancellation),
             _ => throw new ArgumentOutOfRangeException(nameof(value),
-                $"Unsupported tag value type '{value.GetType().Name}' for tag type '{registration.TagType.Name}'. Supported types: string, Guid, int, long, short.")
+                $"Unsupported tag value type '{value.GetType().Name}' for tag type '{registration.TagType.Name}'. Supported types: {string.Join(", ", TagValueCodec.SupportedValueTypes.Select(x => x.Name))}.")
         };
     }
 
