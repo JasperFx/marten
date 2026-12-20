@@ -8,6 +8,7 @@ using JasperFx.Events;
 using JasperFx.Events.Tags;
 using JasperFx.MultiTenancy;
 using Marten.Events;
+using Marten.Events.Schema;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -93,7 +94,9 @@ public partial class MartenDatabase
         var command = new NpgsqlCommand();
         var sql = new StringBuilder();
 
-        sql.Append("select t.value::text, count(*), min(t.seq_id), max(t.seq_id) from ");
+        // #6341: a date renders as TagValueCodec's yyyy-MM-dd, whatever the session's DateStyle
+        var valueText = EventTagTable.ValueAsText("t.value", registration.SimpleType);
+        sql.Append("select ").Append(valueText).Append(", count(*), min(t.seq_id), max(t.seq_id) from ");
         sql.Append(schema).Append(".mt_event_tag_").Append(registration.TableSuffix).Append(" t join ");
         sql.Append(schema).Append(".mt_events e on e.seq_id = t.seq_id");
 
@@ -116,7 +119,7 @@ public partial class MartenDatabase
             sql.Append("::").Append(postgresqlTypeFor(registration.SimpleType));
         }
 
-        appendPrefix(sql, command, "t.value::text", query.Prefix);
+        appendPrefix(sql, command, valueText, query.Prefix);
 
         sql.Append(" group by t.value order by t.value limit ");
         sql.Append(parameter(command, query.PageSize + 1, NpgsqlDbType.Integer));
@@ -181,6 +184,9 @@ public partial class MartenDatabase
         if (simpleType == typeof(int)) return "integer";
         if (simpleType == typeof(long)) return "bigint";
         if (simpleType == typeof(short)) return "smallint";
+
+        // #6341: the After key is the yyyy-MM-dd this listing returned, which ::date reads under every DateStyle
+        if (simpleType == typeof(DateOnly)) return "date";
         return "text";
     }
 }

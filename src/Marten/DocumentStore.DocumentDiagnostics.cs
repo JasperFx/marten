@@ -529,6 +529,12 @@ public partial class DocumentStore : IDocumentStoreDiagnostics
                 if (!long.TryParse(idText, out var l)) return false;
                 id = l;
             }
+            else if (idType == typeof(DateOnly))
+            {
+                // #6341: the id's canonical text, yyyy-MM-dd
+                if (!DocumentIdentity.TryParseId(idText, typeof(DateOnly), out var day)) return false;
+                id = day;
+            }
 
             return true;
         }
@@ -668,7 +674,11 @@ public partial class DocumentStore : IDocumentStoreDiagnostics
             // id::text so every identity type -- Guid, int, long, string, or a strong-typed wrapper's inner
             // value -- comes back as the text StoredDocument.Id is defined as, without a per-type switch on
             // the read side. data::text guarantees the jsonb column arrives as JSON text.
-            var columns = new List<string> { $"{p}id::text", $"{p}data::text" };
+            // #6341: a DateOnly id renders as DocumentIdentity.FormatId's yyyy-MM-dd, whatever the session's DateStyle
+            var idText = target.Mapping.InnerIdType() == typeof(DateOnly)
+                ? $"to_char({p}id, 'YYYY-MM-DD')"
+                : $"{p}id::text";
+            var columns = new List<string> { idText, $"{p}data::text" };
             var metadata = target.Mapping.Metadata;
 
             // Guid version and numeric revision are the SAME mt_version column -- they are mutually

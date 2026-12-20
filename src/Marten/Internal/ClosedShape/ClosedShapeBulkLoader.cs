@@ -297,6 +297,7 @@ internal sealed class ClosedShapeBulkLoader<TDoc, TId>: BulkLoader<TDoc, TId>
             StorageColumnType.Boolean => NpgsqlDbType.Boolean,
             StorageColumnType.Timestamp => NpgsqlDbType.TimestampTz,
             StorageColumnType.Json => NpgsqlDbType.Jsonb,
+            StorageColumnType.Date => NpgsqlDbType.Date,
             _ => throw new ArgumentOutOfRangeException(nameof(column))
         };
 

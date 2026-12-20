@@ -12,8 +12,8 @@ using Microsoft.Extensions.Logging;
 namespace Marten.Events;
 
 // #6331: a tag table stores a tag's inner value in a column of its own type, so only the inner types Marten can map
-// to a PostgreSQL column (EventTagTable) are usable. Before this, a DateOnly tag registered without complaint and
-// was refused only when the schema was built, at host start. Now it is refused where it is registered.
+// to a PostgreSQL column (EventTagTable) are usable, and anything else is refused where it is registered. #6341 adds
+// DateOnly, stored in a date column and written as text in TagValueCodec's yyyy-MM-dd.
 public partial class EventGraph
 {
     private const string RegisterTagTypeUnreferencedCode =
@@ -25,8 +25,11 @@ public partial class EventGraph
     /// <summary>
     ///     The inner value types a DCB tag can wrap in Marten: each one maps to the column type of the tag's table.
     /// </summary>
-    public static IReadOnlyList<Type> SupportedTagValueTypes { get; } =
-        [typeof(string), typeof(Guid), typeof(int), typeof(long), typeof(short)];
+    /// <remarks>
+    ///     #6341: the shared list, <see cref="TagValueCodec.SupportedValueTypes" />: string, Guid, int, long, short and
+    ///     DateOnly (a <c>date</c> column).
+    /// </remarks>
+    public static IReadOnlyList<Type> SupportedTagValueTypes => TagValueCodec.SupportedValueTypes;
 
     /// <summary>
     ///     Whether a tag type wrapping <paramref name="simpleType" /> can be stored by Marten.
@@ -39,9 +42,8 @@ public partial class EventGraph
     internal static string UnsupportedTagValueTypeMessage(Type tagType, Type simpleType)
     {
         return $"Unsupported tag value type '{simpleType.Name}' for tag type '{tagType.FullNameInCode()}'. "
-               + "Supported types: string, Guid, int, long, short. A tag table keeps the tag's inner value in a column "
-               + "of that type, so wrap one of them instead: a day, for example, as its ISO 'yyyy-MM-dd' text or its "
-               + "DateOnly.DayNumber.";
+               + $"Supported types: {string.Join(", ", SupportedTagValueTypes.Select(x => x.Name))}. A tag table keeps "
+               + "the tag's inner value in a column of that type, so wrap one of them instead.";
     }
 
     /// <inheritdoc cref="EventRegistry.RegisterTagType{TTag}()" />

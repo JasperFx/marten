@@ -75,6 +75,7 @@ internal sealed class PostgresStorageDialect<TId>: IStorageDialect
             StorageColumnType.Timestamp => NpgsqlDbType.TimestampTz,
             StorageColumnType.Json => NpgsqlDbType.Jsonb,
             StorageColumnType.Binary => NpgsqlDbType.Bytea,
+            StorageColumnType.Date => NpgsqlDbType.Date,
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
 

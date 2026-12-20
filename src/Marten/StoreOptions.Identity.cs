@@ -68,6 +68,12 @@ public partial class StoreOptions
             return new HiloIdGeneration(documentType, Advanced.HiloSequenceDefaults);
         }
 
+        // #6341: assigned, like a string id; the closed-shape provider refuses default(DateOnly)
+        if (idType == typeof(DateOnly))
+        {
+            return new DateOnlyIdGeneration();
+        }
+
         // Each document keeps its own id generation; the registry keeps whichever entry for the id type
         // arrived first (#6288), which is the one lookups always returned.
         if (ValueTypeIdGeneration.IsCandidate(idType, out var valueTypeIdGeneration))
@@ -83,7 +89,7 @@ public partial class StoreOptions
         }
 
         throw new ArgumentOutOfRangeException(nameof(documentType),
-            $"Marten cannot use the type {idType.FullName} as the Id for a persisted document. Use int, long, Guid, or string");
+            $"Marten cannot use the type {idType.FullName} as the Id for a persisted document. Use int, long, Guid, string or DateOnly");
     }
 
     private bool idMemberIsSettable(MemberInfo idMember)

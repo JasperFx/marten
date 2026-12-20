@@ -20,13 +20,14 @@ public class applicability_of_identity_types
     [InlineData(typeof(IntId?), true)]
     [InlineData(typeof(LongId?), true)]
     [InlineData(typeof(StringId?), true)]
-    [InlineData(typeof(DateId), false)]
-    [InlineData(typeof(DateId?), false)]
+    // #6341: a wrapped DateOnly is a strong-typed id since Marten 10.5
+    [InlineData(typeof(DateId), true)]
+    [InlineData(typeof(DateId?), true)]
     [InlineData(typeof(NewGuidId), true)]
     [InlineData(typeof(NewIntId), true)]
     [InlineData(typeof(NewLongId), true)]
     [InlineData(typeof(NewStringId), true)]
-    [InlineData(typeof(NewDateId), false)]
+    [InlineData(typeof(NewDateId), true)]
     [InlineData(typeof(FSharpTypes.OrderId), false)]
     public void ValueTypeIdGeneration_IsCandidate(Type candidate, bool isCandidate)
     {

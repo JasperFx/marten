@@ -60,15 +60,18 @@ internal static class StreamDcbTagKeys
         }
 
         var suffix = events.TagTypes[part].TableSuffix;
+
+        // #6341: the key text is TagValueStringifier's, so a date is yyyy-MM-dd whatever the session's DateStyle
+        var valueText = EventTagTable.ValueAsText("t.value", events.TagTypes[part].SimpleType);
         var join = conjoined
             ? "e.seq_id = t.seq_id and e.tenant_id = t.tenant_id"
             : "e.seq_id = t.seq_id";
 
         sql.Append("select distinct x.k, x.v, x.raw, x.type from (");
-        sql.Append($"select '{suffix}' as k, t.value::text as v, t.value as raw, null::varchar as type ");
+        sql.Append($"select '{suffix}' as k, {valueText} as v, t.value as raw, null::varchar as type ");
         sql.Append($"from {schema}.mt_event_tag_{suffix} t join {schema}.mt_events e on {join} where ");
         streamEvents();
-        sql.Append($" union all select '{suffix}:' || e.type, t.value::text, t.value, e.type ");
+        sql.Append($" union all select '{suffix}:' || e.type, {valueText}, t.value, e.type ");
         sql.Append($"from {schema}.mt_event_tag_{suffix} t join {schema}.mt_events e on {join} where ");
         streamEvents();
         sql.Append(") x");

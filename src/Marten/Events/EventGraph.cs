@@ -802,6 +802,16 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
         return _events.OfType<IEventType>().ToList();
     }
 
+    /// <summary>
+    ///     jasperfx#1451: Marten keeps its event mappings in its own cache rather than in <see cref="EventRegistry" />'s,
+    ///     so tag discovery is handed them here. The type of a <c>[DcbTag]</c> member on an event registered with
+    ///     <c>AddEventType</c> is then registered as a tag type without <c>RegisterTagType</c>.
+    /// </summary>
+    protected override IEnumerable<Type> KnownEventTypes()
+    {
+        return _events.Select(x => x.DocumentType).Concat(base.KnownEventTypes()).Distinct().ToList();
+    }
+
     IReadonlyMetadataConfig IReadOnlyEventStoreOptions.MetadataConfig => MetadataConfig;
 
     public Type IdentityTypeFor(Type aggregateType)

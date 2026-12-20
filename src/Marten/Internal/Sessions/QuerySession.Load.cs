@@ -244,6 +244,32 @@ public partial class QuerySession
         return await ExecuteLoadManyAsync(documentStorage, ids.ToArray(), token).ConfigureAwait(false);
     }
 
+    public Task<IReadOnlyList<T>> LoadManyAsync<T>(params DateOnly[] ids) where T : notnull
+    {
+        return LoadManyAsync<T>(CancellationToken.None, ids);
+    }
+
+    public Task<IReadOnlyList<T>> LoadManyAsync<T>(IEnumerable<DateOnly> ids) where T : notnull
+    {
+        return LoadManyAsync<T>(CancellationToken.None, ids.ToArray());
+    }
+
+    public Task<IReadOnlyList<T>> LoadManyAsync<T>(CancellationToken token, IEnumerable<DateOnly> ids)
+        where T : notnull
+    {
+        return LoadManyAsync<T>(token, ids.ToArray());
+    }
+
+    // #6341
+    public async Task<IReadOnlyList<T>> LoadManyAsync<T>(CancellationToken token, params DateOnly[] ids)
+        where T : notnull
+    {
+        assertNotDisposed();
+        await Database.EnsureStorageExistsAsync(typeof(T), token).ConfigureAwait(false);
+        var documentStorage = StorageFor<T, DateOnly>();
+        return await ExecuteLoadManyAsync(documentStorage, ids, token).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<T>> LoadManyAsync<T>(params Guid[] ids) where T : notnull
     {
         assertNotDisposed();

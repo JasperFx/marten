@@ -340,6 +340,9 @@ $$ LANGUAGE plpgsql;
             if (simpleType == typeof(long)) return "bigint";
             if (simpleType == typeof(short)) return "smallint";
 
+            // #6341: the array element is TagValueCodec's yyyy-MM-dd, which ::date reads under every DateStyle
+            if (simpleType == typeof(System.DateOnly)) return "date";
+
             return "text";
         }
 

@@ -395,6 +395,7 @@ public partial class DocumentStore : IDocumentStoreDiagnosticsWriter
             int i => int.TryParse(requestedId, out var parsed) && i == parsed,
             long l => long.TryParse(requestedId, out var parsed) && l == parsed,
             string s => string.Equals(s, requestedId, StringComparison.Ordinal),
+            DateOnly d => DocumentIdentity.TryParseId(requestedId, typeof(DateOnly), out var parsed) && d.Equals(parsed),
             // A strong-typed identifier wrapper: its ToString() is the inner value's, which is what the
             // column holds and therefore what a read handed the caller.
             _ => string.Equals(raw.ToString(), requestedId, StringComparison.OrdinalIgnoreCase)
