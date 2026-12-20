@@ -33,10 +33,10 @@ internal static class HStoreDcbQueryFragment
                                ?? throw new InvalidOperationException(
                                    $"Tag type '{condition.TagType.Name}' is not registered. Call RegisterTagType<{condition.TagType.Name}>() first.");
 
-            var rawValue = registration.ExtractValue(condition.TagValue);
-            var stringValue = rawValue?.ToString()
-                              ?? throw new InvalidOperationException(
-                                  $"Tag value for '{condition.TagType.Name}' is null after extraction.");
+            var rawValue = registration.ExtractValue(condition.TagValue)
+                           ?? throw new InvalidOperationException(
+                               $"Tag value for '{condition.TagType.Name}' is null after extraction.");
+            var stringValue = TagValueStringifier.Stringify(rawValue);
 
             builder.Append('(');
             builder.Append(eventAlias);
@@ -79,10 +79,10 @@ internal static class HStoreDcbQueryFragment
                                ?? throw new InvalidOperationException(
                                    $"Tag type '{condition.TagType.Name}' is not registered. Call RegisterTagType<{condition.TagType.Name}>() first.");
 
-            var rawValue = registration.ExtractValue(condition.TagValue);
-            var stringValue = rawValue?.ToString()
-                              ?? throw new InvalidOperationException(
-                                  $"Tag value for '{condition.TagType.Name}' is null after extraction.");
+            var rawValue = registration.ExtractValue(condition.TagValue)
+                           ?? throw new InvalidOperationException(
+                               $"Tag value for '{condition.TagType.Name}' is null after extraction.");
+            var stringValue = TagValueStringifier.Stringify(rawValue);
 
             sb.Append('(');
             sb.Append(eventAlias);

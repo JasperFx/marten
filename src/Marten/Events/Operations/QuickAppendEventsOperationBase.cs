@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using JasperFx.Core;
 using JasperFx.Core.Exceptions;
 using JasperFx.Events;
+using JasperFx.Events.Tags;
 using Marten.Events.Schema;
 using Marten.Exceptions;
 using Marten.Internal;
@@ -504,7 +505,7 @@ public abstract class QuickAppendEventsOperationBase : IStorageOperation, IExcep
                     {
                         if (tag.TagType == registration.TagType)
                         {
-                            values[i] = registration.ExtractValue(tag.Value)?.ToString();
+                            values[i] = registration.ExtractValue(tag.Value) is { } raw ? TagValueStringifier.Stringify(raw) : null;
                             break;
                         }
                     }
