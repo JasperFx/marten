@@ -77,6 +77,11 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     /// </summary>
     public override bool SupportsDateOnlyIds => true;
 
+    /// <summary>
+    /// #6351. IBinaryDocument: the payload in the mt_binary bytea column, out of the JSON, back on every load.
+    /// </summary>
+    public override bool SupportsBinaryDocuments => true;
+
     public override bool SupportsConjoinedDocuments => true;
 
     /// <summary>

@@ -6,7 +6,7 @@ namespace Marten.Storage;
 
 /// <summary>
 ///     #6351: the <c>mt_binary bytea</c> column that holds the payload of a document implementing
-///     <see cref="Marten.Metadata.IBinaryDocument" />. Deliberately not a <see cref="Metadata.MetadataColumn" />:
+///     <see cref="JasperFx.IBinaryDocument" />. Deliberately not a <see cref="Metadata.MetadataColumn" />:
 ///     it carries document content rather than metadata, so it stays out of <c>MetadataFor()</c> (which would
 ///     otherwise read the whole payload to answer a question about timestamps) and out of the LINQ metadata
 ///     members.

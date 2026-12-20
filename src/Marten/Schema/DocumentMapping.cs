@@ -448,10 +448,10 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
     public bool IgnorePartitions { get; set; }
 
     /// <summary>
-    ///     #6351: true when the document type implements <see cref="Marten.Metadata.IBinaryDocument" />, so its
+    ///     #6351: true when the document type implements <see cref="JasperFx.IBinaryDocument" />, so its
     ///     payload is stored in the <c>mt_binary</c> column rather than in the JSON.
     /// </summary>
-    public bool StoresBinaryData => DocumentType.CanBeCastTo<Marten.Metadata.IBinaryDocument>();
+    public bool StoresBinaryData => DocumentType.CanBeCastTo<JasperFx.IBinaryDocument>();
 
     public bool IsHierarchy()
     {
@@ -1100,11 +1100,11 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
         // nowhere to keep its bytes: the root's table has no mt_binary column. Refuse that rather than drop them.
         if (!StoresBinaryData)
         {
-            var binarySubClass = SubClasses.FirstOrDefault(x => x.DocumentType.CanBeCastTo<Marten.Metadata.IBinaryDocument>());
+            var binarySubClass = SubClasses.FirstOrDefault(x => x.DocumentType.CanBeCastTo<JasperFx.IBinaryDocument>());
             if (binarySubClass != null)
             {
                 throw new InvalidDocumentException(
-                    $"{binarySubClass.DocumentType.FullNameInCode()} implements {nameof(Marten.Metadata.IBinaryDocument)}, but the root of its document hierarchy, {DocumentType.FullNameInCode()}, does not. The binary payload is stored in a column on the root's table, so implement {nameof(Marten.Metadata.IBinaryDocument)} on {DocumentType.FullNameInCode()} instead.");
+                    $"{binarySubClass.DocumentType.FullNameInCode()} implements {nameof(JasperFx.IBinaryDocument)}, but the root of its document hierarchy, {DocumentType.FullNameInCode()}, does not. The binary payload is stored in a column on the root's table, so implement {nameof(JasperFx.IBinaryDocument)} on {DocumentType.FullNameInCode()} instead.");
             }
         }
 

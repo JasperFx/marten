@@ -4,7 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-using Marten.Metadata;
+using JasperFx;
 
 namespace Marten.Services.Json;
 

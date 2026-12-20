@@ -7,7 +7,7 @@ base64 string that's a third bigger than the raw bytes and is parsed by PostgreS
 write. The other option is to keep a side table by hand and give up Marten's unit of work, identity map and
 metadata for that data.
 
-Marten has a better option. Implement the `IBinaryDocument` marker interface on your document type:
+Marten has a better option. Implement the `JasperFx.IBinaryDocument` marker interface on your document type:
 
 <!-- snippet: sample_binary_document_type -->
 <a id='snippet-sample_binary_document_type'></a>

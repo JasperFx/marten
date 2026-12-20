@@ -3,7 +3,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using JasperFx.Core.Reflection;
-using Marten.Metadata;
+using JasperFx;
 using Weasel.Storage;
 
 namespace Marten.Internal.Sessions;

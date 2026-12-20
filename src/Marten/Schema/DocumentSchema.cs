@@ -28,7 +28,7 @@ internal class DocumentSchema: IFeatureSchema
 
         // #6351: the payload is not in the JSON, so a LINQ reference to it has to read the mt_binary column
         if (mapping.StoresBinaryData &&
-            mapping.DocumentType.GetProperty(nameof(Marten.Metadata.IBinaryDocument.BinaryData)) is { } binaryData &&
+            mapping.DocumentType.GetProperty(nameof(JasperFx.IBinaryDocument.BinaryData)) is { } binaryData &&
             binaryData.PropertyType == typeof(byte[]))
         {
             mapping.DuplicateField([binaryData], pgType: "bytea", columnName: SchemaConstants.BinaryDataColumn)

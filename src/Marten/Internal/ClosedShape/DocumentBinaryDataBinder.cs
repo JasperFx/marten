@@ -1,7 +1,7 @@
 #nullable enable
 using System;
 using System.Data.Common;
-using Marten.Metadata;
+using JasperFx;
 
 namespace Marten.Internal.ClosedShape;
 

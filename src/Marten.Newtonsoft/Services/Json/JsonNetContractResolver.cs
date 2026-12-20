@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using Marten.Metadata;
+using JasperFx;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 
