@@ -1531,19 +1531,96 @@ select count(*) from {Options.Events.DatabaseSchemaName}.mt_streams;
         return EnsureStorageExistsAsync(storageType, token).AsTask();
     }
 
+    // #6354: serializes the brief swap of DaemonSettings.Wakeup in StartProjectionDaemon. The settings are shared by
+    // every database of a store, and a coordinator can start several databases' daemons at once.
+    private static readonly Lock _wakeupInstallLock = new();
+
+    // #6354: every LISTEN wakeup this database built and that is not disposed yet. A daemon disposes its own and
+    // drops it from here; disposing the database disposes any left over, from a daemon nobody disposed.
+    private readonly Lock _listenWakeupsLock = new();
+    private readonly List<PostgresqlListenWakeup> _listenWakeups = new();
+
     internal IProjectionDaemon StartProjectionDaemon(DocumentStore store, ILogger? logger = null)
     {
         logger ??= store.Options.LogFactory?.CreateLogger<ProjectionDaemon>() ??
                    store.Options.DotNetLogger ?? NullLogger.Instance;
 
-        if (Options.EventGraph.UseListenNotifyForEventAppends)
-        {
-            store.Options.Projections.Wakeup =
-                new PostgresqlListenWakeup(DataSource, logger);
-        }
-
         var detector = new HighWaterDetector(this, Options.EventGraph, logger);
 
-        return new ProjectionDaemon(store, this, logger, detector);
+        if (!Options.EventGraph.UseListenNotifyForEventAppends)
+        {
+            return new ProjectionDaemon(store, this, logger, detector);
+        }
+
+        // #6354: one wakeup, and so one LISTEN connection, per daemon, owned by that daemon. It used to be left in
+        // the store-wide DaemonSettings.Wakeup with nothing ever disposing it, so every stopped host left a
+        // `LISTEN mt_events_appended` session open on each database until the process ended. The daemon's high
+        // water agent captures DaemonSettings.Wakeup as it is constructed, so it is installed only for that
+        // construction and the previous value put back.
+        var wakeup = new PostgresqlListenWakeup(DataSource, logger);
+        lock (_listenWakeupsLock)
+        {
+            _listenWakeups.Add(wakeup);
+        }
+
+        ProjectionDaemon daemon;
+        var settings = store.Options.Projections;
+        lock (_wakeupInstallLock)
+        {
+            var previous = settings.Wakeup;
+            settings.Wakeup = wakeup;
+            try
+            {
+                daemon = new ProjectionDaemon(store, this, logger, detector);
+            }
+            catch
+            {
+                ReleaseListenWakeup(wakeup);
+                throw;
+            }
+            finally
+            {
+                settings.Wakeup = previous;
+            }
+        }
+
+        daemon.OwnListenWakeup(wakeup);
+        return daemon;
+    }
+
+    /// <summary>
+    ///     #6354: dispose a LISTEN wakeup this database built and stop tracking it. Idempotent.
+    /// </summary>
+    internal void ReleaseListenWakeup(PostgresqlListenWakeup wakeup)
+    {
+        lock (_listenWakeupsLock)
+        {
+            _listenWakeups.Remove(wakeup);
+        }
+
+        wakeup.Dispose();
+    }
+
+    private void disposeListenWakeups()
+    {
+        PostgresqlListenWakeup[] wakeups;
+        lock (_listenWakeupsLock)
+        {
+            wakeups = _listenWakeups.ToArray();
+            _listenWakeups.Clear();
+        }
+
+        foreach (var wakeup in wakeups)
+        {
+            // Never let one wakeup's teardown stop the database's own
+            try
+            {
+                wakeup.Dispose();
+            }
+            catch (Exception e)
+            {
+                Logger.LogDebug(e, "Error disposing a LISTEN wakeup of database {Database}", Identifier);
+            }
+        }
     }
 }

@@ -738,9 +738,9 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
             ? Tenancy.Default.Database
             : Tenancy.GetTenant(tenantIdOrDatabaseIdentifier).Database;
 
-        var detector = new HighWaterDetector((MartenDatabase)database, Events, logger);
-
-        return new ProjectionDaemon(this, (MartenDatabase)database, logger, detector);
+        // #6354: the same path as BuildProjectionDaemonAsync, so this daemon gets its own LISTEN wakeup when
+        // UseListenNotifyForEventAppends is on instead of whichever one another database left in the settings
+        return ((MartenDatabase)database).StartProjectionDaemon(this, logger);
     }
 
     /// <summary>
