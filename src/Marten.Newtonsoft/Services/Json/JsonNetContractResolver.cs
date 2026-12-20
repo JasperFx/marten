@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
+using Marten.Metadata;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 
@@ -41,6 +43,27 @@ public class JsonNetContractResolver: DefaultContractResolver
             objectType,
             base.CreateConstructorParameters
         );
+    }
+
+    protected override IList<JsonProperty> CreateProperties(Type type, MemberSerialization memberSerialization)
+    {
+        var properties = base.CreateProperties(type, memberSerialization);
+
+        // #6351: an IBinaryDocument's payload is stored in the mt_binary column, never in the JSON. A [JsonIgnore]
+        // on the interface member would not reach the implementing class, so drop the member from the contract.
+        if (typeof(IBinaryDocument).IsAssignableFrom(type))
+        {
+            for (var i = properties.Count - 1; i >= 0; i--)
+            {
+                if (properties[i].UnderlyingName == nameof(IBinaryDocument.BinaryData)
+                    && properties[i].PropertyType == typeof(byte[]))
+                {
+                    properties.RemoveAt(i);
+                }
+            }
+        }
+
+        return properties;
     }
 
     protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization memberSerialization)

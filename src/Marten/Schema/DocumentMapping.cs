@@ -447,6 +447,12 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
     /// </summary>
     public bool IgnorePartitions { get; set; }
 
+    /// <summary>
+    ///     #6351: true when the document type implements <see cref="Marten.Metadata.IBinaryDocument" />, so its
+    ///     payload is stored in the <c>mt_binary</c> column rather than in the JSON.
+    /// </summary>
+    public bool StoresBinaryData => DocumentType.CanBeCastTo<Marten.Metadata.IBinaryDocument>();
+
     public bool IsHierarchy()
     {
         return SubClasses.Any() || DocumentType.GetTypeInfo().IsAbstract || DocumentType.GetTypeInfo().IsInterface;
@@ -1087,6 +1093,19 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
         {
             throw new InvalidDocumentException(
                 $"{DocumentType.FullName} must be configured for soft deletion to map soft deleted metadata.");
+        }
+
+        // #6351: Marten's serializers leave IBinaryDocument.BinaryData out of the JSON for every type that
+        // implements the interface, so a sub-class that implements it under a root that does not would have
+        // nowhere to keep its bytes: the root's table has no mt_binary column. Refuse that rather than drop them.
+        if (!StoresBinaryData)
+        {
+            var binarySubClass = SubClasses.FirstOrDefault(x => x.DocumentType.CanBeCastTo<Marten.Metadata.IBinaryDocument>());
+            if (binarySubClass != null)
+            {
+                throw new InvalidDocumentException(
+                    $"{binarySubClass.DocumentType.FullNameInCode()} implements {nameof(Marten.Metadata.IBinaryDocument)}, but the root of its document hierarchy, {DocumentType.FullNameInCode()}, does not. The binary payload is stored in a column on the root's table, so implement {nameof(Marten.Metadata.IBinaryDocument)} on {DocumentType.FullNameInCode()} instead.");
+            }
         }
 
         if (UseNumericRevisions && UseOptimisticConcurrency)

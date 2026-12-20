@@ -67,6 +67,7 @@ public class SystemTextJsonSerializer: ISerializer
                 _clean.AllowOutOfOrderMetadataProperties =
                     _withTypes.AllowOutOfOrderMetadataProperties = true;
 
+        excludeBinaryData();
         syncDocumentDeserializeOptions();
     }
 
@@ -333,6 +334,9 @@ public class SystemTextJsonSerializer: ISerializer
         configure(_optionsDeserialize);
         configure(_withTypes);
 
+        // #6351: a configure action that replaced the resolver would otherwise put IBinaryDocument.BinaryData
+        // back into the JSON
+        excludeBinaryData();
         syncDocumentDeserializeOptions();
     }
 
@@ -362,6 +366,30 @@ public class SystemTextJsonSerializer: ISerializer
             o.TypeInfoResolver = JsonTypeInfoResolver.Combine(
                 resolver,
                 o.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver()));
+    }
+
+    /// <summary>
+    ///     #6351: leave IBinaryDocument.BinaryData out of the JSON in every set of options; the bytes are stored
+    ///     in the mt_binary column.
+    /// </summary>
+    private void excludeBinaryData()
+    {
+        excludeBinaryData(_clean);
+        excludeBinaryData(_options);
+        excludeBinaryData(_optionsDeserialize);
+        excludeBinaryData(_withTypes);
+    }
+
+    private static void excludeBinaryData(JsonSerializerOptions options)
+    {
+        var wrapped = BinaryDocumentTypeInfoResolver.Wrap(options.TypeInfoResolver);
+
+        // Assign only on a change: options that have already been used are read-only, and a Configure() call
+        // that left the resolver alone must not start throwing because of this
+        if (!ReferenceEquals(wrapped, options.TypeInfoResolver))
+        {
+            options.TypeInfoResolver = wrapped;
+        }
     }
 
     private void syncDocumentDeserializeOptions()

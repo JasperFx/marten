@@ -247,6 +247,16 @@ internal static class DocumentStorageDescriptorBuilder
             }
         }
 
+        // #6351: the payload of an IBinaryDocument. Last in both lists, matching DocumentTable, which adds the
+        // mt_binary column after every other one so it is also the last column of the SELECT. Selected by every
+        // storage style (BinaryDataColumn.ShouldSelect), so the QueryOnly read set carries it as well.
+        if (mapping.StoresBinaryData)
+        {
+            var binary = new DocumentBinaryDataBinder<TDoc>(SchemaConstants.BinaryDataColumn, dialect);
+            writeBinders.Add(binary);
+            readBinders.Add(binary);
+        }
+
         var writeArray = writeBinders.ToArray();
         var readArray = readBinders.ToArray();
 

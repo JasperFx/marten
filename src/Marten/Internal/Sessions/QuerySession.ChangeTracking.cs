@@ -26,5 +26,6 @@ public partial class QuerySession
     }
 
     // TODO -- try to make this only built out for dirty checking sessions
-    public IList<IChangeTracker> ChangeTrackers { get; } = new List<IChangeTracker>();
+    // #6351: settable from a dirty-tracking session, which swaps in BinaryDocumentChangeTrackers
+    public IList<IChangeTracker> ChangeTrackers { get; private protected set; } = new List<IChangeTracker>();
 }
