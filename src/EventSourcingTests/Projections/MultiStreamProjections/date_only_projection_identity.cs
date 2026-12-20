@@ -36,12 +36,34 @@ public partial class DailyOrderTotalProjection: MultiStreamProjection<DailyOrder
     }
 }
 
+public class RawDailyOrderTotal
+{
+    public DateOnly Id { get; set; }
+    public decimal Amount { get; set; }
+    public int Orders { get; set; }
+
+    public void Apply(OrderPlacedOn e)
+    {
+        Amount += e.Amount;
+        Orders++;
+    }
+}
+
+public partial class RawDailyOrderTotalProjection: MultiStreamProjection<RawDailyOrderTotal, DateOnly>
+{
+    public RawDailyOrderTotalProjection()
+    {
+        Identity<OrderPlacedOn>(x => x.Day.Value);
+    }
+}
+
 /// <summary>
 /// #6341. A multi-stream projection keyed by a strong-typed day, <c>SalesDay(DateOnly)</c>: one read model per day.
 /// </summary>
 /// <remarks>
-/// A raw <see cref="DateOnly" /> projection identity waits on jasperfx#1458: <c>EventSlice&lt;TDoc, DateOnly&gt;</c>'s
-/// static constructor treats DateOnly as a wrapper type and throws.
+/// <c>one_document_per_raw_day</c> keys the same read model by the raw <see cref="DateOnly" />, which needs
+/// JasperFx 3.32.1: before jasperfx#1458, <c>EventSlice&lt;TDoc, DateOnly&gt;</c>'s static constructor treated DateOnly
+/// as a wrapper type and threw.
 /// </remarks>
 public class date_only_projection_identity: OneOffConfigurationsContext
 {
@@ -70,6 +92,35 @@ public class date_only_projection_identity: OneOffConfigurationsContext
         mondayTotal.Orders.ShouldBe(2);
 
         (await query.Query<DailyOrderTotal>().OrderBy(x => x.Id).Select(x => x.Orders).ToListAsync())
+            .ShouldBe([2, 1]);
+    }
+
+    [Theory]
+    [InlineData(ProjectionLifecycle.Inline)]
+    [InlineData(ProjectionLifecycle.Async)]
+    public async Task one_document_per_raw_day(ProjectionLifecycle lifecycle)
+    {
+        StoreOptions(opts => opts.Projections.Add<RawDailyOrderTotalProjection>(lifecycle));
+
+        var monday = new DateOnly(2026, 12, 21);
+        var tuesday = monday.AddDays(1);
+        theSession.Events.StartStream(Guid.NewGuid(), new OrderPlacedOn(new SalesDay(monday), 10m),
+            new OrderPlacedOn(new SalesDay(tuesday), 5m));
+        theSession.Events.StartStream(Guid.NewGuid(), new OrderPlacedOn(new SalesDay(monday), 2.5m));
+        await theSession.SaveChangesAsync();
+
+        if (lifecycle == ProjectionLifecycle.Async)
+        {
+            using var daemon = await theStore.BuildProjectionDaemonAsync();
+            await daemon.RebuildProjectionAsync<RawDailyOrderTotalProjection>(TimeSpan.FromSeconds(30), default);
+        }
+
+        await using var query = theStore.QuerySession();
+        var mondayTotal = (await query.LoadAsync<RawDailyOrderTotal>(monday)).ShouldNotBeNull();
+        mondayTotal.Amount.ShouldBe(12.5m);
+        mondayTotal.Orders.ShouldBe(2);
+
+        (await query.Query<RawDailyOrderTotal>().OrderBy(x => x.Id).Select(x => x.Orders).ToListAsync())
             .ShouldBe([2, 1]);
     }
 }

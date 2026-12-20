@@ -158,12 +158,10 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     public override bool SupportsDcbTagMemberDiscovery => true;
 
     /// <summary>
-    /// #6341 (jasperfx#1453). Marten stores DateOnly tag values (a <c>date</c> column, and TagValueCodec's yyyy-MM-dd
-    /// wherever the value is text), but this stays false while DcbDateOnlyTagCompliance is excused for jasperfx#1457:
-    /// the inventory refuses an excuse for a suite the fixture says it supports. EventSourcingTests.Dcb.date_only_tags
-    /// covers the suite's facts meanwhile. Flip it and enrol the suite once that ships.
+    /// #6341 (jasperfx#1453, jasperfx#1457). Marten stores DateOnly tag values: a <c>date</c> column in tag tables, and
+    /// TagValueCodec's yyyy-MM-dd wherever the value is text (HStore), whatever the culture or the session's DateStyle.
     /// </summary>
-    public override bool SupportsDateOnlyTags => false;
+    public override bool SupportsDateOnlyTags => true;
 
     /// <summary>
     /// jasperfx#1420. <c>Marten.Events.Projections.SingleTagProjection</c> in both identity forms, and
@@ -471,6 +469,9 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
             int intId => session.LoadAsync<T>(intId, token),
             long longId => session.LoadAsync<T>(longId, token),
             string stringId => session.LoadAsync<T>(stringId, token),
+
+            // #6341 / jasperfx#1458: a document keyed by a raw DateOnly, which the object overload loads
+            DateOnly => session.LoadAsync<T>(id, token),
 
             // marten#6003: a strong-typed identifier, which Marten's object overload unwraps
             _ when JasperFx.Core.Reflection.StrongTypedIdResolver.TryResolve(id.GetType(), out _,
