@@ -94,6 +94,10 @@
         <Compile Include="..\Marten.Testing\Harness\MartenComplianceFixture.cs">
             <Link>Harness\MartenComplianceFixture.cs</Link>
         </Compile>
+        <!-- JasperFx 3.35.0: each compliance workstream adds its flags in its own partial file -->
+        <Compile Include="..\Marten.Testing\Harness\MartenComplianceFixture.*.cs">
+            <Link>Harness\%(Filename)%(Extension)</Link>
+        </Compile>
         <Compile Include="..\Marten.Testing\Harness\MartenDocumentComplianceFixture.cs">
             <Link>Harness\MartenDocumentComplianceFixture.cs</Link>
         </Compile>

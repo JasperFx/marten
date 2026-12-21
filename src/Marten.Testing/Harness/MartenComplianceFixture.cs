@@ -252,6 +252,9 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
         options.Events.MetadataConfig.UserNameEnabled = config.EnableUserNameTracking;
         options.Events.MetadataConfig.HeadersEnabled = config.EnableHeaders;
 
+        // jasperfx#1472: EventSkippingCompliance
+        options.Events.EnableEventSkippingInProjectionsOrSubscriptions = config.EnableEventSkipping;
+
         if (config.ConjoinedEventTenancy)
         {
             options.Events.TenancyStyle = JasperFx.MultiTenancy.TenancyStyle.Conjoined;
@@ -1081,6 +1084,12 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
         }
 
         public void AddEventType(Type eventType) => _options.Events.AddEventType(eventType);
+
+        /// <summary>
+        ///     jasperfx#1472: <c>Events.MapEventType</c>, for <c>EventTypeMappingCompliance</c>'s alias facts.
+        /// </summary>
+        public void MapEventType(Type eventType, string eventTypeName)
+            => _options.EventGraph.MapEventType(eventType, eventTypeName);
 
         /// <summary>
         ///     jasperfx#1215: named transforms live on the shared <c>EventRegistry</c>.
