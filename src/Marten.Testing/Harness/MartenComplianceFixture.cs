@@ -296,6 +296,9 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
             options.ConfigureWritePolly(_ => { });
         }
 
+        // jasperfx#1478: the shared fast daemon -- a half-second shard heartbeat, 100 ms / 50 ms high-water polls
+        UseComplianceDaemonTimings(options.Projections);
+
         config.ApplyTo(new MartenComplianceRegistrar(options));
 
         // #5540: a daemon from an earlier configuration holds the store it was built from, so it has to be
@@ -865,6 +868,8 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
                     options.Events.StreamIdentity = config.StreamIdentity.Value;
                 }
 
+                ComplianceDaemonTimings.Apply(options.Projections);
+
                 config.ApplyTo(new MartenComplianceRegistrar(options));
             })
             .AddAsyncDaemon(DaemonMode.Solo);
@@ -1039,6 +1044,40 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
             await conn.CloseAsync().ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    ///     jasperfx#1469: Bug_1019's rewrite. Both the alias and the CLR type name go, so neither lookup can resolve
+    ///     the row.
+    /// </summary>
+    public override bool SupportsUnknownEventTypes => true;
+
+    public override async Task MakeEventTypeUnknownAsync(long sequence)
+    {
+        await using var conn = _store.Storage.Database.CreateConnection();
+        await conn.OpenAsync().ConfigureAwait(false);
+        try
+        {
+            await using var command = conn.CreateCommand();
+            command.CommandText =
+                $"update {_store.Options.Events.DatabaseSchemaName}.mt_events set type = 'compliance_unknown', mt_dotnet_type = 'Compliance.Unknown, Compliance.Nowhere' where seq_id = :seq";
+            command.Parameters.AddWithValue("seq", sequence);
+            await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    ///     jasperfx#1469: FetchForExclusiveWriting and AppendExclusive take a row lock with <c>for update</c>, and a
+    ///     second session waiting on it reports <c>StreamLockedException</c> when its command times out, so a
+    ///     one-second timeout is what append_events_with_optimistic_or_exclusive_locks uses too.
+    /// </summary>
+    public override bool SupportsStreamLocking => true;
+
+    public override IDocumentOperations OpenSessionThatGivesUpOnLocksQuickly()
+        => _store.LightweightSession(new SessionOptions { Timeout = 1 });
 
     /// <summary>
     ///     marten#5847 (Marten 10): Marten throws the exception types lifted into JasperFx.Events

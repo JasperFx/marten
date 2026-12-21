@@ -188,3 +188,12 @@ public static class DocumentComplianceCollection
 [Collection(DocumentComplianceCollection.Name)]
 public class document_index_usage_compliance
     : DocumentIndexUsageCompliance<MartenDocumentComplianceFixture>;
+
+/*
+ * jasperfx#1469 (JasperFx 3.35.0). Insert, Update, CheckExistsAsync and StoreObjects through the shared contract.
+ * The save-listener and transaction-participant facts skip: Marten's sessions leave the contract's refusing
+ * AddSaveListener and AddTransactionParticipant(IDbTransactionParticipant) defaults in place.
+ */
+[Collection(DocumentComplianceCollection.Name)]
+public class document_write_contract_compliance
+    : DocumentWriteContractCompliance<MartenDocumentComplianceFixture>;
