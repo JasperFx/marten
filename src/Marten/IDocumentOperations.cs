@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq.Expressions;
+using JasperFx;
 using JasperFx.Events;
 using JasperFx.Events.Documents;
 using Marten.Events;
@@ -85,6 +86,100 @@ public interface IDocumentOperations: IQuerySession, IStorageOperations, IDocume
     /// </summary>
     /// <param name="documents"></param>
     void DeleteObjects(IEnumerable<object> documents);
+
+    /// <summary>
+    ///     Mark this entity for deletion upon the next call to SaveChanges(), but only if the
+    ///     stored Guid version still matches <paramref name="version"/>. A mismatch, a missing
+    ///     row, or an already-deleted row throws <see cref="ConcurrencyException"/> and rolls
+    ///     the unit of work back. Existing <see cref="Delete{T}(T)"/> behaviour is unchanged.
+    /// </summary>
+    /// <remarks>
+    ///     The document type must use Guid optimistic concurrency. The check still runs when
+    ///     the session was opened with <see cref="ConcurrencyChecks.Disabled"/>.
+    /// </remarks>
+    void DeleteExpectedVersion<T>(T entity, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Mark the document of type T with this id for deletion upon the next call to
+    ///     SaveChanges(), but only if the stored Guid version still matches
+    ///     <paramref name="version"/>.
+    /// </summary>
+    void DeleteExpectedVersion<T>(object id, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Mark the document of type T with this Guid id for deletion upon the next call to
+    ///     SaveChanges(), but only if the stored Guid version still matches
+    ///     <paramref name="version"/>.
+    /// </summary>
+    void DeleteExpectedVersion<T>(Guid id, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Mark the document of type T with this string id for deletion upon the next call to
+    ///     SaveChanges(), but only if the stored Guid version still matches
+    ///     <paramref name="version"/>.
+    /// </summary>
+    void DeleteExpectedVersion<T>(string id, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Mark the document of type T with this int id for deletion upon the next call to
+    ///     SaveChanges(), but only if the stored Guid version still matches
+    ///     <paramref name="version"/>.
+    /// </summary>
+    void DeleteExpectedVersion<T>(int id, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Mark the document of type T with this long id for deletion upon the next call to
+    ///     SaveChanges(), but only if the stored Guid version still matches
+    ///     <paramref name="version"/>.
+    /// </summary>
+    void DeleteExpectedVersion<T>(long id, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Mark this entity for deletion upon the next call to SaveChanges(), but only if the
+    ///     stored numeric revision still equals <paramref name="revision"/>. A mismatch, a
+    ///     missing row, or an already-deleted row throws <see cref="ConcurrencyException"/>
+    ///     and rolls the unit of work back.
+    /// </summary>
+    /// <remarks>
+    ///     The document type must use numeric revisions. The check still runs when the session
+    ///     was opened with <see cref="ConcurrencyChecks.Disabled"/>.
+    /// </remarks>
+    void DeleteExpectedRevision<T>(T entity, long revision) where T : notnull;
+
+    /// <summary>
+    ///     Mark the document of type T with this id for deletion upon the next call to
+    ///     SaveChanges(), but only if the stored numeric revision still equals
+    ///     <paramref name="revision"/>.
+    /// </summary>
+    void DeleteExpectedRevision<T>(object id, long revision) where T : notnull;
+
+    /// <summary>
+    ///     Mark the document of type T with this Guid id for deletion upon the next call to
+    ///     SaveChanges(), but only if the stored numeric revision still equals
+    ///     <paramref name="revision"/>.
+    /// </summary>
+    void DeleteExpectedRevision<T>(Guid id, long revision) where T : notnull;
+
+    /// <summary>
+    ///     Mark the document of type T with this string id for deletion upon the next call to
+    ///     SaveChanges(), but only if the stored numeric revision still equals
+    ///     <paramref name="revision"/>.
+    /// </summary>
+    void DeleteExpectedRevision<T>(string id, long revision) where T : notnull;
+
+    /// <summary>
+    ///     Mark the document of type T with this int id for deletion upon the next call to
+    ///     SaveChanges(), but only if the stored numeric revision still equals
+    ///     <paramref name="revision"/>.
+    /// </summary>
+    void DeleteExpectedRevision<T>(int id, long revision) where T : notnull;
+
+    /// <summary>
+    ///     Mark the document of type T with this long id for deletion upon the next call to
+    ///     SaveChanges(), but only if the stored numeric revision still equals
+    ///     <paramref name="revision"/>.
+    /// </summary>
+    void DeleteExpectedRevision<T>(long id, long revision) where T : notnull;
 
     /// <summary>
     ///     Explicitly marks multiple documents as needing to be inserted or updated upon the next call to SaveChanges()

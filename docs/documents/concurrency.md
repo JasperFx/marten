@@ -135,6 +135,20 @@ The document is written as an upsert with that version as the expected one, and 
 `ConcurrencyException` if the stored `mt_version` is anything else. You can read a document's current version with
 `session.MetadataForAsync(doc)`, whose `CurrentVersion` holds it.
 
+### Deleting with an Expected Version
+
+`Delete()` and `HardDelete()` keep their existing behaviour: they remove the row (or mark it deleted) without
+checking `mt_version`. To delete only when the document is still at the version or revision you observed, call
+`DeleteExpectedVersion()` or `DeleteExpectedRevision()`. `SaveChangesAsync()` throws `ConcurrencyException` if
+the stored value no longer matches, if the row is missing, or if a soft-deleted row is already deleted. The
+check still runs when the session was opened with `ConcurrencyChecks.Disabled`. Calling either method on a
+document type that does not use that concurrency mode throws `InvalidOperationException`.
+
+```cs
+session.DeleteExpectedVersion(shop, versionTheClientLoaded);
+await session.SaveChangesAsync();
+```
+
 ## Using IVersioned
 
 Marten has an `IVersioned` marker interface. If your document type implements this interface as shown below:

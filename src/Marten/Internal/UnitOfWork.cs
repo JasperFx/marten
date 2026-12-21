@@ -147,17 +147,32 @@ internal class UnitOfWork: ISessionWorkTracker
 
     IEnumerable<IDeletion> IUnitOfWork.Deletions()
     {
-        return _operations.OfType<IDeletion>();
+        return deletions();
     }
 
     IEnumerable<IDeletion> IUnitOfWork.DeletionsFor<T>()
     {
-        return _operations.OfType<IDeletion>().Where(x => x.DocumentType.CanBeCastTo<T>());
+        return deletions().Where(x => x.DocumentType.CanBeCastTo<T>());
     }
 
     IEnumerable<IDeletion> IUnitOfWork.DeletionsFor(Type documentType)
     {
-        return _operations.OfType<IDeletion>().Where(x => x.DocumentType.CanBeCastTo(documentType));
+        return deletions().Where(x => x.DocumentType.CanBeCastTo(documentType));
+    }
+
+    private IEnumerable<IDeletion> deletions()
+    {
+        foreach (var operation in _operations)
+        {
+            if (operation is IDeletion deletion)
+            {
+                yield return deletion;
+            }
+            else if (operation is IExpectedVersionDeletion expected)
+            {
+                yield return new ExpectedVersionDeletionAdapter(expected);
+            }
+        }
     }
 
     IEnumerable<object> IUnitOfWork.Updates()
@@ -251,7 +266,7 @@ internal class UnitOfWork: ISessionWorkTracker
     IEnumerable<object> IChangeSet.Inserted => _operations.OfType<IDocumentStorageOperation>()
         .Where(x => x.Role() == OperationRole.Insert).Select(x => x.Document);
 
-    IEnumerable<IDeletion> IChangeSet.Deleted => _operations.OfType<IDeletion>();
+    IEnumerable<IDeletion> IChangeSet.Deleted => deletions();
 
     IEnumerable<IEvent> IChangeSet.GetEvents()
     {
@@ -370,7 +385,7 @@ internal class UnitOfWork: ISessionWorkTracker
         var types = rawTypes
             .TopologicalSort(type => options.Storage.GetTypeDependencies(type)).ToArray();
 
-        if (_operations.OfType<IDeletion>().Any())
+        if (_operations.OfType<IDeletion>().Any() || _operations.OfType<IExpectedVersionDeletion>().Any())
         {
             comparer = new StorageOperationWithDeletionsComparer(types);
         }
@@ -417,8 +432,8 @@ internal class UnitOfWork: ISessionWorkTracker
             var xIndex = FindIndex(x);
             var yIndex = FindIndex(y);
 
-            var xIsDelete = x is IDeletion;
-            var yIsDelete = y is IDeletion;
+            var xIsDelete = x is IDeletion || x is IExpectedVersionDeletion;
+            var yIsDelete = y is IDeletion || y is IExpectedVersionDeletion;
 
             if (xIsDelete != yIsDelete)
             {
