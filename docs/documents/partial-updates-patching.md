@@ -30,6 +30,13 @@ Patch the whole union member instead. See [what Marten refuses for union members
 The patch operation can be configured to either execute against a single document by supplying its id, or with a _Where_ clause expression.
 In all cases, the property or field being updated can be a deep accessor like `Target.Inner.Color`.
 
+::: tip An empty patch is a no-op <Badge type="tip" text="10.5.1" />
+`Patch<T>(id)` and `Patch<T>(filter)` queue their operation as soon as you call them. If you never add an action to
+one, as in code that patches conditionally, `SaveChangesAsync()` leaves it out and saves everything else, and so
+does the async daemon for a projection that does the same. Before 10.5.1 the whole save failed with "CommandText
+property has not been initialized" ([#6361](https://github.com/JasperFx/marten/issues/6361)).
+:::
+
 ## Patch by Where Expression
 
 To apply a patch to all documents matching a given criteria, use the following syntax:

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Marten.Internal.Operations;
 using Marten.Internal.Sessions;
+using Marten.Patching;
 
 namespace Marten.Internal;
 
@@ -38,35 +39,56 @@ public class UpdateBatch: IUpdateBatch
 
     public IReadOnlyList<OperationPage> BuildPages(IMartenSession session)
     {
+        var operations = withoutEmptyPatches(_operations);
+
         // 9.0 (#4375): single-page fast path avoids allocating the iterator state machine
         // + intermediate List<OperationPage> for the common single-batch SaveChanges case.
-        if (_operations.Count == 0)
+        if (operations.Count == 0)
         {
             return Array.Empty<OperationPage>();
         }
 
-        if (_operations.Count < ((IMartenSession)session).Options.UpdateBatchSize)
+        if (operations.Count < ((IMartenSession)session).Options.UpdateBatchSize)
         {
-            return new[] { new OperationPage(session, _operations) };
+            return new[] { new OperationPage(session, operations) };
         }
 
-        return buildMultiplePages(session);
+        return buildMultiplePages(session, operations);
     }
 
-    private List<OperationPage> buildMultiplePages(IMartenSession session)
+    /// <summary>
+    ///     #6361: a <c>Patch&lt;T&gt;()</c> that never got an action writes nothing, and a page that starts a batch
+    ///     command for it fails the whole save. Leave it out of the pages; it stays in the unit of work.
+    /// </summary>
+    private static IReadOnlyList<Weasel.Storage.IStorageOperation> withoutEmptyPatches(
+        IReadOnlyList<Weasel.Storage.IStorageOperation> operations)
+    {
+        for (var i = 0; i < operations.Count; i++)
+        {
+            if (PatchOperation.WritesNothing(operations[i]))
+            {
+                return operations.Where(x => !PatchOperation.WritesNothing(x)).ToList();
+            }
+        }
+
+        return operations;
+    }
+
+    private static List<OperationPage> buildMultiplePages(IMartenSession session,
+        IReadOnlyList<Weasel.Storage.IStorageOperation> allOperations)
     {
         var batchSize = ((IMartenSession)session).Options.UpdateBatchSize;
-        var pageCount = (_operations.Count + batchSize - 1) / batchSize;
+        var pageCount = (allOperations.Count + batchSize - 1) / batchSize;
         var pages = new List<OperationPage>(pageCount);
 
         var count = 0;
-        while (count < _operations.Count)
+        while (count < allOperations.Count)
         {
-            var remaining = Math.Min(batchSize, _operations.Count - count);
+            var remaining = Math.Min(batchSize, allOperations.Count - count);
             var operations = new Weasel.Storage.IStorageOperation[remaining];
             for (int i = 0; i < remaining; i++)
             {
-                operations[i] = _operations[count + i];
+                operations[i] = allOperations[count + i];
             }
 
             pages.Add(new OperationPage(session, operations));
