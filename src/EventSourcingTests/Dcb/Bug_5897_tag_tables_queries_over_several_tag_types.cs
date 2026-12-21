@@ -35,7 +35,6 @@ public class Bug5897Folds
 /// matching tag row, so an event carrying two values of one tag type that the query both named was read
 /// -- and folded -- twice.
 /// </summary>
-[Collection("OneOffs")]
 public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private void Configure_5897(StoreOptions opts, bool conjoined = false)

@@ -49,7 +49,7 @@ public partial class fetch_for_writing_regressions: OneOffConfigurationsContext
     }
 
     [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5613_exclusive_fetch_needs_a_consistent_floor.aggregate_is_not_null_when_the_daemon_writes_the_first_snapshot_mid_fetch")]
-    public async Task aggregate_is_not_null_when_the_daemon_writes_the_first_snapshot_mid_fetch()
+    public async Task aggregate_is_not_null_when_the_daemon_writes_the_first_snapshot_mid_fetch_5613()
     {
         anAsyncSnapshot_5613();
         var id = await appendThreeEventStreamAsync();
@@ -80,7 +80,7 @@ public partial class fetch_for_writing_regressions: OneOffConfigurationsContext
     }
 
     [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5613_exclusive_fetch_needs_a_consistent_floor.aggregate_is_not_stale_when_the_daemon_advances_the_snapshot_mid_fetch")]
-    public async Task aggregate_is_not_stale_when_the_daemon_advances_the_snapshot_mid_fetch()
+    public async Task aggregate_is_not_stale_when_the_daemon_advances_the_snapshot_mid_fetch_5613()
     {
         anAsyncSnapshot_5613();
 

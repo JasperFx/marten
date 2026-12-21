@@ -61,7 +61,7 @@ public partial class event_append_concurrency_regressions: OneOffConfigurationsC
         yield return [EventAppendMode.QuickWithServerTimestamps, true, Tenancy.Conjoined, StreamIdentity.AsGuid];
     }
 
-    private record Target(string? TenantId, object Id);
+    private record AppendTarget(string? TenantId, object Id);
 
     [Theory(DisplayName = "EventSourcingTests.Bugs.Bug_6083_multi_stream_appends_lock_streams_in_a_stable_order.sessions_appending_to_the_same_streams_in_opposite_orders_never_deadlock")]
     [MemberData(nameof(Cases))]
@@ -88,11 +88,11 @@ public partial class event_append_concurrency_regressions: OneOffConfigurationsC
         object newId() => identity == StreamIdentity.AsGuid ? Guid.NewGuid() : "stream-" + Guid.NewGuid();
 
         var first = newId();
-        Target[] targets = tenancy switch
+        AppendTarget[] targets = tenancy switch
         {
-            Tenancy.Single => [new Target(null, first), new Target(null, newId())],
-            Tenancy.Conjoined => [new Target(Red, first), new Target(Red, newId())],
-            _ => [new Target(Red, first), new Target(Blue, first)]
+            Tenancy.Single => [new AppendTarget(null, first), new AppendTarget(null, newId())],
+            Tenancy.Conjoined => [new AppendTarget(Red, first), new AppendTarget(Red, newId())],
+            _ => [new AppendTarget(Red, first), new AppendTarget(Blue, first)]
         };
 
         foreach (var target in targets)
@@ -113,7 +113,7 @@ public partial class event_append_concurrency_regressions: OneOffConfigurationsC
         var failures = new ConcurrentQueue<string>();
         var saved = 0;
 
-        async Task writeAsync(int writer, Target[] order)
+        async Task writeAsync(int writer, AppendTarget[] order)
         {
             var done = 0;
             for (var attempt = 0; done < SavesPerWriter && attempt < SavesPerWriter * 50; attempt++)
@@ -239,7 +239,7 @@ public partial class event_append_concurrency_regressions: OneOffConfigurationsC
     private IDocumentSession openSession(string? tenantId)
         => tenantId == null ? theStore.LightweightSession() : theStore.LightweightSession(tenantId);
 
-    private static async Task appendAsync(IEventStoreOperations events, Target target, LockOrderMoved moved,
+    private static async Task appendAsync(IEventStoreOperations events, AppendTarget target, LockOrderMoved moved,
         bool expectedVersions, CancellationToken ct)
     {
         switch (target.Id)

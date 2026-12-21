@@ -38,7 +38,6 @@ public class ClassSeating
 // The store-agnostic facts that used to live here run for every Critter Stack store in
 // JasperFx.Events.ComplianceTests' DcbAppendConditionCompliance (dcb_append_condition_compliance).
 // What stays is Marten's own: the mt_dcb_tag_version rows a check does not move.
-[Collection("OneOffs")]
 public partial class dcb_boundary_regressions: OneOffConfigurationsContext
 {
     private void ConfigureStore_5887()

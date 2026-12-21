@@ -63,7 +63,7 @@ public partial class event_append_concurrency_regressions: OneOffConfigurationsC
     /// </remarks>
     [Theory(DisplayName = "EventSourcingTests.Bugs.Bug_5454_start_stream_sequence_gap.a_start_stream_whose_batch_fails_afterwards_leaves_no_unfilled_sequence_number")]
     [InlineData(EventAppendMode.QuickWithServerTimestamps)]
-    public async Task a_start_stream_whose_batch_fails_afterwards_leaves_no_unfilled_sequence_number(
+    public async Task a_start_stream_whose_batch_fails_afterwards_leaves_no_unfilled_sequence_number_5454(
         EventAppendMode mode)
     {
         using var store = await BuildStoreAsync_5454("gap", mode);

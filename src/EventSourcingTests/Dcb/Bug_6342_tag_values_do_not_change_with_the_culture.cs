@@ -11,7 +11,6 @@ using Xunit;
 
 namespace EventSourcingTests.Dcb;
 
-[Collection("OneOffs")]
 public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private static readonly IntTagId theIntTag = new(-42);

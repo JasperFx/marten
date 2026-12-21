@@ -50,7 +50,6 @@ public class Bug6231Transcript
 ///     <c>AggregateByTagsAsync</c> and <c>FetchForWritingByTags</c>. And in both modes the import moved no
 ///     <c>mt_dcb_tag_version</c> row, so a boundary that read a tag before the import could still save over it.
 /// </summary>
-[Collection("OneOffs")]
 public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private const string TenantA = "tenant-a";

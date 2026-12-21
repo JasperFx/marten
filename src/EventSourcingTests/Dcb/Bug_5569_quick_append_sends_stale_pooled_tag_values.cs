@@ -14,7 +14,6 @@ using Xunit;
 
 namespace EventSourcingTests.Dcb;
 
-[Collection("OneOffs")]
 public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     // A uuid-shaped leftover casts fine and silently tags the event with a foreign id.

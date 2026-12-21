@@ -26,7 +26,6 @@ public record Bug5896Enrolled(string Name);
 /// whole table: a 62 ms decision at 1M events. The bulk function now writes HStore tags in its own insert,
 /// and what still finds an event by id does so within its stream.
 /// </summary>
-[Collection("OneOffs")]
 public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private readonly SqlRecorder _sql = new();

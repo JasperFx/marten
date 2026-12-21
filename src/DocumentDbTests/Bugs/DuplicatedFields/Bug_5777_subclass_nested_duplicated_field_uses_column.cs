@@ -94,7 +94,7 @@ public partial class duplicated_field_regressions: OneOffConfigurationsContext
     }
 
     [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_5777_subclass_nested_duplicated_field_uses_column.parent_query_is_unchanged")]
-    public void parent_query_is_unchanged()
+    public void parent_query_is_unchanged_5777()
     {
         configure_5777();
 

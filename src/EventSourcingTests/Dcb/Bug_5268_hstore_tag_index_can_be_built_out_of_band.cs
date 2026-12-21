@@ -29,7 +29,6 @@ namespace EventSourcingTests.Dcb;
 /// "there is no non-blocking path".
 /// </para>
 /// </summary>
-[Collection("OneOffs")]
 public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private DocumentStore StoreFor(bool hstore, bool ignoreTagIndex, bool concurrentTagIndex = false,
