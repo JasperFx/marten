@@ -24,8 +24,12 @@ namespace LinqTests.Bugs;
 // Two changes, pinned here: the enum Convert is now walked reflectively like the rest, and the
 // shapes that do still need a compiled lambda fall back to the BCL expression interpreter instead
 // of hard-failing wherever the platform cannot emit.
-public class Bug_5361_enum_compared_to_a_variable: BugIntegrationContext
+public class Bug_5361_enum_compared_to_a_variable: IntegrationContext
 {
+    public Bug_5361_enum_compared_to_a_variable(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public void evaluates_an_enum_to_underlying_convert_without_emitting()
     {
@@ -157,7 +161,7 @@ public class Bug_5361_enum_compared_to_a_variable: BugIntegrationContext
     [Fact]
     public async Task queries_an_enum_against_a_captured_variable_when_stored_as_a_string()
     {
-        StoreOptions(opts => opts.UseSystemTextJsonForSerialization(EnumStorage.AsString));
+        await UsePermutation(StorePermutation.GuidStreamStringEnum);
         await theStore.Advanced.Clean.DeleteDocumentsByTypeAsync(typeof(Bug5361Doc));
 
         var huisarts = new Bug5361Doc { Soort = Bug5361Soort.Huisarts };

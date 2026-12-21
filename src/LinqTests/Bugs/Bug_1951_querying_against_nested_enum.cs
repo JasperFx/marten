@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Marten;
@@ -7,8 +8,13 @@ using Shouldly;
 using Weasel.Core;
 namespace LinqTests.Bugs;
 
-public class Bug_1951_querying_against_nested_enum : BugIntegrationContext
+public class Bug_1951_querying_against_nested_enum : IntegrationContext
 {
+    public Bug_1951_querying_against_nested_enum(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(TestDoc)];
 
     [Fact]
     public async Task can_query_against_the_nested_enum()
@@ -36,10 +42,7 @@ public class Bug_1951_querying_against_nested_enum : BugIntegrationContext
     [Fact]
     public async Task can_query_against_the_nested_enum_stored_as_string()
     {
-        StoreOptions(opts =>
-        {
-            opts.UseSystemTextJsonForSerialization(EnumStorage.AsString);
-        });
+        await UsePermutation(StorePermutation.GuidStreamStringEnum);
 
 
         theSession.Store(new TestDoc
