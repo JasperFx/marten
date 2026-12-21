@@ -1092,6 +1092,13 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
             => _options.EventGraph.MapEventType(eventType, eventTypeName);
 
         /// <summary>
+        ///     jasperfx#1472: the explicit, trim and AOT safe registration.
+        /// </summary>
+        public ITagTypeRegistration RegisterTagType<TTag, TInner>(Func<TTag, TInner> unwrapper, string tableSuffix)
+            where TTag : notnull where TInner : notnull
+            => _options.Events.RegisterTagType(unwrapper, tableSuffix);
+
+        /// <summary>
         ///     jasperfx#1215: named transforms live on the shared <c>EventRegistry</c>.
         /// </summary>
         public void AddRewriteTransform<TEvent>(string name, Func<TEvent, TEvent> transform) where TEvent : class
@@ -1268,6 +1275,12 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
 
         public Task<IEventBoundary<T>> FetchForWritingByTags<T>(EventTagQuery query) where T : class
             => _batch.Events.FetchForWritingByTags<T>(query);
+
+        // jasperfx#1472: the batched tag reads, under the same names on Marten's IBatchEvents
+        public Task<IReadOnlyList<IEvent>> QueryByTags(EventTagQuery query) => _batch.Events.QueryByTags(query);
+
+        public Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class
+            => _batch.Events.AggregateByTags<T>(query);
 
         public Task Execute(CancellationToken token = default) => _batch.Execute(token);
     }
