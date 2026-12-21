@@ -518,6 +518,9 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     public override IComplianceBatch CreateBatch(IQuerySession session)
         => new MartenComplianceBatch(session.CreateBatchQuery());
 
+    /// <summary>jasperfx#1466: <see cref="MartenComplianceBatch" /> implements the batched aggregate fetches.</summary>
+    public override bool SupportsBatchedAggregateFetching => true;
+
     public override IEventRegistry Registry => _store.Options.EventGraph;
 
     public override async Task CleanEventDataAsync()
@@ -1252,6 +1255,18 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
 
         public Task<IEventBoundary<T>> FetchForWritingByTags<T>(EventTagQuery query) where T : class
             => _batch.Events.FetchForWritingByTags<T>(query);
+
+        // jasperfx#1466: the batched rows of the fetch matrix
+        public Task<IEventStream<T>> FetchForWriting<T>(Guid id) where T : class
+            => _batch.Events.FetchForWriting<T>(id);
+
+        public Task<IEventStream<T>> FetchForWriting<T>(Guid id, long expectedVersion) where T : class
+            => _batch.Events.FetchForWriting<T>(id, expectedVersion);
+
+        public Task<IEventStream<T>> FetchForExclusiveWriting<T>(Guid id) where T : class
+            => _batch.Events.FetchForExclusiveWriting<T>(id);
+
+        public Task<T?> FetchLatest<T>(Guid id) where T : class => _batch.Events.FetchLatest<T>(id);
 
         public Task Execute(CancellationToken token = default) => _batch.Execute(token);
     }
