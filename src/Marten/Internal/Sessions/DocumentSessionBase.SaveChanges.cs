@@ -364,7 +364,14 @@ public abstract partial class DocumentSessionBase
                 // singling out class 40 would leave the same hole open one error code over. Marten never
                 // asks for these levels itself, so the async daemon and every default ReadCommitted
                 // session keep the full retry behaviour.
-                if (retriesAreUnsoundForThisSession())
+                //
+                // #6360: and whatever the isolation level, no replay can succeed in a transaction the caller owns
+                // (SessionOptions.ForTransaction, an ambient TransactionScope). A replay needs a fresh transaction,
+                // PostgreSQL has aborted the caller's one, and Marten cannot begin another in its place -- the
+                // replays only ran into 25P02 and buried the real failure under SessionTransactionUnusableException.
+                // Attempt once and hand the caller the original failure, so their own retry can replay THEIR unit
+                // of work, which is the only thing that can succeed.
+                if (retriesAreUnsoundForThisSession() || !_connection.CanReplayInAFreshTransaction())
                 {
                     await execution.Connection
                         .ExecuteBatchPagesAsync(execution.Pages, execution.Exceptions, token, execution.Participants)
