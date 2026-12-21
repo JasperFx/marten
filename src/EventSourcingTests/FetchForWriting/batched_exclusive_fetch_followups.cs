@@ -7,6 +7,7 @@ using JasperFx.Events.Projections;
 using Marten.Events;
 using Marten.Events.Projections;
 using Marten.Exceptions;
+using Marten.Services;
 using Marten.Testing.Harness;
 using Npgsql;
 using Shouldly;
@@ -63,7 +64,9 @@ public class batched_exclusive_fetch_followups: OneOffConfigurationsContext
         var stream = await item;
         stream.CurrentVersion.ShouldBe(2);
 
-        await using (var other = theStore.LightweightSession())
+        // This fetch can only end by timing out on the row lock: a one-second command timeout, not the
+        // harness's five (#6364).
+        await using (var other = theStore.LightweightSession(new SessionOptions { Timeout = 1 }))
         {
             await Should.ThrowAsync<StreamLockedException>(async () =>
             {

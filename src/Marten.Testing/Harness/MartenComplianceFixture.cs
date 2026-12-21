@@ -227,6 +227,13 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
         options.NameDataLength = 100;
         options.DatabaseSchemaName = (config.SchemaName ?? "compliance").ToLowerInvariant();
 
+        // #6364: the daemon looks for new events every 100ms when idle (50ms when busy) instead of every second
+        // (250ms). Many facts append, then wait for non-stale data, and with the defaults each of those waits sat
+        // out an idle poll: two thirds of the parked-identity suites' time. A shorter poll changes when the
+        // daemon looks, never what it does: gap skipping still waits out StaleSequenceThreshold, untouched here.
+        options.Projections.SlowPollingTime = TimeSpan.FromMilliseconds(100);
+        options.Projections.FastPollingTime = TimeSpan.FromMilliseconds(50);
+
         if (config.MaxConcurrentRebuildsPerDatabase.HasValue)
         {
             options.Projections.MaxConcurrentRebuildsPerDatabase = config.MaxConcurrentRebuildsPerDatabase;
@@ -313,7 +320,127 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
 
         // Marten builds schema lazily, but the compliance suites clean between tests and some
         // of that cleaning is DDL-aware -- get the tables in place up front.
-        await _store.Storage.ApplyAllConfiguredChangesToDatabaseAsync().ConfigureAwait(false);
+        // #6364: through AppliedSchemas, which skips an apply this process already made to an unchanged schema.
+        // A multi-database store applies to every tenant database, so it always applies.
+        if (_tenantDatabases.Count > 0)
+        {
+            await _store.Storage.ApplyAllConfiguredChangesToDatabaseAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            await AppliedSchemas.ApplyAsync(_store).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    ///     #6364. Skips <c>ApplyAllConfiguredChangesToDatabaseAsync</c> when this process already applied the
+    ///     same configured schema to the same database AND the schema has not changed since.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The compliance suites rebuild the store for almost every fact: a suite's facts reconfigure, and the
+    ///         next fact's configuration is a different delegate again. Each rebuild applied the whole schema, and
+    ///         on a schema that is already in place that apply is nothing but Weasel reading the catalog back to
+    ///         find no difference -- about half a second, roughly a thousand times per run of the compliance
+    ///         namespace, which was two thirds of its time.
+    ///     </para>
+    ///     <para>
+    ///         Both halves of the key are needed. The configured DDL tells two configurations that share a schema
+    ///         name apart. The catalog digest, read after every apply and compared before every skip, catches
+    ///         whatever changed the schema in between: another configuration applying over the same schema name
+    ///         (a different <c>mt_quick_append</c>, say), the coordinator suite's hosted store, or anything that
+    ///         dropped a table. Any difference, and the apply runs as before. Weasel's own opt-in fingerprint
+    ///         stamp is not used here: it remembers every fingerprint it applied, so going from A to B and back to
+    ///         A would skip A's apply over B's functions.
+    ///     </para>
+    ///     <para>
+    ///         A skipped apply leaves the store as an apply would: every feature is marked checked, which is what
+    ///         Weasel does after an apply that found no difference.
+    ///     </para>
+    /// </remarks>
+    private static class AppliedSchemas
+    {
+        private static readonly Dictionary<string, (string Ddl, string Catalog)> _applied = new();
+        private static readonly SemaphoreSlim _lock = new(1, 1);
+
+        public static async Task ApplyAsync(DocumentStore store)
+        {
+            var schemas = store.Storage.AllSchemaNames().Distinct().Order(StringComparer.Ordinal).ToArray();
+            await using var probe = store.Storage.Database.CreateConnection();
+            var key = probe.ConnectionString + "|" + string.Join(",", schemas);
+            var ddl = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(store.Storage.ToDatabaseScript())));
+
+            await _lock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_applied.TryGetValue(key, out var last) && last.Ddl == ddl
+                    && last.Catalog == await catalogDigestAsync(store, schemas).ConfigureAwait(false))
+                {
+                    ((Marten.Storage.MartenDatabase)store.Storage.Database).MarkAllFeaturesAsChecked();
+                    return;
+                }
+
+                _applied.Remove(key);
+                await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync().ConfigureAwait(false);
+                _applied[key] = (ddl, await catalogDigestAsync(store, schemas).ConfigureAwait(false));
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        // Everything an apply creates or alters in the store's schemas: relations and partition bounds, columns
+        // with their types, nullability and defaults, indexes, constraints, function bodies, triggers, types,
+        // views, and the installed extensions.
+        private const string CatalogDigestSql = """
+            with s as (select oid, nspname from pg_namespace where nspname = any($1))
+            select md5(coalesce(string_agg(item, E'\n' order by item), '')) from (
+              select 'n ' || nspname from s
+              union all
+              select 'r ' || s.nspname || '.' || c.relname || ' ' || c.relkind::text || ' ' || coalesce(pg_get_expr(c.relpartbound, c.oid), '')
+                from pg_class c join s on c.relnamespace = s.oid
+              union all
+              select 'a ' || s.nspname || '.' || c.relname || '.' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod)
+                     || ' ' || a.attnotnull::text || ' ' || coalesce(pg_get_expr(d.adbin, d.adrelid), '')
+                from pg_attribute a
+                join pg_class c on a.attrelid = c.oid
+                join s on c.relnamespace = s.oid
+                left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+                where a.attnum > 0 and not a.attisdropped
+              union all
+              select 'i ' || pg_get_indexdef(i.indexrelid)
+                from pg_index i join pg_class c on i.indexrelid = c.oid join s on c.relnamespace = s.oid
+              union all
+              select 'k ' || s.nspname || '.' || t.relname || '.' || k.conname || ' ' || pg_get_constraintdef(k.oid)
+                from pg_constraint k join pg_class t on k.conrelid = t.oid join s on t.relnamespace = s.oid
+              union all
+              select 'f ' || s.nspname || '.' || p.proname || ' ' || md5(pg_get_functiondef(p.oid))
+                from pg_proc p join s on p.pronamespace = s.oid where p.prokind in ('f', 'p')
+              union all
+              select 't ' || pg_get_triggerdef(tg.oid)
+                from pg_trigger tg join pg_class c on tg.tgrelid = c.oid join s on c.relnamespace = s.oid
+                where not tg.tgisinternal
+              union all
+              select 'y ' || s.nspname || '.' || ty.typname || ' ' || ty.typtype::text
+                from pg_type ty join s on ty.typnamespace = s.oid
+              union all
+              select 'v ' || s.nspname || '.' || c.relname || ' ' || pg_get_viewdef(c.oid)
+                from pg_class c join s on c.relnamespace = s.oid where c.relkind in ('v', 'm')
+              union all
+              select 'x ' || extname || ' ' || extversion from pg_extension
+            ) items(item)
+            """;
+
+        private static async Task<string> catalogDigestAsync(DocumentStore store, string[] schemas)
+        {
+            await using var conn = store.Storage.Database.CreateConnection();
+            await conn.OpenAsync().ConfigureAwait(false);
+            await using var command = new NpgsqlCommand(CatalogDigestSql, conn);
+            command.Parameters.Add(new NpgsqlParameter { Value = schemas });
+            return (string)(await command.ExecuteScalarAsync().ConfigureAwait(false))!;
+        }
     }
 
     private readonly Dictionary<string, string> _shardAssignments = new();
