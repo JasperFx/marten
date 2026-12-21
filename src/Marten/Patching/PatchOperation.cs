@@ -182,6 +182,17 @@ internal class PatchOperation: StatementOperation, NoDataReturnedCall
         return OperationRole.Patch;
     }
 
+    /// <summary>
+    ///     #6361: <see cref="PatchExpression{T}" /> queues this operation when <c>Patch&lt;T&gt;()</c> is called, before
+    ///     any action is added. One that never gets an action writes no SQL, and a page that started a batch command
+    ///     for it fails the whole save ("CommandText property has not been initialized"), so the session's and the
+    ///     daemon's batches leave it out.
+    /// </summary>
+    internal bool IsEmpty => _patchSet.Count == 0;
+
+    internal static bool WritesNothing(Weasel.Storage.IStorageOperation operation) =>
+        operation is PatchOperation { IsEmpty: true };
+
     protected override void configure(ICommandBuilder builder)
     {
         if (_patchSet.Count == 0) return;

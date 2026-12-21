@@ -91,6 +91,11 @@ using (var session = theStore.LightweightSession())
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Writing/document_inserts.cs#L79-L87' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_sample-document-insertonly' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+Marten's sessions also implement the single-document `Insert<T>(T)` and `Update<T>(T)` of JasperFx's store-agnostic
+`IDocumentWriteOperations` <Badge type="tip" text="10.5.1" />, so code written against that interface, and F#'s
+`session.Insert(doc)` / `session.Update(doc)`, which bind those members, get the same behavior as the calls above.
+Before 10.5.1 they threw `NotSupportedException` ([#6359](https://github.com/JasperFx/marten/issues/6359)).
+
 `InsertObjects()` is the `Insert()` counterpart of `StoreObjects()`, for a mixed bag of document types:
 
 <!-- snippet: sample_docs_insert_objects -->

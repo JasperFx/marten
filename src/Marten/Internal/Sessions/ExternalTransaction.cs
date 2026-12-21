@@ -44,6 +44,12 @@ internal class ExternalTransaction: ConnectionLifetimeBase, IAlwaysConnectedLife
     /// </summary>
     protected internal override bool HasSurvivingTransaction => true;
 
+    /// <summary>
+    ///     #6360: <see cref="BeginTransactionAsync" /> cannot replace the caller's transaction, even when Marten
+    ///     commits it (<c>shouldAutoCommit</c>), so a replay of a failed commit has nowhere to run.
+    /// </summary>
+    protected internal override bool CanReplayInAFreshTransaction => false;
+
     public virtual ValueTask DisposeAsync()
     {
         return new ValueTask();

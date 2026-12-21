@@ -166,7 +166,13 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
         // IGeneratedSyncEvolver<TDoc, string> (jasperfx#324) and the id is vestigial -- it
         // only has to match the SingleStreamProjection<T, string> built here so the dispatcher
         // lookup hits, regardless of StreamIdentity or of any stray Id member on the type.
-        if (typeof(TDoc).IsDefined(typeof(BoundaryAggregateAttribute), inherit: false))
+        //
+        // #6362 (jasperfx#1454): asked of JasperFx rather than read off [BoundaryAggregate] directly. Besides the
+        // attribute, BoundaryAggregates also answers true for a type the source generator inferred as a boundary
+        // aggregate from its use ([DcbModel] / [BoundaryModel] / [ReadDcbModel], IEventBoundary<T> parameters,
+        // FetchForWritingByTags<T> / AggregateByTagsAsync<T> calls) in its own assembly. The generator keyed that
+        // type's evolver on string too, so the string identity below is the one that finds it.
+        if (BoundaryAggregates.IsBoundaryAggregate(typeof(TDoc)))
         {
             // #5649: constructed directly rather than through CloseAndBuildAs. Both type arguments
             // are known here -- TDoc from the caller and string per the note above -- so closing the

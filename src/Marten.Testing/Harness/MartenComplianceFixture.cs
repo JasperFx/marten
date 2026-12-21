@@ -176,6 +176,13 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     public override bool SupportsSingleTagRebuild => true;
 
     /// <summary>
+    /// jasperfx#1454 (marten#6362). <c>EventGraph.Build&lt;TDoc&gt;</c> asks <c>BoundaryAggregates.IsBoundaryAggregate</c>
+    /// whether a DCB fetch's aggregate is a boundary aggregate, so one the source generator inferred from its use (no
+    /// <c>[BoundaryAggregate]</c>) is fetched by its <c>string</c>-keyed evolver.
+    /// </summary>
+    public override bool SupportsInferredBoundaryAggregates => true;
+
+    /// <summary>
     /// jasperfx#1359 (marten#6247). The registration <c>AddMartenAsyncDaemonHealthCheck</c> itself adds, read back from
     /// the health check options, so the suite runs exactly what an application registers. Each call is a new
     /// registration with its own tracker.

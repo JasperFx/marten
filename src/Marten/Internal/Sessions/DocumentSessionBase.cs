@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using JasperFx.Events;
+using JasperFx.Events.Documents;
 using JasperFx.MultiTenancy;
 using Marten.Events;
 using Marten.Events.Daemon.Internals;
@@ -206,6 +207,13 @@ public abstract partial class DocumentSessionBase: QuerySession, IDocumentSessio
             }
         }
     }
+
+    // #6359: JasperFx's store-agnostic contract declares single-document Insert<T>(T) / Update<T>(T), whose default
+    // interface members throw NotSupportedException. C# calls on a Marten session bind the params overloads and never
+    // reach them, but a call through an IDocumentWriteOperations reference, and F#'s session.Insert(doc), did.
+    void IDocumentWriteOperations.Insert<T>(T entity) => Insert(new[] { entity });
+
+    void IDocumentWriteOperations.Update<T>(T entity) => Update(new[] { entity });
 
     /// <summary>
     ///     #4685 PR 3 — chokepoint for queueing document insert operations. When the session's

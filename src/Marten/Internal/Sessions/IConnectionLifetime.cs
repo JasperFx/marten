@@ -92,6 +92,14 @@ internal class ConnectionLifetimeBase
     protected internal virtual bool HasSurvivingTransaction => false;
 
     /// <summary>
+    ///     #6360: whether a failed commit can be replayed in a fresh transaction this lifetime begins itself. False
+    ///     for <see cref="ExternalTransaction" /> and <see cref="AmbientTransactionLifetime" />: the caller owns
+    ///     that transaction, PostgreSQL has aborted it by the time a commit fails, and Marten cannot begin another
+    ///     in its place, so a replay only runs into the same aborted transaction.
+    /// </summary>
+    protected internal virtual bool CanReplayInAFreshTransaction => true;
+
+    /// <summary>
     ///     #5578 / #5583. Records -- and then enforces -- that a failure inside an open transaction has made
     ///     this lifetime unusable.
     /// </summary>
@@ -176,6 +184,22 @@ internal static class ConnectionLifetimeExtensions
             EventTracingConnectionLifetime tracing => tracing.InnerConnectionLifetime.HasSurvivingTransaction(),
             ConnectionLifetimeBase lifetimeBase => lifetimeBase.HasSurvivingTransaction,
             _ => false
+        };
+    }
+
+    /// <summary>
+    ///     #6360: whether the write pipeline may replay a failed commit on this lifetime. See
+    ///     <see cref="ConnectionLifetimeBase.CanReplayInAFreshTransaction" />; unwrapped the same way as
+    ///     <see cref="HasSurvivingTransaction" />. A lifetime Marten does not recognise keeps the replay behaviour
+    ///     it had before.
+    /// </summary>
+    internal static bool CanReplayInAFreshTransaction(this IConnectionLifetime lifetime)
+    {
+        return lifetime switch
+        {
+            EventTracingConnectionLifetime tracing => tracing.InnerConnectionLifetime.CanReplayInAFreshTransaction(),
+            ConnectionLifetimeBase lifetimeBase => lifetimeBase.CanReplayInAFreshTransaction,
+            _ => true
         };
     }
 }
