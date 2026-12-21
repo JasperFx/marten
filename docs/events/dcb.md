@@ -708,7 +708,7 @@ limits are all in [Single Tag Projections](/events/projections/single-tag-projec
 
 ### Identity-less Boundary Aggregates
 
-`StudentCourseEnrollment` above carries a single-stream `Id`, so it doubles as an ordinary aggregate. A **pure boundary aggregate** has no single-stream identity at all — it exists only as the projection of the events selected by a tag query, spanning many streams. Mark such a type with `[BoundaryAggregate]` so the source generator still emits a dispatcher for it even though it has no `Id` property and no `[AggregateIdentity]`:
+`StudentCourseEnrollment` above carries a single-stream `Id`, so it doubles as an ordinary aggregate. A **pure boundary aggregate** has no single-stream identity at all — it exists only as the projection of the events selected by a tag query, spanning many streams. Mark such a type with `[BoundaryAggregate]` so the source generator still emits a dispatcher for it even though it has no `Id` property and no `[AggregateIdentity]`, or let the generator infer it from how you use it (see [below](#inferred-boundary-aggregates)):
 
 <!-- snippet: sample_marten_dcb_boundary_aggregate -->
 <a id='snippet-sample_marten_dcb_boundary_aggregate'></a>
@@ -734,8 +734,38 @@ Register its tag types with `RegisterTagType<...>()`, and do **not** add a `Live
 
 `ForAggregate<T>()` isn't required to read or decide by tags. What it decides is which stream an event appended through the boundary lands on: the stream named by the first `ForAggregate` tag, or a new stream for every event when no tag has one. See [Tag Routing](#tag-routing).
 
+### Inferred Boundary Aggregates <Badge type="tip" text="10.5.1" />
+
+The `[BoundaryAggregate]` marker isn't needed when the aggregate's own assembly uses the type as a boundary. The
+JasperFx source generator (JasperFx 3.34) treats an identity-less aggregate as a boundary aggregate when that assembly
+calls `FetchForWritingByTags<T>()` or `AggregateByTagsAsync<T>()` with it, takes an `IEventBoundary<T>` parameter, or
+uses it as a Wolverine `[DcbModel]`, `[BoundaryModel]` or `[ReadDcbModel]`:
+
+<!-- snippet: sample_marten_dcb_inferred_boundary_aggregate -->
+<a id='snippet-sample_marten_dcb_inferred_boundary_aggregate'></a>
+```cs
+// A boundary aggregate with no [BoundaryAggregate] marker and no identity. The
+// FetchForWritingByTags<SeatCount>() and AggregateByTagsAsync<SeatCount>() calls
+// below, in this same assembly, are what make the source generator treat it as one
+// (jasperfx#1454, marten#6362).
+public class SeatCount
+{
+    public int Reserved { get; set; }
+
+    public void Apply(SeatReserved _) => Reserved++;
+    public void Apply(SeatReleased _) => Reserved--;
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/dcb_inferred_boundary_aggregate_tests.cs#L20-L32' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_dcb_inferred_boundary_aggregate' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Marten asks JasperFx's `BoundaryAggregates.IsBoundaryAggregate(type)` which types those are, so an inferred boundary
+aggregate is fetched exactly like one marked `[BoundaryAggregate]`. Before 10.5.1 Marten looked for the attribute
+alone, and an inferred one failed with `InvalidProjectionException` ("No source-generated dispatcher found ... keyed
+on the identity type string") ([#6362](https://github.com/JasperFx/marten/issues/6362)).
+
 ::: warning
-The `[BoundaryAggregate]` marker is required, and it is an explicit opt-in. Without it, an identity-less aggregate gets no source-generated dispatcher and `FetchForWritingByTags<T>` throws `InvalidProjectionException` ("No source-generated dispatcher found"). This is deliberate: a no-`Id` aggregate is far more often a forgotten identity than an intended boundary aggregate, so the marker distinguishes the two. The aggregate's assembly must reference the `JasperFx.Events.SourceGenerator` analyzer.
+Without the marker or a use the generator can see, an identity-less aggregate gets no source-generated dispatcher and `FetchForWritingByTags<T>` throws `InvalidProjectionException` ("No source-generated dispatcher found"). This is deliberate: a no-`Id` aggregate is far more often a forgotten identity than an intended boundary aggregate. The generator only sees uses in the aggregate's **own** assembly, so a boundary aggregate used only from another assembly still needs `[BoundaryAggregate]` (the generator's JFXEVT022 warning points this out). The aggregate's assembly must reference the `JasperFx.Events.SourceGenerator` analyzer.
 :::
 
 ## Fetch for Writing (Consistency Boundary)
