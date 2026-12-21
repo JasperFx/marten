@@ -9,8 +9,15 @@ using Xunit;
 
 namespace LinqTests.Bugs;
 
-public class Bug_1245_include_plus_full_text_search: BugIntegrationContext
+public class Bug_1245_include_plus_full_text_search: IntegrationContext
 {
+    public Bug_1245_include_plus_full_text_search(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Email)];
+
     public sealed class Email
     {
         public Guid Id { get; set; }

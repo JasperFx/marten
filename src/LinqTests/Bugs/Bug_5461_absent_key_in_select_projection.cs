@@ -12,8 +12,15 @@ using Xunit;
 
 namespace LinqTests.Bugs;
 
-public class Bug_5461_absent_key_in_select_projection: BugIntegrationContext
+public class Bug_5461_absent_key_in_select_projection: IntegrationContext
 {
+    public Bug_5461_absent_key_in_select_projection(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Provider5461)];
+
     private async Task<Guid> storeDocumentMissingTheNewerProperties()
     {
         var id = Guid.NewGuid();
@@ -32,7 +39,7 @@ public class Bug_5461_absent_key_in_select_projection: BugIntegrationContext
         await conn.OpenAsync();
         var command = conn.CreateCommand();
         command.CommandText =
-            $"update {SchemaName}.mt_doc_provider5461 set data = data - 'ExecuteWlzCheck' - 'Rank' - 'CareTypes'";
+            $"update {theStore.Options.DatabaseSchemaName}.mt_doc_provider5461 set data = data - 'ExecuteWlzCheck' - 'Rank' - 'CareTypes'";
         await command.ExecuteNonQueryAsync();
 
         return id;

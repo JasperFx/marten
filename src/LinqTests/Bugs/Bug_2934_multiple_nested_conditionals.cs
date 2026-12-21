@@ -6,8 +6,15 @@ using Marten;
 using Marten.Testing.Harness;
 namespace LinqTests.Bugs;
 
-public class Bug_2934_multiple_nested_conditionals : BugIntegrationContext
+public class Bug_2934_multiple_nested_conditionals: IntegrationContext
 {
+    public Bug_2934_multiple_nested_conditionals(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(ObjectWithGuids)];
+
     public record NestedObject(Guid[] Guids, Guid[] MoreGuids, List<NestedObject> Obj);
     public record ObjectWithGuids(Guid Id, NestedObject NestedObject, string SomeText);
 

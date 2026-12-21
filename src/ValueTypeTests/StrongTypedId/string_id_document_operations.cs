@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -11,8 +12,15 @@ using Vogen;
 
 namespace ValueTypeTests.StrongTypedId;
 
-public class string_id_document_operations : OneOffConfigurationsContext
+public class string_id_document_operations: IntegrationContext
 {
+    public string_id_document_operations(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Team2)];
+
 
     [Fact]
     public async Task store_a_document_smoke_test()
@@ -225,8 +233,15 @@ public class Team3
     public string Name { get; set; }
 }
 
-public class string_id_document_operations_with_non_nullable_id : OneOffConfigurationsContext
+public class string_id_document_operations_with_non_nullable_id: IntegrationContext
 {
+    public string_id_document_operations_with_non_nullable_id(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Team3)];
+
 
     [Fact]
     public async Task store_a_document_smoke_test()

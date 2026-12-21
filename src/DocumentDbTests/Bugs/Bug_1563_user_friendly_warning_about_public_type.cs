@@ -7,8 +7,12 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_1563_user_friendly_warning_about_public_type: BugIntegrationContext
+public class Bug_1563_user_friendly_warning_about_public_type: IntegrationContext
 {
+    public Bug_1563_user_friendly_warning_about_public_type(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [DocumentAlias("internal_doc")]
     internal class InternalDoc
     {

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -8,8 +9,15 @@ using Shouldly;
 using Marten;
 namespace LinqTests.Bugs;
 
-public class Bug_3031_querying_using_soft_deletes : BugIntegrationContext
+public class Bug_3031_querying_using_soft_deletes: IntegrationContext
 {
+    public Bug_3031_querying_using_soft_deletes(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Entity)];
+
 
     public static IQueryable<T> AddWhere<T>(IQueryable<T> q)
     {

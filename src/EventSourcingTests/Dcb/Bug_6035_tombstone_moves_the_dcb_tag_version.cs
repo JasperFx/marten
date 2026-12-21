@@ -26,13 +26,27 @@ public class Bug6035Boundary
     public void Apply(Bug6035Noted _) => Count++;
 }
 
-public class Bug_6035_tombstone_moves_the_dcb_tag_version: OneOffConfigurationsContext
+/// <summary>
+/// One store per storage mode, conflict scope and tenancy the tests use, shared by every row that uses it, instead
+/// of a new store and a dropped schema per row (#6364).
+/// </summary>
+public class Bug6035TombstoneMovesFixture: MultiStoreFixture
 {
-    private void configure(DcbStorageMode mode, DcbConflictScope scope = DcbConflictScope.TagValue,
-        TenancyStyle tenancy = TenancyStyle.Single)
+    public Bug6035TombstoneMovesFixture(): base("bug6035moves")
     {
-        StoreOptions(opts =>
+        foreach (var mode in new[] { DcbStorageMode.TagTables, DcbStorageMode.HStore })
         {
+            profile(mode, DcbConflictScope.TagValue, TenancyStyle.Single);
+            profile(mode, DcbConflictScope.TagValueAndEventType, TenancyStyle.Single);
+            profile(mode, DcbConflictScope.TagValue, TenancyStyle.Conjoined);
+        }
+    }
+
+    private void profile(DcbStorageMode mode, DcbConflictScope scope, TenancyStyle tenancy)
+    {
+        Profile(KeyFor(mode, scope, tenancy), opts =>
+        {
+            opts.NameDataLength = 100;
             opts.Events.AddEventType<Bug6035Happened>();
             opts.Events.AddEventType<Bug6035Noted>();
             opts.Events.RegisterTagType<Bug6035TagId>("bug6035");
@@ -41,6 +55,19 @@ public class Bug_6035_tombstone_moves_the_dcb_tag_version: OneOffConfigurationsC
             opts.Events.DcbConflictScope = scope;
             opts.Events.TenancyStyle = tenancy;
         });
+    }
+}
+
+public class Bug_6035_tombstone_moves_the_dcb_tag_version: MultiStoreContext<Bug6035TombstoneMovesFixture>
+{
+    public Bug_6035_tombstone_moves_the_dcb_tag_version(Bug6035TombstoneMovesFixture fixture): base(fixture)
+    {
+    }
+
+    private void configure(DcbStorageMode mode, DcbConflictScope scope = DcbConflictScope.TagValue,
+        TenancyStyle tenancy = TenancyStyle.Single)
+    {
+        UseProfile(MultiStoreFixture.KeyFor(mode, scope, tenancy));
     }
 
     private static IEvent tagged(IDocumentSession session, object data, params object[] tags)

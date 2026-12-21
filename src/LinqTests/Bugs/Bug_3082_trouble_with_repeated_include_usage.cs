@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Threading;
@@ -7,8 +8,15 @@ using Marten.Testing.Harness;
 
 namespace LinqTests.Bugs;
 
-public class Bug_3082_trouble_with_repeated_include_usage : BugIntegrationContext
+public class Bug_3082_trouble_with_repeated_include_usage: IntegrationContext
 {
+    public Bug_3082_trouble_with_repeated_include_usage(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(UserEducation), typeof(User3082), typeof(BusinessFields)];
+
     [Fact]
     public async Task query_multiple_times()
     {

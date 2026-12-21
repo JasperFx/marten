@@ -8,8 +8,15 @@ using Marten.Testing.Harness;
 using Shouldly;
 namespace LinqTests.Bugs;
 
-public class Bug_3151_using_duplicated_fields_in_linq_queries : BugIntegrationContext
+public class Bug_3151_using_duplicated_fields_in_linq_queries: IntegrationContext
 {
+    public Bug_3151_using_duplicated_fields_in_linq_queries(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Person), typeof(Person3150)];
+
 
 
     [Fact]

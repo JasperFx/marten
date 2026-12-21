@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Linq;
@@ -11,8 +12,15 @@ using Xunit;
 
 namespace LinqTests.Bugs;
 
-public class Bug_5011_jsonb_build_object_select_projection: BugIntegrationContext
+public class Bug_5011_jsonb_build_object_select_projection: IntegrationContext
 {
+    public Bug_5011_jsonb_build_object_select_projection(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Target5011)];
+
     [Fact]
     public async Task simple_select_uses_jsonb_build_object_and_can_stream_raw_json()
     {

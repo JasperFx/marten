@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Linq;
@@ -37,8 +38,15 @@ public class JsonTicketsByTitle: ICompiledListQuery<JsonTicket>
 ///     straight against the table, so the first such read of a type nothing had touched yet failed with 42P01
 ///     (Marten.AspNetCore's WriteOne / StreamOne returned 500 instead of 404).
 /// </summary>
-public class compiled_json_queries_on_a_new_table: OneOffConfigurationsContext
+public class compiled_json_queries_on_a_new_table: IntegrationContext
 {
+    public compiled_json_queries_on_a_new_table(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(JsonTicket)];
+
     [Fact]
     public async Task streaming_one_document_finds_nothing_instead_of_failing()
     {

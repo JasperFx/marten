@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -6,8 +7,15 @@ using Marten.Testing.Harness;
 using Shouldly;
 namespace LinqTests.Bugs;
 
-public class Bug_3027_using_string_null_check : BugIntegrationContext
+public class Bug_3027_using_string_null_check: IntegrationContext
 {
+    public Bug_3027_using_string_null_check(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Bug3027Object)];
+
 
     [Fact]
     public async Task broken_linq_condition_3()

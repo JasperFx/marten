@@ -19,17 +19,24 @@ namespace EventSourcingTests.Dcb;
 /// through a plain <see cref="IQuerySession"/> as they do through a document session. Each scenario
 /// tags events on two streams, as a record built from several streams is the reason to read by tag.
 /// </summary>
-[Collection("OneOffs")]
-public class dcb_tag_queries_on_a_query_session: OneOffConfigurationsContext
+/// <summary>
+/// One store per DCB storage mode and tenancy the tests use, shared by every test that uses it, instead of a new
+/// store and a dropped schema per test (#6364).
+/// </summary>
+public class DcbTagQueriesOnAQuerySessionFixture: MultiStoreFixture
 {
-    private const string TenantA = "tenant-a";
-    private const string TenantB = "tenant-b";
-
-    private void ConfigureStore(DcbStorageMode mode = DcbStorageMode.TagTables,
-        TenancyStyle tenancy = TenancyStyle.Single)
+    public DcbTagQueriesOnAQuerySessionFixture(): base("dcbtagqs")
     {
-        StoreOptions(opts =>
+        profile(DcbStorageMode.TagTables, TenancyStyle.Single);
+        profile(DcbStorageMode.HStore, TenancyStyle.Single);
+        profile(DcbStorageMode.TagTables, TenancyStyle.Conjoined);
+    }
+
+    private void profile(DcbStorageMode mode, TenancyStyle tenancy)
+    {
+        Profile(KeyFor(mode, tenancy), opts =>
         {
+            opts.NameDataLength = 100;
             opts.Events.TenancyStyle = tenancy;
             opts.Events.DcbStorageMode = mode;
 
@@ -44,6 +51,22 @@ public class dcb_tag_queries_on_a_query_session: OneOffConfigurationsContext
 
             opts.Projections.LiveStreamAggregation<StudentCourseEnrollment>();
         });
+    }
+}
+
+public class dcb_tag_queries_on_a_query_session: MultiStoreContext<DcbTagQueriesOnAQuerySessionFixture>
+{
+    private const string TenantA = "tenant-a";
+    private const string TenantB = "tenant-b";
+
+    public dcb_tag_queries_on_a_query_session(DcbTagQueriesOnAQuerySessionFixture fixture): base(fixture)
+    {
+    }
+
+    private void ConfigureStore(DcbStorageMode mode = DcbStorageMode.TagTables,
+        TenancyStyle tenancy = TenancyStyle.Single)
+    {
+        UseProfile(MultiStoreFixture.KeyFor(mode, tenancy));
     }
 
     private async Task AppendOnTwoStreams(StudentId studentId, CourseId courseId, string studentName,

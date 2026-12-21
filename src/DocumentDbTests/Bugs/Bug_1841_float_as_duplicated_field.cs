@@ -6,8 +6,12 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_1841_float_as_duplicated_field : BugIntegrationContext
+public class Bug_1841_float_as_duplicated_field: IntegrationContext
 {
+    public Bug_1841_float_as_duplicated_field(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task let_it_work()
     {

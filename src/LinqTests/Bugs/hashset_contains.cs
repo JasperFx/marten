@@ -7,8 +7,15 @@ using Marten.Testing.Harness;
 
 namespace LinqTests.Bugs;
 
-public class hashset_contains: BugIntegrationContext
+public class hashset_contains: IntegrationContext
 {
+    public hashset_contains(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(MySpecialType)];
+
     [Fact]
     public async Task Can_query_by_hashset_contains()
     {

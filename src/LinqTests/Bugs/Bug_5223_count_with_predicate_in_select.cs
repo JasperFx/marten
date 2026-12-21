@@ -21,8 +21,15 @@ namespace LinqTests.Bugs;
 /// rather than failing.
 /// </para>
 /// </summary>
-public class Bug_5223_count_with_predicate_in_select: BugIntegrationContext
+public class Bug_5223_count_with_predicate_in_select: IntegrationContext
 {
+    public Bug_5223_count_with_predicate_in_select(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Order5223)];
+
     private async Task<Guid> seedAsync()
     {
         var id = Guid.NewGuid();

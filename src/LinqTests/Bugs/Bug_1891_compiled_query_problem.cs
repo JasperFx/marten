@@ -9,8 +9,15 @@ using Marten.Testing.Documents;
 using Marten.Testing.Harness;
 
 namespace LinqTests.Bugs;
-public class Bug_1891_compiled_query_problem : BugIntegrationContext
+public class Bug_1891_compiled_query_problem: IntegrationContext
 {
+    public Bug_1891_compiled_query_problem(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(TimelineItem)];
+
     [Fact]
     public async Task do_not_blow_up()
     {

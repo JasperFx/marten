@@ -9,8 +9,15 @@ using Shouldly;
 
 namespace LinqTests.Bugs;
 
-public class Bug_3009_select_before_where: BugIntegrationContext
+public class Bug_3009_select_before_where: IntegrationContext
 {
+    public Bug_3009_select_before_where(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(DocWithInner), typeof(Target), typeof(DocWithNested)];
+
     [Fact]
     public async Task select_before_where_with_different_type()
     {

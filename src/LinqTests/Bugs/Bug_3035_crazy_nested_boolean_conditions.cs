@@ -7,8 +7,15 @@ using Marten.Testing.Harness;
 using Shouldly;
 namespace LinqTests.Bugs;
 
-public class Bug_3035_crazy_nested_boolean_conditions : BugIntegrationContext
+public class Bug_3035_crazy_nested_boolean_conditions: IntegrationContext
 {
+    public Bug_3035_crazy_nested_boolean_conditions(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(TrackWarrantDetails)];
+
 
     [Fact]
     public async Task behave_correctly_if_comparing_to_null_string()

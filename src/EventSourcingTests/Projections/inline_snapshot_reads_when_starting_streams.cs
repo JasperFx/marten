@@ -27,13 +27,26 @@ namespace EventSourcingTests.Projections;
 ///     logger never sees.
 ///     </para>
 /// </summary>
-public class inline_snapshot_reads_when_starting_streams: OneOffConfigurationsContext
+/// <summary>
+/// One store per combination the theory rows use, shared by every row that uses it, instead of a new store and a
+/// dropped schema per row (#6364).
+/// </summary>
+public class InlineSnapshotReadsFixture: MultiStoreFixture
 {
-    private void ConfigureStore(bool useIdentityMapForAggregates, TenancyStyle tenancy = TenancyStyle.Single,
-        StreamIdentity identity = StreamIdentity.AsGuid)
+    public InlineSnapshotReadsFixture(): base("snapreads")
     {
-        StoreOptions(opts =>
+        foreach (var useIdentityMapForAggregates in new[] { true, false })
         {
+            profile(useIdentityMapForAggregates, TenancyStyle.Single, StreamIdentity.AsGuid);
+            profile(useIdentityMapForAggregates, TenancyStyle.Conjoined, StreamIdentity.AsString);
+        }
+    }
+
+    private void profile(bool useIdentityMapForAggregates, TenancyStyle tenancy, StreamIdentity identity)
+    {
+        Profile(KeyFor(useIdentityMapForAggregates, tenancy, identity), opts =>
+        {
+            opts.NameDataLength = 100;
             opts.Events.UseIdentityMapForAggregates = useIdentityMapForAggregates;
             opts.Events.TenancyStyle = tenancy;
             opts.Events.StreamIdentity = identity;
@@ -49,6 +62,19 @@ public class inline_snapshot_reads_when_starting_streams: OneOffConfigurationsCo
                 if (tenancy == TenancyStyle.Conjoined) opts.Schema.For<SimpleAggregate>().MultiTenanted();
             }
         });
+    }
+}
+
+public class inline_snapshot_reads_when_starting_streams: MultiStoreContext<InlineSnapshotReadsFixture>
+{
+    public inline_snapshot_reads_when_starting_streams(InlineSnapshotReadsFixture fixture): base(fixture)
+    {
+    }
+
+    private void ConfigureStore(bool useIdentityMapForAggregates, TenancyStyle tenancy = TenancyStyle.Single,
+        StreamIdentity identity = StreamIdentity.AsGuid)
+    {
+        UseProfile(MultiStoreFixture.KeyFor(useIdentityMapForAggregates, tenancy, identity));
     }
 
     private async Task<SnapshotReadCounter> CountReadsOf<T>()

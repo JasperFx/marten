@@ -47,9 +47,53 @@ public enum ByWhat
 /// batch cannot redo one fetch after a stale pointer. A batched FetchLatest of an Async or Live aggregate does not
 /// fold the session's pending events, as by stream id.
 /// </summary>
-public class natural_key_cache_and_identity_map_matrix: OneOffConfigurationsContext
+/// <summary>
+/// One store per lifecycle, with and without the aggregate write cache, shared by every theory row that uses it
+/// instead of a new store and a dropped schema per row (#6364). Each cached store has its own cache.
+/// </summary>
+public class NaturalKeyCacheMatrixFixture: MultiStoreFixture
 {
-    private readonly MartenTestAggregateWriteCache theCache = new();
+    public readonly Dictionary<MatrixLifecycle, MartenTestAggregateWriteCache> Caches = new();
+
+    public NaturalKeyCacheMatrixFixture(): base("nkcachematrix")
+    {
+        foreach (var lifecycle in new[] { MatrixLifecycle.Inline, MatrixLifecycle.Async, MatrixLifecycle.Live })
+        {
+            var cache = new MartenTestAggregateWriteCache();
+            Caches[lifecycle] = cache;
+
+            Profile(KeyFor("cached", lifecycle), opts =>
+            {
+                opts.NameDataLength = 100;
+                natural_key_cache_and_identity_map_matrix.registerFor(opts, lifecycle);
+                opts.Events.AggregateWriteCaching.Cache = cache;
+                opts.Events.CacheAggregatesForWriting<KeyedSimpleAggregate>();
+            });
+
+            Profile(KeyFor("plain", lifecycle), opts =>
+            {
+                opts.NameDataLength = 100;
+                if (lifecycle == MatrixLifecycle.Live) opts.Projections.LiveStreamAggregation<KeyedSimpleAggregate>();
+                else opts.Projections.Snapshot<KeyedSimpleAggregate>(
+                    lifecycle == MatrixLifecycle.Inline ? SnapshotLifecycle.Inline : SnapshotLifecycle.Async);
+            });
+        }
+    }
+}
+
+public class natural_key_cache_and_identity_map_matrix: MultiStoreContext<NaturalKeyCacheMatrixFixture>
+{
+    private MartenTestAggregateWriteCache theCache = null!;
+
+    public natural_key_cache_and_identity_map_matrix(NaturalKeyCacheMatrixFixture fixture): base(fixture)
+    {
+    }
+
+    private void useCachedStore(MatrixLifecycle lifecycle)
+    {
+        theCache = Fixture.Caches[lifecycle];
+        UseProfile(MultiStoreFixture.KeyFor("cached", lifecycle));
+    }
 
     public static IEnumerable<object[]> WriteCacheCases() =>
         from lifecycle in new[] { MatrixLifecycle.Inline, MatrixLifecycle.Async, MatrixLifecycle.Live }
@@ -63,7 +107,7 @@ public class natural_key_cache_and_identity_map_matrix: OneOffConfigurationsCont
         from then in new[] { ByWhat.StreamId, ByWhat.NaturalKey, ByWhat.BatchedStreamId, ByWhat.BatchedNaturalKey }
         select new object[] { lifecycle, first, then };
 
-    private static void registerFor(StoreOptions opts, MatrixLifecycle lifecycle)
+    internal static void registerFor(StoreOptions opts, MatrixLifecycle lifecycle)
     {
         if (lifecycle == MatrixLifecycle.Live)
         {
@@ -130,12 +174,7 @@ public class natural_key_cache_and_identity_map_matrix: OneOffConfigurationsCont
     public async Task the_write_cache_is_taken_however_it_was_seeded(MatrixLifecycle lifecycle, ByWhat seed,
         ByWhat take)
     {
-        StoreOptions(opts =>
-        {
-            registerFor(opts, lifecycle);
-            opts.Events.AggregateWriteCaching.Cache = theCache;
-            opts.Events.CacheAggregatesForWriting<KeyedSimpleAggregate>();
-        });
+        useCachedStore(lifecycle);
 
         var streamId = await startAsync();
 
@@ -172,12 +211,7 @@ public class natural_key_cache_and_identity_map_matrix: OneOffConfigurationsCont
     public async Task the_identity_map_answers_however_the_aggregate_was_fetched(MatrixLifecycle lifecycle,
         ByWhat first, ByWhat then)
     {
-        StoreOptions(opts =>
-        {
-            if (lifecycle == MatrixLifecycle.Live) opts.Projections.LiveStreamAggregation<KeyedSimpleAggregate>();
-            else opts.Projections.Snapshot<KeyedSimpleAggregate>(
-                lifecycle == MatrixLifecycle.Inline ? SnapshotLifecycle.Inline : SnapshotLifecycle.Async);
-        });
+        UseProfile(MultiStoreFixture.KeyFor("plain", lifecycle));
 
         var streamId = await startAsync();
 
@@ -232,12 +266,7 @@ public class natural_key_cache_and_identity_map_matrix: OneOffConfigurationsCont
     public async Task a_changed_key_is_not_answered_by_its_old_value(MatrixLifecycle lifecycle, ByWhat seed,
         KeyChange change, ChangedThrough through)
     {
-        StoreOptions(opts =>
-        {
-            registerFor(opts, lifecycle);
-            opts.Events.AggregateWriteCaching.Cache = theCache;
-            opts.Events.CacheAggregatesForWriting<KeyedSimpleAggregate>();
-        });
+        useCachedStore(lifecycle);
 
         var streamId = await startAsync();
         var oldKey = RaceKey.For(streamId);

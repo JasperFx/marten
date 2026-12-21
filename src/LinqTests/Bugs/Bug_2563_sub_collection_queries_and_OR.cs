@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Marten;
@@ -5,8 +7,15 @@ using Marten.Testing.Harness;
 using Shouldly;
 namespace LinqTests.Bugs;
 
-public class Bug_2563_sub_collection_queries_and_OR : BugIntegrationContext
+public class Bug_2563_sub_collection_queries_and_OR: IntegrationContext
 {
+    public Bug_2563_sub_collection_queries_and_OR(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Bug2563Target)];
+
 
     [Fact]
     public async Task get_distinct_number()

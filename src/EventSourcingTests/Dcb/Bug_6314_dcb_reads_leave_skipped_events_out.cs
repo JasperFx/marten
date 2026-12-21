@@ -17,19 +17,38 @@ namespace EventSourcingTests.Dcb;
 /// Live plans, and since #6302 the Async FetchForWriting plans). Decided 2026-12-15: every DCB read treats a
 /// skipped event as absent.
 /// </summary>
-[Collection("OneOffs")]
-public class Bug_6314_dcb_reads_leave_skipped_events_out: OneOffConfigurationsContext
+/// <summary>
+/// One store per DCB storage mode, shared by every theory row that uses it, instead of a new store and a dropped
+/// schema per row (#6364).
+/// </summary>
+public class Bug6314SkippedEventsFixture: MultiStoreFixture
 {
+    public Bug6314SkippedEventsFixture(): base("bug6314")
+    {
+        foreach (var mode in new[] { DcbStorageMode.TagTables, DcbStorageMode.HStore })
+        {
+            Profile(KeyFor(mode), opts =>
+            {
+                opts.NameDataLength = 100;
+                opts.Events.DcbStorageMode = mode;
+                opts.Events.AddEventType<StudentEnrolled>();
+                opts.Events.AddEventType<AssignmentSubmitted>();
+                opts.Events.RegisterTagType<CourseId>("course").ForAggregate<StudentCourseEnrollment>();
+                opts.Projections.LiveStreamAggregation<StudentCourseEnrollment>();
+            });
+        }
+    }
+}
+
+public class Bug_6314_dcb_reads_leave_skipped_events_out: MultiStoreContext<Bug6314SkippedEventsFixture>
+{
+    public Bug_6314_dcb_reads_leave_skipped_events_out(Bug6314SkippedEventsFixture fixture): base(fixture)
+    {
+    }
+
     private void configure(DcbStorageMode mode)
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.DcbStorageMode = mode;
-            opts.Events.AddEventType<StudentEnrolled>();
-            opts.Events.AddEventType<AssignmentSubmitted>();
-            opts.Events.RegisterTagType<CourseId>("course").ForAggregate<StudentCourseEnrollment>();
-            opts.Projections.LiveStreamAggregation<StudentCourseEnrollment>();
-        });
+        UseProfile(MultiStoreFixture.KeyFor(mode));
     }
 
     /// <summary>

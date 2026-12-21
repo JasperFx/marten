@@ -12,32 +12,43 @@ using Xunit;
 
 namespace EventSourcingTests.Metadata;
 
-public class overriding_metadata : OneOffConfigurationsContext
+/// <summary>
+/// One store per append mode, shared by every theory row that uses it, instead of two new stores and dropped
+/// schemas per row (#6364).
+/// </summary>
+public class OverridingMetadataFixture: MultiStoreFixture
 {
-    public overriding_metadata()
+    public OverridingMetadataFixture(): base("overridemeta")
     {
-        StoreOptions(opts =>
+        foreach (var mode in new[]
+                 {
+                     EventAppendMode.Rich, EventAppendMode.Quick, EventAppendMode.QuickWithServerTimestamps
+                 })
         {
-            opts.Events.AppendMode = EventAppendMode.Rich;
-            opts.Events.MetadataConfig.CorrelationIdEnabled = true;
-            opts.Events.MetadataConfig.CausationIdEnabled = true;
-            opts.Events.MetadataConfig.HeadersEnabled = true;
-            opts.Events.MetadataConfig.UserNameEnabled = true;
-        });
+            Profile(KeyFor(mode), opts =>
+            {
+                opts.NameDataLength = 100;
+                opts.Events.AppendMode = mode;
+                opts.Events.MetadataConfig.CorrelationIdEnabled = true;
+                opts.Events.MetadataConfig.CausationIdEnabled = true;
+                opts.Events.MetadataConfig.HeadersEnabled = true;
+                opts.Events.MetadataConfig.UserNameEnabled = true;
+            });
+        }
+    }
+}
+
+public class overriding_metadata : MultiStoreContext<OverridingMetadataFixture>
+{
+    public overriding_metadata(OverridingMetadataFixture fixture): base(fixture)
+    {
     }
 
     protected EventAppendMode EventAppendMode
     {
         set
         {
-            StoreOptions(opts =>
-            {
-                opts.Events.AppendMode = value;
-                opts.Events.MetadataConfig.CorrelationIdEnabled = true;
-                opts.Events.MetadataConfig.CausationIdEnabled = true;
-                opts.Events.MetadataConfig.HeadersEnabled = true;
-                opts.Events.MetadataConfig.UserNameEnabled = true;
-            });
+            UseProfile(MultiStoreFixture.KeyFor(value));
         }
     }
 

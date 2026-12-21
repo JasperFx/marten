@@ -7,8 +7,15 @@ using Marten.Testing.Harness;
 using Shouldly;
 namespace LinqTests.Bugs;
 
-public class Bug_1683_query_against_dict_string_object : BugIntegrationContext
+public class Bug_1683_query_against_dict_string_object: IntegrationContext
 {
+    public Bug_1683_query_against_dict_string_object(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(MyData)];
+
 
     public class MyData
     {

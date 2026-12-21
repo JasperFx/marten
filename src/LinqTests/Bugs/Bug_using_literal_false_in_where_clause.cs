@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -7,8 +8,15 @@ using Marten.Testing.Harness;
 using Shouldly;
 namespace LinqTests.Bugs;
 
-public class Bug_using_literal_false_in_where_clause : BugIntegrationContext
+public class Bug_using_literal_false_in_where_clause: IntegrationContext
 {
+    public Bug_using_literal_false_in_where_clause(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(DeletableAggregate)];
+
 
     [Fact]
     public async Task query_soft_deleted_and_false()

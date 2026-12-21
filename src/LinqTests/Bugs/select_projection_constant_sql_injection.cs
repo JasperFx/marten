@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Text.Json;
@@ -13,8 +14,15 @@ namespace LinqTests.Bugs;
 // (ReduceToConstant evaluates captured locals), so it can be attacker-influenced. It was
 // emitted verbatim into the jsonb_build_object SELECT list, so a single quote could break
 // out of the literal and inject SQL. The fix escapes embedded single quotes.
-public class select_projection_constant_sql_injection : BugIntegrationContext
+public class select_projection_constant_sql_injection: IntegrationContext
 {
+    public select_projection_constant_sql_injection(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Thing)];
+
     public class Thing
     {
         public Guid Id { get; set; }
