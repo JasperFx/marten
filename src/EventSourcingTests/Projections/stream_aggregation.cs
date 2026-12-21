@@ -11,8 +11,12 @@ using Xunit;
 
 namespace EventSourcingTests.Projections;
 
-public class stream_aggregation : OneOffConfigurationsContext
+public class stream_aggregation : IntegrationContext
 {
+    public stream_aggregation(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task create_with_static_create_method()
     {

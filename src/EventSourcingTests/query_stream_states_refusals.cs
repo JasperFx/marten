@@ -22,8 +22,12 @@ namespace EventSourcingTests;
 /// rows — and a tenant scope on a store with no tenant dimension must be refused, never answered
 /// with unscoped rows that read as tenant-scoped.
 /// </summary>
-public class query_stream_states_refusals: OneOffConfigurationsContext
+public class query_stream_states_refusals: IntegrationContext
 {
+    public query_stream_states_refusals(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     private IQueryable<StreamState> streams()
         => ((IReadOnlyEventStore)theSession.Events).QueryStreamStates();
 

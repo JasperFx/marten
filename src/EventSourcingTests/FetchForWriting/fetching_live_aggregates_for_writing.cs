@@ -28,11 +28,6 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     {
     }
 
-    protected override Task fixtureSetup()
-    {
-        return theStore.Advanced.Clean.CompletelyRemoveAllAsync();
-    }
-
     [Fact]
     public async Task fetch_new_stream_for_writing_Guid_identifier()
     {
@@ -80,7 +75,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_new_stream_for_writing_twice_string_identifier()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamKey = Guid.NewGuid().ToString();
 
@@ -188,7 +183,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_new_stream_for_writing_string_identifier()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -212,7 +207,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_new_stream_for_writing_string_identifier_in_batch()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -238,7 +233,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -330,7 +325,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_exclusively_happy_path_for_writing_string_identifier()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),
@@ -353,7 +348,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_sad_path()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),
@@ -506,7 +501,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task helpful_exception_when_id_type_is_mismatched_1()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid();
 
@@ -524,7 +519,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task helpful_exception_when_id_type_is_mismatched_2()
     {
-        UseStreamIdentity(StreamIdentity.AsGuid);
+        await UsePermutation(StorePermutation.GuidStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -542,7 +537,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -561,7 +556,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version_in_batch()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -583,7 +578,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version_immediate_sad_path()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),
@@ -599,7 +594,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version_immediate_sad_path_in_batch()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),
@@ -618,7 +613,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version_sad_path_on_save_changes()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),
@@ -646,7 +641,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version_sad_path_on_save_changes_in_batch()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),

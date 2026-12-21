@@ -18,8 +18,12 @@ namespace EventSourcingTests.Aggregation;
 /// every way out of it that leaves the history unrecoverable has to be a deliberate one. These pin the two
 /// that were not: a stream folding to no aggregate, and an archiver the store could not call.
 /// </summary>
-public class stream_compacting_safety: OneOffConfigurationsContext
+public class stream_compacting_safety: IntegrationContext
 {
+    public stream_compacting_safety(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     private static readonly object[] TheDeletedStream = [new Opened(), new AEvent(), new AEvent(), new Closed()];
 
     [Fact]
@@ -43,7 +47,7 @@ public class stream_compacting_safety: OneOffConfigurationsContext
     [Fact]
     public async Task a_string_stream_folding_to_null_keeps_every_event()
     {
-        StoreOptions(opts => opts.Events.StreamIdentity = StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamKey = Guid.NewGuid().ToString();
         theSession.Events.StartStream<ClosableAggregate>(streamKey, TheDeletedStream);

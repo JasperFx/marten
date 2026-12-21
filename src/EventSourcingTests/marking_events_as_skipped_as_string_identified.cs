@@ -15,21 +15,21 @@ using QueryableExtensions = Marten.QueryableExtensions;
 
 namespace EventSourcingTests;
 
-public class marking_events_as_skipped_as_string_identified : OneOffConfigurationsContext, IAsyncLifetime
+public class marking_events_as_skipped_as_string_identified : IntegrationContext
 {
     private string theStreamId = Guid.NewGuid().ToString();
 
-    public marking_events_as_skipped_as_string_identified()
+    public marking_events_as_skipped_as_string_identified(DefaultStoreFixture fixture): base(fixture)
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.EnableEventSkippingInProjectionsOrSubscriptions = true;
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-        });
     }
 
-    public override async ValueTask InitializeAsync()
+    protected override StorePermutation Permutation => StorePermutation.StringStreamIntEnum;
+
+    protected override async Task fixtureSetup()
     {
+        // The shared store has event skipping on, which is the Marten default this class used to set
+        theStore.Options.Events.EnableEventSkippingInProjectionsOrSubscriptions.ShouldBeTrue();
+
         theSession.Events.StartStream(theStreamId,  new AEvent(), new BEvent(), new BEvent(), new CEvent(), new CEvent(), new CEvent());
         await theSession.SaveChangesAsync();
 
@@ -38,18 +38,16 @@ public class marking_events_as_skipped_as_string_identified : OneOffConfiguratio
         // CEvent have not been skipped
         aggregate1.CCount.ShouldBe(3);
 
-        var events = await QueryableExtensions.ToListAsync(theSession.Events.QueryAllRawEvents().Where(x => LinqExtensions.EventTypesAre(x, typeof(CEvent))));
+        // Only this test's stream: the store is shared, so other tests' CEvents are in it too
+        var events = await QueryableExtensions.ToListAsync(theSession.Events.QueryAllRawEvents()
+            .Where(x => x.StreamKey == theStreamId)
+            .Where(x => LinqExtensions.EventTypesAre(x, typeof(CEvent))));
 
         events.Any().ShouldBeTrue();
 
         var sequences = events.Select(x => x.Sequence).ToArray();
 
         await theStore.Storage.Database.MarkEventsAsSkipped(sequences);
-    }
-
-    public override ValueTask DisposeAsync()
-    {
-        return base.DisposeAsync();
     }
 
     [Fact]

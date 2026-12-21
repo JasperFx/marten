@@ -7,8 +7,12 @@ using Xunit;
 
 namespace EventSourcingTests.Bugs;
 
-public class Bug_2528_projections_should_handle_each_event_once: BugIntegrationContext
+public class Bug_2528_projections_should_handle_each_event_once: IntegrationContext
 {
+    public Bug_2528_projections_should_handle_each_event_once(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task projection_with_create_method_should_use_create_not_apply()
     {

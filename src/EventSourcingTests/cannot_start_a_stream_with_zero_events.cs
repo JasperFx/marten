@@ -9,8 +9,11 @@ using Xunit;
 
 namespace EventSourcingTests;
 
-public class cannot_start_a_stream_with_zero_events : OneOffConfigurationsContext
+public class cannot_start_a_stream_with_zero_events : IntegrationContext
 {
+    public cannot_start_a_stream_with_zero_events(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
 
     public class IssueCreated
     {
@@ -28,9 +31,9 @@ public class cannot_start_a_stream_with_zero_events : OneOffConfigurationsContex
 
 
     [Fact]
-    public void should_be_unable_to_start_a_stream_without_any_events_as_guid()
+    public async Task should_be_unable_to_start_a_stream_without_any_events_as_guid()
     {
-        StoreOptions(x => x.Events.StreamIdentity = StreamIdentity.AsGuid);
+        await UsePermutation(StorePermutation.GuidStreamIntEnum);
 
         var @event = new IssueCreated { IssueId = Guid.NewGuid(), Description = "Description" };
 
@@ -43,9 +46,9 @@ public class cannot_start_a_stream_with_zero_events : OneOffConfigurationsContex
     }
 
     [Fact]
-    public void should_be_unable_to_start_a_stream_without_any_events_as_string()
+    public async Task should_be_unable_to_start_a_stream_without_any_events_as_string()
     {
-        StoreOptions(x => x.Events.StreamIdentity = StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var @event = new IssueCreated { IssueId = Guid.NewGuid(), Description = "Description" };
 
@@ -60,7 +63,7 @@ public class cannot_start_a_stream_with_zero_events : OneOffConfigurationsContex
     [Fact]
     public async Task cannot_start_the_same_stream_twice_with_the_same_session()
     {
-        StoreOptions(x => x.Events.StreamIdentity = StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var @event = new IssueCreated { IssueId = Guid.NewGuid(), Description = "Description" };
 

@@ -24,12 +24,18 @@ public class Bug4778Projection
 /// OperationPage walk fires a spurious NextResultAsync() that consumes the upsert's result-set,
 /// leaving the upsert's reader exhausted.
 /// </summary>
-public class Bug_4778_overwrite_event_with_returning_upsert: OneOffConfigurationsContext
+public class Bug_4778_overwrite_event_with_returning_upsert: IntegrationContext
 {
+    public Bug_4778_overwrite_event_with_returning_upsert(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task overwrite_events_then_occ_upsert_in_one_batch_does_not_throw()
     {
-        StoreOptions(opts => opts.Schema.For<Bug4778Projection>().UseOptimisticConcurrency(true));
+        // opts.Schema.For<Bug4778Projection>().UseOptimisticConcurrency(true) is registered on the shared
+        // stores in DefaultStoreFixture.Registrations.cs
+        theStore.Options.Storage.MappingFor(typeof(Bug4778Projection)).UseOptimisticConcurrency.ShouldBeTrue();
 
         var streamId = Guid.NewGuid();
 
