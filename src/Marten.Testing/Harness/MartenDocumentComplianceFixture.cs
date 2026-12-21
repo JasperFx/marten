@@ -10,6 +10,7 @@ using JasperFx.Events;
 using JasperFx.Events.ComplianceTests;
 using JasperFx.Events.Documents;
 using Marten.Linq.SoftDeletes;
+using Marten.Patching;
 using Marten.Schema;
 using Marten.Storage;
 
@@ -81,6 +82,42 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     /// #6351. IBinaryDocument: the payload in the mt_binary bytea column, out of the JSON, back on every load.
     /// </summary>
     public override bool SupportsBinaryDocuments => true;
+
+    /// <summary>
+    /// jasperfx#1474. Marten's <c>Patch&lt;T&gt;</c> extensions hand back the shared <c>IPatchExpression&lt;T&gt;</c>,
+    /// including the element-predicate overloads.
+    /// </summary>
+    public override bool SupportsPatching => true;
+
+    public override bool SupportsPatchingByElementPredicate => true;
+
+    public override IPatchExpression<T> Patch<T>(IDocumentSessionOperations session, object id)
+    {
+        var operations = (IDocumentOperations)session;
+        return id switch
+        {
+            Guid guid => operations.Patch<T>(guid),
+            string text => operations.Patch<T>(text),
+            int number => operations.Patch<T>(number),
+            long number => operations.Patch<T>(number),
+            _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Marten patches by Guid, string, int or long")
+        };
+    }
+
+    public override IPatchExpression<T> PatchWhere<T>(IDocumentSessionOperations session,
+        Expression<Func<T, bool>> filter)
+        => ((IDocumentOperations)session).Patch(filter);
+
+    /// <summary>jasperfx#1471. int, long and string strong-typed ids, the numeric ones assigned through HiLo.</summary>
+    public override bool SupportsStrongTypedNumericAndStringIds => true;
+
+    public override bool SupportsNumericIdentityAssignment => true;
+
+    /// <summary>
+    /// jasperfx#1471. Loading by an identity of the wrong type (the wrapped primitive instead of the strong-typed id)
+    /// raises Marten's own <c>DocumentIdTypeMismatchException</c>, which derives from <c>MartenException</c>.
+    /// </summary>
+    public override Type? DocumentIdTypeMismatchExceptionType => typeof(Marten.Exceptions.DocumentIdTypeMismatchException);
 
     public override bool SupportsConjoinedDocuments => true;
 
