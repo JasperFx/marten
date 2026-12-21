@@ -1268,6 +1268,17 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
 
         public Task<T?> FetchLatest<T>(Guid id) where T : class => _batch.Events.FetchLatest<T>(id);
 
+        public Task<IEventStream<T>> FetchForWriting<T>(string key) where T : class
+            => _batch.Events.FetchForWriting<T>(key);
+
+        public Task<IEventStream<T>> FetchForWriting<T>(string key, long expectedVersion) where T : class
+            => _batch.Events.FetchForWriting<T>(key, expectedVersion);
+
+        public Task<IEventStream<T>> FetchForExclusiveWriting<T>(string key) where T : class
+            => _batch.Events.FetchForExclusiveWriting<T>(key);
+
+        public Task<T?> FetchLatest<T>(string key) where T : class => _batch.Events.FetchLatest<T>(key);
+
         public Task Execute(CancellationToken token = default) => _batch.Execute(token);
     }
 }
