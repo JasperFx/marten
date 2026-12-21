@@ -19,8 +19,47 @@ namespace EventSourcingTests;
 // Every test runs across all three EventAppendMode values on top of the
 // original tenancy matrix. This absorbed the old Quick-mode whole-file fork in
 // QuickAppend/quick_append_event_capture_and_fetching_the_stream.cs.
-public class end_to_end_event_capture_and_fetching_the_stream: OneOffConfigurationsContext
+/// <summary>
+/// One store per EventAppendMode x TenancyStyle, shared by every theory row that uses it, instead of
+/// a new store and a dropped schema per row (#6364).
+/// </summary>
+public class EndToEndEventCaptureFixture: MultiStoreFixture
 {
+    public EndToEndEventCaptureFixture(): base("e2ecapture")
+    {
+        foreach (var appendMode in new[]
+                 {
+                     EventAppendMode.Rich, EventAppendMode.Quick, EventAppendMode.QuickWithServerTimestamps
+                 })
+        {
+            foreach (var tenancyStyle in new[] { TenancyStyle.Conjoined, TenancyStyle.Single })
+            {
+                Profile(KeyFor(appendMode, tenancyStyle), opts =>
+                {
+                    opts.NameDataLength = 100;
+                    opts.Events.AppendMode = appendMode;
+                    opts.Events.TenancyStyle = tenancyStyle;
+
+                    if (tenancyStyle == TenancyStyle.Conjoined)
+                        opts.Policies.AllDocumentsAreMultiTenanted();
+
+                    opts.Projections.Snapshot<QuestParty>(SnapshotLifecycle.Inline);
+
+                    opts.Events.AddEventType(typeof(MembersJoined));
+                    opts.Events.AddEventType(typeof(MembersDeparted));
+                    opts.Events.AddEventType(typeof(QuestStarted));
+                });
+            }
+        }
+    }
+}
+
+public class end_to_end_event_capture_and_fetching_the_stream: MultiStoreContext<EndToEndEventCaptureFixture>
+{
+    public end_to_end_event_capture_and_fetching_the_stream(EndToEndEventCaptureFixture fixture): base(fixture)
+    {
+    }
+
     private static readonly string[] SameTenants = { "tenant", "tenant" };
     private static readonly string[] DifferentTenants = { "tenant", "differentTenant" };
     private static readonly string[] DefaultTenant = { StorageConstants.DefaultTenantId };
@@ -532,25 +571,12 @@ public class end_to_end_event_capture_and_fetching_the_stream: OneOffConfigurati
         );
     }
 
-    private DocumentStore InitStore(TenancyStyle tenancyStyle, EventAppendMode appendMode, bool cleanSchema = true)
+    private DocumentStore InitStore(TenancyStyle tenancyStyle, EventAppendMode appendMode)
     {
-        var store = StoreOptions(opts =>
-        {
-            opts.Events.AppendMode = appendMode;
-            opts.Events.TenancyStyle = tenancyStyle;
+        var store = UseProfile(MultiStoreFixture.KeyFor(appendMode, tenancyStyle));
 
-            if (tenancyStyle == TenancyStyle.Conjoined)
-                opts.Policies.AllDocumentsAreMultiTenanted();
-
-            opts.Connection(ConnectionSource.ConnectionString);
-
-            opts.Projections.Snapshot<QuestParty>(SnapshotLifecycle.Inline);
-
-            opts.Events.AddEventType(typeof(MembersJoined));
-            opts.Events.AddEventType(typeof(MembersDeparted));
-            opts.Events.AddEventType(typeof(QuestStarted));
-        }, cleanSchema);
-
+        // The profile store is shared across rows, and two tests count the QuestParty documents
+        store.Advanced.Clean.DeleteDocumentsByTypeAsync(typeof(QuestParty)).GetAwaiter().GetResult();
 
         return store;
     }

@@ -33,21 +33,40 @@ namespace EventSourcingTests.Dcb;
 /// <c>TagTypeRegistrationExtensions</c> matcher, and these facts hold that path to them.
 /// </para>
 /// </summary>
-[Collection("OneOffs")]
-public class event_query_tag_values_tests: OneOffConfigurationsContext
+/// <summary>
+/// One store per DCB storage mode, shared by every test that uses it, instead of a new store and a dropped schema
+/// per test (#6364).
+/// </summary>
+public class EventQueryTagValuesFixture: MultiStoreFixture
 {
+    public EventQueryTagValuesFixture(): base("eqtagvalues")
+    {
+        foreach (var mode in new[] { DcbStorageMode.TagTables, DcbStorageMode.HStore })
+        {
+            Profile(KeyFor(mode), opts =>
+            {
+                opts.NameDataLength = 100;
+                opts.Events.AddEventType<StudentEnrolled>();
+                opts.Events.AddEventType<AssignmentSubmitted>();
+
+                opts.Events.DcbStorageMode = mode;
+
+                opts.Events.RegisterTagType<StudentId>("student");
+                opts.Events.RegisterTagType<CourseId>("course");
+            });
+        }
+    }
+}
+
+public class event_query_tag_values_tests: MultiStoreContext<EventQueryTagValuesFixture>
+{
+    public event_query_tag_values_tests(EventQueryTagValuesFixture fixture): base(fixture)
+    {
+    }
+
     private void ConfigureStore(DcbStorageMode mode)
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.AddEventType<StudentEnrolled>();
-            opts.Events.AddEventType<AssignmentSubmitted>();
-
-            opts.Events.DcbStorageMode = mode;
-
-            opts.Events.RegisterTagType<StudentId>("student");
-            opts.Events.RegisterTagType<CourseId>("course");
-        });
+        UseProfile(MultiStoreFixture.KeyFor(mode));
     }
 
     private Task<PagedEvents> queryAsync(EventQuery query)

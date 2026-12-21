@@ -26,8 +26,37 @@ namespace EventSourcingTests.Bugs;
 ///     operation in the batch was offered it in order and the first that recognised it won — so a duplicate
 ///     <c>StartStream</c> behind a fresh one under the per-event start route reported the fresh stream.
 /// </summary>
-public class Bug_5914_batch_exception_attribution: OneOffConfigurationsContext
+/// <summary>
+/// One store per append mode, shared by every theory row that uses it, instead of a new store and a dropped schema
+/// per row (#6364).
+/// </summary>
+public class Bug5914BatchExceptionFixture: MultiStoreFixture
 {
+    public Bug5914BatchExceptionFixture(): base("bug5914")
+    {
+        foreach (var mode in new[]
+                 {
+                     EventAppendMode.Quick, EventAppendMode.QuickWithServerTimestamps, EventAppendMode.Rich
+                 })
+        {
+            Profile(KeyFor(mode), opts =>
+            {
+                opts.NameDataLength = 100;
+
+                // Rich reads `actual` out of the violation's Detail, which Npgsql redacts without this
+                opts.Connection(ConnectionSource.ConnectionString + ";Include Error Detail=true");
+                opts.Events.AppendMode = mode;
+            });
+        }
+    }
+}
+
+public class Bug_5914_batch_exception_attribution: MultiStoreContext<Bug5914BatchExceptionFixture>
+{
+    public Bug_5914_batch_exception_attribution(Bug5914BatchExceptionFixture fixture): base(fixture)
+    {
+    }
+
     public sealed record Started(string Name);
 
     public sealed record Incremented(int By);
@@ -55,12 +84,7 @@ public class Bug_5914_batch_exception_attribution: OneOffConfigurationsContext
 
     private DocumentStore BuildStore(EventAppendMode mode, Lifetime lifetime = Lifetime.AutoClosing)
     {
-        return StoreOptions(opts =>
-        {
-            // Rich reads `actual` out of the violation's Detail, which Npgsql redacts without this
-            opts.Connection(ConnectionSource.ConnectionString + ";Include Error Detail=true");
-            opts.Events.AppendMode = mode;
-        });
+        return UseProfile(MultiStoreFixture.KeyFor(mode));
     }
 
     private static async Task<Guid> StartExistingStreamAsync(DocumentStore store)

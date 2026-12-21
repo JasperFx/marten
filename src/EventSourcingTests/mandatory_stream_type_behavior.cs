@@ -16,15 +16,49 @@ using Xunit;
 
 namespace EventSourcingTests;
 
-public class mandatory_stream_type_behavior : OneOffConfigurationsContext
+/// <summary>
+/// One store per append mode and stream identity the tests use, all with mandatory stream types, shared by every
+/// test that uses it instead of a new store and a dropped schema per test (#6364).
+/// </summary>
+public class MandatoryStreamTypeFixture: MultiStoreFixture
 {
+    public MandatoryStreamTypeFixture(): base("mandatorytype")
+    {
+        foreach (var identity in new[] { StreamIdentity.AsGuid, StreamIdentity.AsString })
+        {
+            // null leaves the append mode at the store's default, as the tests that do not name one did
+            foreach (EventAppendMode? mode in new EventAppendMode?[]
+                     {
+                         null, EventAppendMode.Rich, EventAppendMode.Quick, EventAppendMode.QuickWithServerTimestamps
+                     })
+            {
+                Profile(KeyFor(mode?.ToString() ?? "default", identity), opts =>
+                {
+                    opts.NameDataLength = 100;
+                    if (mode.HasValue) opts.Events.AppendMode = mode.Value;
+                    opts.Events.StreamIdentity = identity;
+                    opts.Events.UseMandatoryStreamTypeDeclaration = true;
+                });
+            }
+        }
+    }
+}
+
+public class mandatory_stream_type_behavior : MultiStoreContext<MandatoryStreamTypeFixture>
+{
+    public mandatory_stream_type_behavior(MandatoryStreamTypeFixture fixture): base(fixture)
+    {
+    }
+
+    private void configure(EventAppendMode? mode, StreamIdentity identity)
+    {
+        UseProfile(MultiStoreFixture.KeyFor(mode?.ToString() ?? "default", identity));
+    }
+
     [Fact]
     public void reject_new_stream_if_stream_type_is_omitted_for_guid_identity()
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.UseMandatoryStreamTypeDeclaration = true;
-        });
+        configure(null, StreamIdentity.AsGuid);
 
         Should.Throw<StreamTypeMissingException>(() =>
         {
@@ -45,11 +79,7 @@ public class mandatory_stream_type_behavior : OneOffConfigurationsContext
     [Fact]
     public void reject_new_stream_if_stream_type_is_omitted_for_string_identity()
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.UseMandatoryStreamTypeDeclaration = true;
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-        });
+        configure(null, StreamIdentity.AsString);
 
         Should.Throw<StreamTypeMissingException>(() =>
         {
@@ -71,12 +101,7 @@ public class mandatory_stream_type_behavior : OneOffConfigurationsContext
     [InlineData(EventAppendMode.QuickWithServerTimestamps, StreamIdentity.AsString)]
     public async Task throw_on_append_with_no_existing_stream(EventAppendMode mode, StreamIdentity identity)
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.AppendMode = mode;
-            opts.Events.StreamIdentity = identity;
-            opts.Events.UseMandatoryStreamTypeDeclaration = true;
-        });
+        configure(mode, identity);
 
         object streamId = identity == StreamIdentity.AsGuid ? Guid.NewGuid() : Guid.NewGuid().ToString();
 
@@ -120,12 +145,7 @@ public class mandatory_stream_type_behavior : OneOffConfigurationsContext
     [InlineData(EventAppendMode.QuickWithServerTimestamps, StreamIdentity.AsString)]
     public async Task append_with_a_declared_aggregate_type_starts_the_stream(EventAppendMode mode, StreamIdentity identity)
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.AppendMode = mode;
-            opts.Events.StreamIdentity = identity;
-            opts.Events.UseMandatoryStreamTypeDeclaration = true;
-        });
+        configure(mode, identity);
 
         object streamId = identity == StreamIdentity.AsGuid ? Guid.NewGuid() : Guid.NewGuid().ToString();
 
@@ -170,11 +190,7 @@ public class mandatory_stream_type_behavior : OneOffConfigurationsContext
     [InlineData(StreamIdentity.AsString)]
     public async Task append_optimistic_to_a_missing_stream_still_names_append_optimistic(StreamIdentity identity)
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = identity;
-            opts.Events.UseMandatoryStreamTypeDeclaration = true;
-        });
+        configure(null, identity);
 
         var ex = await Should.ThrowAsync<NonExistentStreamException>(async () =>
         {
@@ -224,12 +240,7 @@ public class mandatory_stream_type_behavior : OneOffConfigurationsContext
     [InlineData(EventAppendMode.Quick, StreamIdentity.AsString)]
     public async Task happy_path_append_event_after_the_stream_exists(EventAppendMode mode, StreamIdentity identity)
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.AppendMode = mode;
-            opts.Events.StreamIdentity = identity;
-            opts.Events.UseMandatoryStreamTypeDeclaration = true;
-        });
+        configure(mode, identity);
 
         if (identity == StreamIdentity.AsGuid)
         {
@@ -252,7 +263,7 @@ public class mandatory_stream_type_behavior : OneOffConfigurationsContext
     [Fact]
     public async Task happy_path_usage_with_guid()
     {
-        StoreOptions(opts => opts.Events.UseMandatoryStreamTypeDeclaration = true);
+        configure(null, StreamIdentity.AsGuid);
 
         theSession.Events.StartStream<MyAggregate>(Guid.NewGuid(), new AEvent());
 
@@ -262,11 +273,7 @@ public class mandatory_stream_type_behavior : OneOffConfigurationsContext
     [Fact]
     public async Task happy_path_usage_with_string()
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.UseMandatoryStreamTypeDeclaration = true;
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-        });
+        configure(null, StreamIdentity.AsString);
 
         theSession.Events.StartStream<MyAggregate>(Guid.NewGuid().ToString(), new AEvent());
 
