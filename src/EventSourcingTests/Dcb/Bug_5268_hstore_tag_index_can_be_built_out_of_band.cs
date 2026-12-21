@@ -30,7 +30,7 @@ namespace EventSourcingTests.Dcb;
 /// </para>
 /// </summary>
 [Collection("OneOffs")]
-public class Bug_5268_hstore_tag_index_can_be_built_out_of_band: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private DocumentStore StoreFor(bool hstore, bool ignoreTagIndex, bool concurrentTagIndex = false,
         bool archivedPartitioning = false)
@@ -122,7 +122,7 @@ public class Bug_5268_hstore_tag_index_can_be_built_out_of_band: OneOffConfigura
         await session.SaveChangesAsync();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5268_hstore_tag_index_can_be_built_out_of_band.turning_hstore_on_adds_the_index_by_default")]
     public async Task turning_hstore_on_adds_the_index_by_default()
     {
         // The baseline the escape hatch is measured against: without opting out, the migration adds it.
@@ -135,7 +135,7 @@ public class Bug_5268_hstore_tag_index_can_be_built_out_of_band: OneOffConfigura
         (await IndexExistsAsync(EventGraph.HStoreTagIndexName)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5268_hstore_tag_index_can_be_built_out_of_band.the_tag_index_can_be_left_to_the_operator")]
     public async Task the_tag_index_can_be_left_to_the_operator()
     {
         await SeedNonHStoreStoreAsync();
@@ -150,7 +150,7 @@ public class Bug_5268_hstore_tag_index_can_be_built_out_of_band: OneOffConfigura
         (await IndexExistsAsync(EventGraph.HStoreTagIndexName)).ShouldBeFalse();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5268_hstore_tag_index_can_be_built_out_of_band.an_operator_built_index_is_left_alone_by_a_later_migration")]
     public async Task an_operator_built_index_is_left_alone_by_a_later_migration()
     {
         // The other half of the workaround, and the one that would make it useless if it failed: having
@@ -204,7 +204,7 @@ public class Bug_5268_hstore_tag_index_can_be_built_out_of_band: OneOffConfigura
         return (bool?)await cmd.ExecuteScalarAsync();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5268_hstore_tag_index_can_be_built_out_of_band.the_tag_index_can_be_built_without_blocking_writes")]
     public async Task the_tag_index_can_be_built_without_blocking_writes()
     {
         // The other way out of the maintenance window, and the one that does not need an operator:
@@ -220,7 +220,7 @@ public class Bug_5268_hstore_tag_index_can_be_built_out_of_band: OneOffConfigura
         (await IndexIsValidAsync(EventGraph.HStoreTagIndexName)).ShouldBe(true);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5268_hstore_tag_index_can_be_built_out_of_band.a_concurrently_built_tag_index_is_not_drift")]
     public async Task a_concurrently_built_tag_index_is_not_drift()
     {
         // CONCURRENTLY is not part of what pg_get_indexdef reports back, so the canonical form Weasel
@@ -237,7 +237,7 @@ public class Bug_5268_hstore_tag_index_can_be_built_out_of_band: OneOffConfigura
         (await IndexIsValidAsync(EventGraph.HStoreTagIndexName)).ShouldBe(true);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5268_hstore_tag_index_can_be_built_out_of_band.a_store_created_from_scratch_can_use_the_concurrent_index_too")]
     public async Task a_store_created_from_scratch_can_use_the_concurrent_index_too()
     {
         // Not just the migration path: the flag also has to survive a first-time create, where the index
@@ -266,7 +266,7 @@ public class Bug_5268_hstore_tag_index_can_be_built_out_of_band: OneOffConfigura
     /// (weasel#520). Assuming the other one is fine because the code is shared is exactly the reasoning
     /// that missed it the first time.
     /// </remarks>
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5268_hstore_tag_index_can_be_built_out_of_band.the_concurrent_index_works_under_archived_stream_partitioning")]
     public async Task the_concurrent_index_works_under_archived_stream_partitioning()
     {
         await using (var conn = new NpgsqlConnection(ConnectionSource.ConnectionString))
@@ -304,7 +304,7 @@ public class Bug_5268_hstore_tag_index_can_be_built_out_of_band: OneOffConfigura
         return Convert.ToInt32(await cmd.ExecuteScalarAsync());
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5268_hstore_tag_index_can_be_built_out_of_band.tag_queries_still_work_once_the_index_is_built_out_of_band")]
     public async Task tag_queries_still_work_once_the_index_is_built_out_of_band()
     {
         // Guard against a hollow victory: suppressing the index must not suppress the tagging itself.

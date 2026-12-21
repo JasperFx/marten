@@ -21,7 +21,7 @@ namespace EventSourcingTests.Archiving;
 ///     the originals without moving the tag rows, so the delete was refused: archiving any tagged stream
 ///     came back as a foreign key violation.
 /// </summary>
-public class Bug_5675_archiving_a_tagged_stream: OneOffConfigurationsContext
+public partial class archiving_regressions: OneOffConfigurationsContext
 {
     public record LedgerOpened(string Name);
 
@@ -50,7 +50,7 @@ public class Bug_5675_archiving_a_tagged_stream: OneOffConfigurationsContext
         });
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Archiving.Bug_5675_archiving_a_tagged_stream.archiving_a_tagged_stream_moves_its_tag_rows")]
     public async Task archiving_a_tagged_stream_moves_its_tag_rows()
     {
         configure();
@@ -91,7 +91,7 @@ public class Bug_5675_archiving_a_tagged_stream: OneOffConfigurationsContext
         (await countTagRows("ledger", keptTag.Value, isArchived: true)).ShouldBe(0);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Archiving.Bug_5675_archiving_a_tagged_stream.archiving_moves_every_registered_tag_table")]
     public async Task archiving_moves_every_registered_tag_table()
     {
         configure(twoTagTypes: true);
@@ -120,7 +120,7 @@ public class Bug_5675_archiving_a_tagged_stream: OneOffConfigurationsContext
         (await countTagRows("auditor", auditor.Value, isArchived: false)).ShouldBe(0);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Archiving.Bug_5675_archiving_a_tagged_stream.archiving_a_tagged_stream_under_conjoined_tenancy_leaves_other_tenants_alone")]
     public async Task archiving_a_tagged_stream_under_conjoined_tenancy_leaves_other_tenants_alone()
     {
         configure(TenancyStyle.Conjoined);
@@ -153,7 +153,7 @@ public class Bug_5675_archiving_a_tagged_stream: OneOffConfigurationsContext
         (await countTagRows("ledger", tag.Value, isArchived: true, tenantId: "two")).ShouldBe(0);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Archiving.Bug_5675_archiving_a_tagged_stream.an_untagged_stream_beside_a_registered_tag_type_still_archives")]
     public async Task an_untagged_stream_beside_a_registered_tag_type_still_archives()
     {
         // The tag statements run whether or not this particular stream has tag rows; nothing may assume
@@ -178,7 +178,7 @@ public class Bug_5675_archiving_a_tagged_stream: OneOffConfigurationsContext
         (await countEventRows(streamId, isArchived: false)).ShouldBe(0);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Archiving.Bug_5675_archiving_a_tagged_stream.archiving_a_tagged_stream_in_hstore_mode_still_works")]
     public async Task archiving_a_tagged_stream_in_hstore_mode_still_works()
     {
         // HStore mode has no tag tables at all -- the tags ride along on mt_events.tags, and so move with
@@ -206,7 +206,7 @@ public class Bug_5675_archiving_a_tagged_stream: OneOffConfigurationsContext
         (await countEventRows(streamId, isArchived: false)).ShouldBe(0);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Archiving.Bug_5675_archiving_a_tagged_stream.tag_queries_exclude_archived_events")]
     [InlineData(DcbStorageMode.TagTables, true)]
     [InlineData(DcbStorageMode.TagTables, false)]
     [InlineData(DcbStorageMode.HStore, true)]

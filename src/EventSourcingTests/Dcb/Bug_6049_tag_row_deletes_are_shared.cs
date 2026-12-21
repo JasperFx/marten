@@ -20,9 +20,9 @@ namespace EventSourcingTests.Dcb;
 ///     can't reach one and miss the other. This pins that the two statements carry the same delete per tag
 ///     table: same table, same alias, same tenant filter. Only the choice of events differs.
 /// </summary>
-public class Bug_6049_tag_row_deletes_are_shared: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
-    private void configure(TenancyStyle tenancy, DcbStorageMode mode = DcbStorageMode.TagTables)
+    private void configure_6049(TenancyStyle tenancy, DcbStorageMode mode = DcbStorageMode.TagTables)
     {
         StoreOptions(opts =>
         {
@@ -43,12 +43,12 @@ public class Bug_6049_tag_row_deletes_are_shared: OneOffConfigurationsContext
         return string.Join("\n", builder.Compile().BatchCommands.Cast<Npgsql.NpgsqlBatchCommand>().Select(x => x.CommandText));
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6049_tag_row_deletes_are_shared.compaction_and_the_tombstone_delete_the_same_tag_rows")]
     [InlineData(TenancyStyle.Single)]
     [InlineData(TenancyStyle.Conjoined)]
     public void compaction_and_the_tombstone_delete_the_same_tag_rows(TenancyStyle tenancy)
     {
-        configure(tenancy);
+        configure_6049(tenancy);
 
         var compaction = sqlOf(_ => new DeleteEventsOperation([1L, 2L]));
         var tombstone = sqlOf(_ => new DeleteStreamOperation(theStore.Options.EventGraph, Guid.NewGuid(), null));
@@ -73,10 +73,10 @@ public class Bug_6049_tag_row_deletes_are_shared: OneOffConfigurationsContext
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6049_tag_row_deletes_are_shared.neither_deletes_tag_rows_under_hstore")]
     public void neither_deletes_tag_rows_under_hstore()
     {
-        configure(TenancyStyle.Single, DcbStorageMode.HStore);
+        configure_6049(TenancyStyle.Single, DcbStorageMode.HStore);
 
         sqlOf(_ => new DeleteEventsOperation([1L])).ShouldNotContain("mt_event_tag_");
         sqlOf(_ => new DeleteStreamOperation(theStore.Options.EventGraph, Guid.NewGuid(), null))

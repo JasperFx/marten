@@ -24,7 +24,7 @@ public record MatchPlayed(TeamId Home, TeamId Away, string Venue);
 /// except a non-partitioned <c>StartStream</c> — could therefore only ever store one tag of a type.
 /// </summary>
 [Collection("OneOffs")]
-public class Bug_5265_multiple_tags_of_one_type: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private void ConfigureStore(DcbStorageMode mode = DcbStorageMode.TagTables)
     {
@@ -45,7 +45,7 @@ public class Bug_5265_multiple_tags_of_one_type: OneOffConfigurationsContext
         return await query.Events.QueryByTagsAsync(new EventTagQuery().Or<TeamId>(team));
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5265_multiple_tags_of_one_type.append_stores_three_tags_of_one_type_alongside_another_type")]
     public async Task append_stores_three_tags_of_one_type_alongside_another_type()
     {
         ConfigureStore();
@@ -80,7 +80,7 @@ public class Bug_5265_multiple_tags_of_one_type: OneOffConfigurationsContext
             .ShouldHaveSingleItem();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5265_multiple_tags_of_one_type.the_same_tag_value_twice_on_one_event_stores_one_row")]
     public async Task the_same_tag_value_twice_on_one_event_stores_one_row()
     {
         ConfigureStore();
@@ -102,7 +102,7 @@ public class Bug_5265_multiple_tags_of_one_type: OneOffConfigurationsContext
         (await EventsTaggedWith(team)).ShouldHaveSingleItem();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5265_multiple_tags_of_one_type.multiple_events_in_one_append_each_keep_their_tags")]
     public async Task multiple_events_in_one_append_each_keep_their_tags()
     {
         ConfigureStore();
@@ -131,7 +131,7 @@ public class Bug_5265_multiple_tags_of_one_type: OneOffConfigurationsContext
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5265_multiple_tags_of_one_type.hstore_mode_refuses_two_tags_of_one_type_rather_than_dropping_one")]
     public async Task hstore_mode_refuses_two_tags_of_one_type_rather_than_dropping_one()
     {
         ConfigureStore(DcbStorageMode.HStore);

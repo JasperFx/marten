@@ -15,7 +15,7 @@ namespace EventSourcingTests.Dcb;
 // second one's `where version = $captured` miss. The session reported a concurrency conflict against
 // itself.
 [Collection("OneOffs")]
-public class Bug_5280_repeated_boundary_fetch_tests: OneOffConfigurationsContext
+public partial class dcb_boundary_regressions: OneOffConfigurationsContext
 {
     private void ConfigureStore()
     {
@@ -28,7 +28,7 @@ public class Bug_5280_repeated_boundary_fetch_tests: OneOffConfigurationsContext
         });
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5280_repeated_boundary_fetch_tests.the_same_boundary_fetched_twice_can_still_append")]
     public async Task the_same_boundary_fetched_twice_can_still_append()
     {
         ConfigureStore();
@@ -43,7 +43,7 @@ public class Bug_5280_repeated_boundary_fetch_tests: OneOffConfigurationsContext
         await Should.NotThrowAsync(() => session.SaveChangesAsync());
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5280_repeated_boundary_fetch_tests.two_boundaries_overlapping_on_one_tag_can_still_append")]
     public async Task two_boundaries_overlapping_on_one_tag_can_still_append()
     {
         ConfigureStore();
@@ -62,7 +62,7 @@ public class Bug_5280_repeated_boundary_fetch_tests: OneOffConfigurationsContext
     }
 
     // Collapsing the duplicate must not collapse the check itself.
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5280_repeated_boundary_fetch_tests.a_twice_fetched_boundary_is_still_checked_against_a_concurrent_append")]
     public async Task a_twice_fetched_boundary_is_still_checked_against_a_concurrent_append()
     {
         ConfigureStore();
@@ -88,7 +88,7 @@ public class Bug_5280_repeated_boundary_fetch_tests: OneOffConfigurationsContext
 
     // The strictest of the captured versions wins: the first read is the one the caller may have
     // reasoned from, so a boundary that moved between two fetches is still a conflict.
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5280_repeated_boundary_fetch_tests.the_oldest_capture_of_a_row_is_the_one_enforced")]
     public async Task the_oldest_capture_of_a_row_is_the_one_enforced()
     {
         ConfigureStore();

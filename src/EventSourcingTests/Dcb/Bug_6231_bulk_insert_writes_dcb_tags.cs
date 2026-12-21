@@ -51,12 +51,12 @@ public class Bug6231Transcript
 ///     <c>mt_dcb_tag_version</c> row, so a boundary that read a tag before the import could still save over it.
 /// </summary>
 [Collection("OneOffs")]
-public class Bug_6231_bulk_insert_writes_dcb_tags: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private const string TenantA = "tenant-a";
     private const string TenantB = "tenant-b";
 
-    private void configure(DcbStorageMode mode, TenancyStyle tenancy = TenancyStyle.Single,
+    private void configure_6231(DcbStorageMode mode, TenancyStyle tenancy = TenancyStyle.Single,
         DcbConflictScope scope = DcbConflictScope.TagValue, bool archivedPartitioning = false)
     {
         StoreOptions(opts =>
@@ -91,21 +91,12 @@ public class Bug_6231_bulk_insert_writes_dcb_tags: OneOffConfigurationsContext
             noted);
     }
 
-    private async Task<long> scalarAsync(string sql)
-    {
-        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
-        await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        return Convert.ToInt64(await cmd.ExecuteScalarAsync());
-    }
-
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6231_bulk_insert_writes_dcb_tags.every_tag_source_is_found_by_a_tag_query_after_a_bulk_insert")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task every_tag_source_is_found_by_a_tag_query_after_a_bulk_insert(DcbStorageMode mode)
     {
-        configure(mode);
+        configure_6231(mode);
         var student = new Bug6231StudentId(Guid.NewGuid());
         var course = new Bug6231CourseCode("course-" + Guid.NewGuid().ToString("N"));
 
@@ -121,12 +112,12 @@ public class Bug_6231_bulk_insert_writes_dcb_tags: OneOffConfigurationsContext
         (await theSession.Events.EventsExistAsync(new EventTagQuery().Or(student))).ShouldBeTrue();
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6231_bulk_insert_writes_dcb_tags.tags_are_applied_to_an_event_the_store_did_not_build")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task tags_are_applied_to_an_event_the_store_did_not_build(DcbStorageMode mode)
     {
-        configure(mode);
+        configure_6231(mode);
         var student = new Bug6231StudentId(Guid.NewGuid());
 
         // Built by hand, as a migration reading another system would: no BuildEvent, so nothing has applied the
@@ -140,12 +131,12 @@ public class Bug_6231_bulk_insert_writes_dcb_tags: OneOffConfigurationsContext
         (await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(student))).Count.ShouldBe(2);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6231_bulk_insert_writes_dcb_tags.aggregate_by_tags_and_fetch_for_writing_by_tags_see_bulk_inserted_events")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task aggregate_by_tags_and_fetch_for_writing_by_tags_see_bulk_inserted_events(DcbStorageMode mode)
     {
-        configure(mode);
+        configure_6231(mode);
         var student = new Bug6231StudentId(Guid.NewGuid());
 
         await theStore.BulkInsertEventsAsync(new List<StreamAction> { streamFor(student) });
@@ -171,7 +162,7 @@ public class Bug_6231_bulk_insert_writes_dcb_tags: OneOffConfigurationsContext
         (await theSession.Events.QueryByTagsAsync(query)).Count.ShouldBe(4);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6231_bulk_insert_writes_dcb_tags.a_boundary_that_read_before_the_bulk_insert_conflicts_with_it")]
     [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValue, false)]
     [InlineData(DcbStorageMode.HStore, DcbConflictScope.TagValue, false)]
     [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValueAndEventType, true)]
@@ -179,7 +170,7 @@ public class Bug_6231_bulk_insert_writes_dcb_tags: OneOffConfigurationsContext
     public async Task a_boundary_that_read_before_the_bulk_insert_conflicts_with_it(DcbStorageMode mode,
         DcbConflictScope scope, bool byEventType)
     {
-        configure(mode, scope: scope);
+        configure_6231(mode, scope: scope);
         var student = new Bug6231StudentId(Guid.NewGuid());
 
         var query = new EventTagQuery().Or(student);
@@ -196,12 +187,12 @@ public class Bug_6231_bulk_insert_writes_dcb_tags: OneOffConfigurationsContext
         await Should.ThrowAsync<DcbConcurrencyException>(() => decision.SaveChangesAsync());
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6231_bulk_insert_writes_dcb_tags.conjoined_tenancy_keeps_each_tenants_tags_to_itself")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task conjoined_tenancy_keeps_each_tenants_tags_to_itself(DcbStorageMode mode)
     {
-        configure(mode, TenancyStyle.Conjoined);
+        configure_6231(mode, TenancyStyle.Conjoined);
         var student = new Bug6231StudentId(Guid.NewGuid());
 
         await theStore.BulkInsertEventsAsync(TenantA, new List<StreamAction> { streamFor(student) });
@@ -230,10 +221,10 @@ public class Bug_6231_bulk_insert_writes_dcb_tags: OneOffConfigurationsContext
             .ShouldBe(2);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6231_bulk_insert_writes_dcb_tags.archived_stream_partitioning_writes_the_tag_rows_too")]
     public async Task archived_stream_partitioning_writes_the_tag_rows_too()
     {
-        configure(DcbStorageMode.TagTables, archivedPartitioning: true);
+        configure_6231(DcbStorageMode.TagTables, archivedPartitioning: true);
         var student = new Bug6231StudentId(Guid.NewGuid());
 
         await theStore.BulkInsertEventsAsync(new List<StreamAction> { streamFor(student) });
@@ -241,10 +232,10 @@ public class Bug_6231_bulk_insert_writes_dcb_tags: OneOffConfigurationsContext
         (await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(student))).Count.ShouldBe(3);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6231_bulk_insert_writes_dcb_tags.the_same_tag_twice_on_one_event_is_one_row_and_two_values_of_one_type_are_two")]
     public async Task the_same_tag_twice_on_one_event_is_one_row_and_two_values_of_one_type_are_two()
     {
-        configure(DcbStorageMode.TagTables);
+        configure_6231(DcbStorageMode.TagTables);
         var first = new Bug6231StudentId(Guid.NewGuid());
         var second = new Bug6231StudentId(Guid.NewGuid());
 
@@ -260,14 +251,14 @@ public class Bug_6231_bulk_insert_writes_dcb_tags: OneOffConfigurationsContext
         (await scalarAsync($"select count(*) from {SchemaName}.mt_event_tag_bug6231_student")).ShouldBe(2);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6231_bulk_insert_writes_dcb_tags.the_streaming_import_writes_the_tags_across_several_blocks")]
     [InlineData(DcbStorageMode.TagTables, BulkEventSequenceMode.AssignFromSequence)]
     [InlineData(DcbStorageMode.TagTables, BulkEventSequenceMode.PreserveSourceSequence)]
     [InlineData(DcbStorageMode.HStore, BulkEventSequenceMode.AssignFromSequence)]
     public async Task the_streaming_import_writes_the_tags_across_several_blocks(DcbStorageMode mode,
         BulkEventSequenceMode sequenceMode)
     {
-        configure(mode);
+        configure_6231(mode);
         await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
 
         var students = Enumerable.Range(0, 5).Select(_ => new Bug6231StudentId(Guid.NewGuid())).ToArray();

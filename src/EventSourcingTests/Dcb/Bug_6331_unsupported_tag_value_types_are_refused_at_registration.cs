@@ -42,9 +42,9 @@ public partial class Bug6331MomentTallyProjection: MultiStreamProjection<Bug6331
 /// table keeps the tag's inner value in a column of that type, so the registration has to say so. Since #6341 a
 /// DateOnly is one of the supported values (a date column), so a DateTime is the unsupported one here.
 /// </summary>
-public class Bug_6331_unsupported_tag_value_types_are_refused_at_registration: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6331_unsupported_tag_value_types_are_refused_at_registration.register_tag_type_through_the_options_interface_refuses_a_date_time_tag")]
     public void register_tag_type_through_the_options_interface_refuses_a_date_time_tag()
     {
         IEventStoreOptions events = new StoreOptions().Events;
@@ -56,7 +56,7 @@ public class Bug_6331_unsupported_tag_value_types_are_refused_at_registration: O
         ex.Message.ShouldContain("Supported types: String, Guid, Int32, Int64, Int16, DateOnly");
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6331_unsupported_tag_value_types_are_refused_at_registration.register_tag_type_with_a_table_suffix_refuses_a_date_time_tag")]
     public void register_tag_type_with_a_table_suffix_refuses_a_date_time_tag()
     {
         IEventStoreOptions events = new StoreOptions().Events;
@@ -65,14 +65,14 @@ public class Bug_6331_unsupported_tag_value_types_are_refused_at_registration: O
             .Message.ShouldContain("Unsupported tag value type 'DateTime'");
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6331_unsupported_tag_value_types_are_refused_at_registration.register_tag_type_accepts_a_date_only_tag")]
     public void register_tag_type_accepts_a_date_only_tag()
     {
         // #6341
         new StoreOptions().EventGraph.RegisterTagType<Bug6331Day>().SimpleType.ShouldBe(typeof(DateOnly));
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6331_unsupported_tag_value_types_are_refused_at_registration.a_refused_registration_leaves_nothing_registered")]
     public void a_refused_registration_leaves_nothing_registered()
     {
         var graph = new StoreOptions().EventGraph;
@@ -82,7 +82,7 @@ public class Bug_6331_unsupported_tag_value_types_are_refused_at_registration: O
         graph.FindTagType(typeof(Bug6331Moment)).ShouldBeNull();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6331_unsupported_tag_value_types_are_refused_at_registration.the_explicit_unwrapper_overload_refuses_an_unsupported_inner_type")]
     public void the_explicit_unwrapper_overload_refuses_an_unsupported_inner_type()
     {
         IEventStoreOptions events = new StoreOptions().Events;
@@ -94,7 +94,7 @@ public class Bug_6331_unsupported_tag_value_types_are_refused_at_registration: O
         new StoreOptions().EventGraph.FindTagType(typeof(Bug6331Moment)).ShouldBeNull();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6331_unsupported_tag_value_types_are_refused_at_registration.supported_inner_types_still_register")]
     public void supported_inner_types_still_register()
     {
         IEventStoreOptions events = new StoreOptions().Events;
@@ -104,7 +104,7 @@ public class Bug_6331_unsupported_tag_value_types_are_refused_at_registration: O
         events.RegisterTagType<Bug6331Day, DateOnly>(x => x.Value, "day").SimpleType.ShouldBe(typeof(DateOnly));
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6331_unsupported_tag_value_types_are_refused_at_registration.a_registration_made_around_the_store_options_is_refused_when_the_store_is_built")]
     public void a_registration_made_around_the_store_options_is_refused_when_the_store_is_built()
     {
         // EventRegistry's own member, which Marten's checked one hides: the store refuses it when it is built,
@@ -115,12 +115,12 @@ public class Bug_6331_unsupported_tag_value_types_are_refused_at_registration: O
         ex.Message.ShouldContain("Unsupported tag value type 'DateTime'");
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6331_unsupported_tag_value_types_are_refused_at_registration.discovery_passes_over_an_identity_wrapping_an_unsupported_type_and_says_why")]
     public void discovery_passes_over_an_identity_wrapping_an_unsupported_type_and_says_why()
     {
         // Marten refuses such a projection on its own (its document has no usable id), so the discovery filter is
         // exercised directly: an application must not fail to start over a tag it never asked for (#5649)
-        var logger = new RecordingLogger();
+        var logger = new RecordingLogger_6331();
         var graph = new StoreOptions().EventGraph;
         var projection = new Bug6331MomentTallyProjection();
 
@@ -129,10 +129,10 @@ public class Bug_6331_unsupported_tag_value_types_are_refused_at_registration: O
         logger.Warnings.ShouldHaveSingleItem().ShouldContain("Unsupported tag value type 'DateTime'");
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6331_unsupported_tag_value_types_are_refused_at_registration.discovery_keeps_an_identity_it_can_store")]
     public void discovery_keeps_an_identity_it_can_store()
     {
-        var logger = new RecordingLogger();
+        var logger = new RecordingLogger_6331();
         var graph = new StoreOptions().EventGraph;
         var projection = new TicketSummaryProjection();
 
@@ -141,7 +141,7 @@ public class Bug_6331_unsupported_tag_value_types_are_refused_at_registration: O
         logger.Warnings.ShouldBeEmpty();
     }
 
-    private class RecordingLogger: ILogger
+    private class RecordingLogger_6331: ILogger
     {
         private readonly ConcurrentQueue<string> _warnings = new();
 

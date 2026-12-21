@@ -15,12 +15,12 @@ using Xunit;
 namespace EventSourcingTests.Dcb;
 
 [Collection("OneOffs")]
-public class Bug_5569_quick_append_sends_stale_pooled_tag_values: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     // A uuid-shaped leftover casts fine and silently tags the event with a foreign id.
     private const string UuidShapedLeftover = "0f08faed-2625-4c05-9a1e-642ffc17fc00";
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_5569_quick_append_sends_stale_pooled_tag_values.untagged_append_succeeds_with_an_explicitly_registered_tag_type")]
     [InlineData("api-version")]
     [InlineData(UuidShapedLeftover)]
     public async Task untagged_append_succeeds_with_an_explicitly_registered_tag_type(string leftover)
@@ -35,7 +35,7 @@ public class Bug_5569_quick_append_sends_stale_pooled_tag_values: OneOffConfigur
         await assertUntaggedAppendSucceeds(typeof(CustomerId), leftover);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_5569_quick_append_sends_stale_pooled_tag_values.untagged_append_succeeds_with_a_tag_type_auto_discovered_from_a_projection")]
     [InlineData("api-version")]
     [InlineData(UuidShapedLeftover)]
     public async Task untagged_append_succeeds_with_a_tag_type_auto_discovered_from_a_projection(string leftover)

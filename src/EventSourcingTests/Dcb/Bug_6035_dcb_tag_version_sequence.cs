@@ -20,7 +20,7 @@ namespace EventSourcingTests.Dcb;
 ///     #6035: every <c>mt_dcb_tag_version</c> value comes from a sequence. A store upgrading from Marten 9
 ///     already has rows, counted from 1, and they have to keep working.
 /// </summary>
-public class Bug_6035_dcb_tag_version_sequence: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private void configure(AutoCreate autoCreate = AutoCreate.All, bool cleanAll = true)
     {
@@ -73,7 +73,7 @@ public class Bug_6035_dcb_tag_version_sequence: OneOffConfigurationsContext
             $"update {SchemaName}.mt_dcb_tag_version set version = {version}; drop sequence {SchemaName}.{DcbTagVersionTable.SequenceName};");
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6035_dcb_tag_version_sequence.the_sequence_starts_above_a_counted_row")]
     public async Task the_sequence_starts_above_a_counted_row()
     {
         configure();
@@ -85,7 +85,7 @@ public class Bug_6035_dcb_tag_version_sequence: OneOffConfigurationsContext
             .ShouldBe(DcbTagVersionTable.SequenceStart);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6035_dcb_tag_version_sequence.a_store_with_no_tag_types_has_no_sequence")]
     public async Task a_store_with_no_tag_types_has_no_sequence()
     {
         StoreOptions(opts => opts.Events.AddEventType<Bug6035Happened>());
@@ -94,7 +94,7 @@ public class Bug_6035_dcb_tag_version_sequence: OneOffConfigurationsContext
         (await sequencesAsync()).ShouldBe(0);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6035_dcb_tag_version_sequence.completely_remove_all_takes_the_sequence")]
     public async Task completely_remove_all_takes_the_sequence()
     {
         configure();
@@ -106,7 +106,7 @@ public class Bug_6035_dcb_tag_version_sequence: OneOffConfigurationsContext
     }
 
     /// <summary>The table's shape doesn't change, so the sequence is the whole of the migration.</summary>
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6035_dcb_tag_version_sequence.the_first_migration_of_an_upgraded_store_only_adds_the_sequence")]
     public async Task the_first_migration_of_an_upgraded_store_only_adds_the_sequence()
     {
         var course = new Bug6035TagId(Guid.NewGuid());
@@ -132,7 +132,7 @@ public class Bug_6035_dcb_tag_version_sequence: OneOffConfigurationsContext
             .ShouldBe(7);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_dcb_tag_version_sequence.a_session_on_an_upgraded_store_creates_the_sequence_for_itself")]
     [InlineData(AutoCreate.All)]
     [InlineData(AutoCreate.CreateOrUpdate)]
     [InlineData(AutoCreate.CreateOnly)]
@@ -149,7 +149,7 @@ public class Bug_6035_dcb_tag_version_sequence: OneOffConfigurationsContext
     }
 
     /// <summary>A row that counted up from 1 is below everything the sequence hands out.</summary>
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6035_dcb_tag_version_sequence.an_upgraded_row_moves_above_its_old_value_and_a_capture_of_it_still_works")]
     public async Task an_upgraded_row_moves_above_its_old_value_and_a_capture_of_it_still_works()
     {
         var course = new Bug6035TagId(Guid.NewGuid());
@@ -184,7 +184,7 @@ public class Bug_6035_dcb_tag_version_sequence: OneOffConfigurationsContext
     ///     What <c>AutoCreate.None</c> is for, and the one way to be caught out by this: nothing creates the
     ///     sequence, and an append under a tag can't run without it.
     /// </summary>
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6035_dcb_tag_version_sequence.auto_create_none_reports_the_missing_sequence")]
     public async Task auto_create_none_reports_the_missing_sequence()
     {
         var course = new Bug6035TagId(Guid.NewGuid());

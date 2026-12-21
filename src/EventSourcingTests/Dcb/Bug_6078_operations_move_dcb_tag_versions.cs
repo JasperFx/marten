@@ -19,9 +19,9 @@ namespace EventSourcingTests.Dcb;
 ///     tags it touches the way a tombstone does since #6035. Every case is a boundary that reads, the operation,
 ///     and a save that has to fail.
 /// </summary>
-public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsContext
+public partial class dcb_boundary_regressions: OneOffConfigurationsContext
 {
-    private void configure(DcbStorageMode mode, DcbConflictScope scope = DcbConflictScope.TagValue,
+    private void configure_6078(DcbStorageMode mode, DcbConflictScope scope = DcbConflictScope.TagValue,
         TenancyStyle tenancy = TenancyStyle.Single)
     {
         StoreOptions(opts =>
@@ -36,7 +36,7 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
         });
     }
 
-    private static IEvent tagged(IDocumentSession session, object data, params object[] tags)
+    private static IEvent tagged_6078(IDocumentSession session, object data, params object[] tags)
     {
         var e = session.Events.BuildEvent(data);
         e.WithTag(tags);
@@ -50,7 +50,7 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
     {
         var streamId = Guid.NewGuid();
         await using var session = sessionFor(tenantId);
-        session.Events.StartStream(streamId, tags.Length == 0 ? data : tagged(session, data, tags));
+        session.Events.StartStream(streamId, tags.Length == 0 ? data : tagged_6078(session, data, tags));
         await session.SaveChangesAsync();
         return streamId;
     }
@@ -69,15 +69,6 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
         await session.SaveChangesAsync();
     }
 
-    private async Task<long> scalarAsync(string sql)
-    {
-        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
-        await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        return Convert.ToInt64(await cmd.ExecuteScalarAsync());
-    }
-
     // Every row holding the value, the per-event-type versions included
     private Task<long> rowsAsync(object tagValue)
         => scalarAsync($"select count(*) from {SchemaName}.mt_dcb_tag_version where tag_value = '{tagValue}'");
@@ -88,7 +79,7 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
         return byEventType ? query.AndEventsOfType<Bug6035Happened>() : query;
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.a_boundary_that_read_an_archived_stream_conflicts")]
     [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValue, false)]
     [InlineData(DcbStorageMode.HStore, DcbConflictScope.TagValue, false)]
     [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValueAndEventType, true)]
@@ -96,7 +87,7 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
     public async Task a_boundary_that_read_an_archived_stream_conflicts(DcbStorageMode mode, DcbConflictScope scope,
         bool byEventType)
     {
-        configure(mode, scope);
+        configure_6078(mode, scope);
         var tag = new Bug6035TagId(Guid.NewGuid());
         var streamId = await startStream(null, new Bug6035Happened("one"), tag);
 
@@ -107,11 +98,11 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
         // The boundary's events are no longer what a tag read sees
         await archive(streamId);
 
-        boundary.AppendOne(tagged(decision, new Bug6035Happened("two"), tag));
+        boundary.AppendOne(tagged_6078(decision, new Bug6035Happened("two"), tag));
         await Should.ThrowAsync<DcbConcurrencyException>(() => decision.SaveChangesAsync());
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.a_boundary_that_read_while_the_stream_was_archived_conflicts_with_the_un_archive")]
     [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValue, false)]
     [InlineData(DcbStorageMode.HStore, DcbConflictScope.TagValue, false)]
     [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValueAndEventType, true)]
@@ -119,7 +110,7 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
     public async Task a_boundary_that_read_while_the_stream_was_archived_conflicts_with_the_un_archive(
         DcbStorageMode mode, DcbConflictScope scope, bool byEventType)
     {
-        configure(mode, scope);
+        configure_6078(mode, scope);
         var tag = new Bug6035TagId(Guid.NewGuid());
         var streamId = await startStream(null, new Bug6035Happened("one"), tag);
         await archive(streamId);
@@ -131,16 +122,16 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
         // The un-archive brings back events the boundary decided without
         await unArchive(streamId);
 
-        boundary.AppendOne(tagged(decision, new Bug6035Happened("two"), tag));
+        boundary.AppendOne(tagged_6078(decision, new Bug6035Happened("two"), tag));
         await Should.ThrowAsync<DcbConcurrencyException>(() => decision.SaveChangesAsync());
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.an_un_archive_of_a_tag_that_never_had_a_row_still_conflicts")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task an_un_archive_of_a_tag_that_never_had_a_row_still_conflicts(DcbStorageMode mode)
     {
-        configure(mode);
+        configure_6078(mode);
         var tag = new Bug6035TagId(Guid.NewGuid());
         var streamId = await startStream(null, new Bug6035Happened("one"), tag);
         await archive(streamId);
@@ -154,16 +145,16 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
 
         await unArchive(streamId);
 
-        boundary.AppendOne(tagged(decision, new Bug6035Happened("two"), tag));
+        boundary.AppendOne(tagged_6078(decision, new Bug6035Happened("two"), tag));
         await Should.ThrowAsync<DcbConcurrencyException>(() => decision.SaveChangesAsync());
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.archiving_moves_every_tag_type_on_the_stream")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task archiving_moves_every_tag_type_on_the_stream(DcbStorageMode mode)
     {
-        configure(mode);
+        configure_6078(mode);
         var tag = new Bug6035TagId(Guid.NewGuid());
         var other = new Bug6035OtherTag("other-" + Guid.NewGuid().ToString("N"));
         var streamId = await startStream(null, new Bug6035Happened("one"), tag, other);
@@ -174,16 +165,16 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
 
         await archive(streamId);
 
-        boundary.AppendOne(tagged(decision, new Bug6035Happened("two"), other));
+        boundary.AppendOne(tagged_6078(decision, new Bug6035Happened("two"), other));
         await Should.ThrowAsync<DcbConcurrencyException>(() => decision.SaveChangesAsync());
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.archiving_leaves_a_boundary_over_another_tag_value_alone")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task archiving_leaves_a_boundary_over_another_tag_value_alone(DcbStorageMode mode)
     {
-        configure(mode);
+        configure_6078(mode);
         var archived = new Bug6035TagId(Guid.NewGuid());
         var untouched = new Bug6035TagId(Guid.NewGuid());
         var streamId = await startStream(null, new Bug6035Happened("one"), archived);
@@ -194,16 +185,16 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
 
         await archive(streamId);
 
-        boundary.AppendOne(tagged(decision, new Bug6035Happened("two"), untouched));
+        boundary.AppendOne(tagged_6078(decision, new Bug6035Happened("two"), untouched));
         await decision.SaveChangesAsync();
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.under_conjoined_tenancy_only_the_archived_tenant_moves")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task under_conjoined_tenancy_only_the_archived_tenant_moves(DcbStorageMode mode)
     {
-        configure(mode, tenancy: TenancyStyle.Conjoined);
+        configure_6078(mode, tenancy: TenancyStyle.Conjoined);
         var tag = new Bug6035TagId(Guid.NewGuid());
         var redStream = await startStream("red", new Bug6035Happened("one"), tag);
         await startStream("blue", new Bug6035Happened("one"), tag);
@@ -215,17 +206,17 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
 
         await archive(redStream, "red");
 
-        blueBoundary.AppendOne(tagged(blue, new Bug6035Happened("two"), tag));
+        blueBoundary.AppendOne(tagged_6078(blue, new Bug6035Happened("two"), tag));
         await blue.SaveChangesAsync();
 
-        redBoundary.AppendOne(tagged(red, new Bug6035Happened("two"), tag));
+        redBoundary.AppendOne(tagged_6078(red, new Bug6035Happened("two"), tag));
         await Should.ThrowAsync<DcbConcurrencyException>(() => red.SaveChangesAsync());
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.archiving_an_untagged_stream_still_works")]
     public async Task archiving_an_untagged_stream_still_works()
     {
-        configure(DcbStorageMode.TagTables);
+        configure_6078(DcbStorageMode.TagTables);
         var streamId = await startStream(null, new Bug6035Happened("plain"));
 
         await archive(streamId);
@@ -235,7 +226,7 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
         (await query.Events.FetchStreamStateAsync(streamId))!.IsArchived.ShouldBeFalse();
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.a_boundary_conflicts_with_a_tag_assigned_to_events_it_did_not_read")]
     [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValue, false)]
     [InlineData(DcbStorageMode.HStore, DcbConflictScope.TagValue, false)]
     [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValueAndEventType, true)]
@@ -243,7 +234,7 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
     public async Task a_boundary_conflicts_with_a_tag_assigned_to_events_it_did_not_read(DcbStorageMode mode,
         DcbConflictScope scope, bool byEventType)
     {
-        configure(mode, scope);
+        configure_6078(mode, scope);
         var tag = new Bug6035TagId(Guid.NewGuid());
         await startStream(null, new Bug6035Happened("one"), tag);
         var untagged = await startStream(null, new Bug6035Happened("one"));
@@ -258,16 +249,16 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
             await assign.SaveChangesAsync();
         }
 
-        boundary.AppendOne(tagged(decision, new Bug6035Happened("two"), tag));
+        boundary.AppendOne(tagged_6078(decision, new Bug6035Happened("two"), tag));
         await Should.ThrowAsync<DcbConcurrencyException>(() => decision.SaveChangesAsync());
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.a_boundary_over_a_tag_nothing_carried_conflicts_with_its_first_assignment")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task a_boundary_over_a_tag_nothing_carried_conflicts_with_its_first_assignment(DcbStorageMode mode)
     {
-        configure(mode);
+        configure_6078(mode);
         var tag = new Bug6035TagId(Guid.NewGuid());
         var untagged = await startStream(null, new Bug6035Happened("one"));
 
@@ -281,16 +272,16 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
             await assign.SaveChangesAsync();
         }
 
-        boundary.AppendOne(tagged(decision, new Bug6035Happened("two"), tag));
+        boundary.AppendOne(tagged_6078(decision, new Bug6035Happened("two"), tag));
         await Should.ThrowAsync<DcbConcurrencyException>(() => decision.SaveChangesAsync());
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.an_assignment_that_matches_nothing_writes_no_row")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task an_assignment_that_matches_nothing_writes_no_row(DcbStorageMode mode)
     {
-        configure(mode);
+        configure_6078(mode);
         var tag = new Bug6035TagId(Guid.NewGuid());
         var nobody = Guid.NewGuid();
 
@@ -303,7 +294,7 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
         (await rowsAsync(tag.Value)).ShouldBe(0);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.a_boundary_that_read_a_deleted_stream_conflicts")]
     [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValue, false)]
     [InlineData(DcbStorageMode.HStore, DcbConflictScope.TagValue, false)]
     [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValueAndEventType, true)]
@@ -311,7 +302,7 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
     public async Task a_boundary_that_read_a_deleted_stream_conflicts(DcbStorageMode mode, DcbConflictScope scope,
         bool byEventType)
     {
-        configure(mode, scope);
+        configure_6078(mode, scope);
         var tag = new Bug6035TagId(Guid.NewGuid());
         var doomed = await startStream(null, new Bug6035Happened("one"), tag);
         await startStream(null, new Bug6035Happened("one"), tag);
@@ -322,16 +313,16 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
 
         await theStore.Advanced.Clean.DeleteSingleEventStreamAsync(doomed);
 
-        boundary.AppendOne(tagged(decision, new Bug6035Happened("two"), tag));
+        boundary.AppendOne(tagged_6078(decision, new Bug6035Happened("two"), tag));
         await Should.ThrowAsync<DcbConcurrencyException>(() => decision.SaveChangesAsync());
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.deleting_a_stream_takes_the_rows_of_tags_no_other_stream_carries")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task deleting_a_stream_takes_the_rows_of_tags_no_other_stream_carries(DcbStorageMode mode)
     {
-        configure(mode, DcbConflictScope.TagValueAndEventType);
+        configure_6078(mode, DcbConflictScope.TagValueAndEventType);
         var mine = new Bug6035TagId(Guid.NewGuid());
         var shared = new Bug6035OtherTag("shared-" + Guid.NewGuid().ToString("N"));
         var doomed = await startStream(null, new Bug6035Happened("one"), mine, shared);
@@ -349,19 +340,19 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
         (await query.Events.FetchStreamAsync(survivor)).Count.ShouldBe(1);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.deleting_a_stream_in_one_tenant_leaves_the_other_tenant_alone")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task deleting_a_stream_in_one_tenant_leaves_the_other_tenant_alone(DcbStorageMode mode)
     {
-        configure(mode, tenancy: TenancyStyle.Conjoined);
+        configure_6078(mode, tenancy: TenancyStyle.Conjoined);
         var tag = new Bug6035TagId(Guid.NewGuid());
         var streamId = Guid.NewGuid();
 
         foreach (var tenant in new[] { "red", "blue" })
         {
             await using var session = theStore.LightweightSession(tenant);
-            session.Events.StartStream(streamId, tagged(session, new Bug6035Happened("one"), tag));
+            session.Events.StartStream(streamId, tagged_6078(session, new Bug6035Happened("one"), tag));
             await session.SaveChangesAsync();
         }
 
@@ -372,29 +363,29 @@ public class Bug_6078_operations_move_dcb_tag_versions: OneOffConfigurationsCont
 
         await theStore.Advanced.Clean.DeleteSingleEventStreamAsync(streamId, "red");
 
-        blueBoundary.AppendOne(tagged(blue, new Bug6035Happened("two"), tag));
+        blueBoundary.AppendOne(tagged_6078(blue, new Bug6035Happened("two"), tag));
         await blue.SaveChangesAsync();
 
-        redBoundary.AppendOne(tagged(red, new Bug6035Happened("two"), tag));
+        redBoundary.AppendOne(tagged_6078(red, new Bug6035Happened("two"), tag));
         await Should.ThrowAsync<DcbConcurrencyException>(() => red.SaveChangesAsync());
 
         await using var query = theStore.QuerySession("blue");
         (await query.Events.FetchStreamStateAsync(streamId)).ShouldNotBeNull();
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.deleting_a_stream_without_a_tenant_deletes_it_in_every_tenant")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task deleting_a_stream_without_a_tenant_deletes_it_in_every_tenant(DcbStorageMode mode)
     {
-        configure(mode, tenancy: TenancyStyle.Conjoined);
+        configure_6078(mode, tenancy: TenancyStyle.Conjoined);
         var tag = new Bug6035TagId(Guid.NewGuid());
         var streamId = Guid.NewGuid();
 
         foreach (var tenant in new[] { "red", "blue" })
         {
             await using var session = theStore.LightweightSession(tenant);
-            session.Events.StartStream(streamId, tagged(session, new Bug6035Happened("one"), tag));
+            session.Events.StartStream(streamId, tagged_6078(session, new Bug6035Happened("one"), tag));
             await session.SaveChangesAsync();
         }
 

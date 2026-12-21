@@ -17,11 +17,11 @@ namespace EventSourcingTests.Dcb;
 ///     <c>DeleteSingleEventStreamAsync(id)</c> with no tenant, which is what <c>CompositeDocumentCleaner</c> runs
 ///     against every database, has to find them by stream alone.
 /// </summary>
-public class Bug_6087_delete_stream_without_a_tenant_in_a_database_per_tenant_store: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private const string Tenant = "bug6087";
 
-    private void configure(DcbStorageMode mode)
+    private void configure_6087(DcbStorageMode mode)
     {
         StoreOptions(opts =>
         {
@@ -45,25 +45,16 @@ public class Bug_6087_delete_stream_without_a_tenant_in_a_database_per_tenant_st
         return streamId;
     }
 
-    private async Task<long> scalarAsync(string sql)
-    {
-        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
-        await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        return Convert.ToInt64(await cmd.ExecuteScalarAsync());
-    }
-
     // Every row holding the value, the per-event-type versions included
     private Task<long> rowsAsync(object tagValue)
         => scalarAsync($"select count(*) from {SchemaName}.mt_dcb_tag_version where tag_value = '{tagValue}'");
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6087_delete_stream_without_a_tenant_in_a_database_per_tenant_store.deleting_a_stream_without_a_tenant_takes_the_rows_no_other_stream_carries")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task deleting_a_stream_without_a_tenant_takes_the_rows_no_other_stream_carries(DcbStorageMode mode)
     {
-        configure(mode);
+        configure_6087(mode);
         var mine = new Bug6035TagId(Guid.NewGuid());
         var shared = new Bug6035OtherTag("shared-" + Guid.NewGuid().ToString("N"));
         var doomed = await startStream(new Bug6035Happened("one"), mine, shared);

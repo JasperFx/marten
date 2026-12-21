@@ -11,9 +11,9 @@ using Xunit;
 
 namespace DocumentDbTests.Writing.Identity.Sequences;
 
-public class Bug_255_Hilo_table_being_erroneously_recreated : BugIntegrationContext
+public partial class hilo_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Writing.Identity.Sequences.Bug_255_Hilo_table_being_erroneously_recreated.only_generated_once_default_connection_string_schema")]
     public async Task only_generated_once_default_connection_string_schema()
     {
         var logger = new DdlLogger();
