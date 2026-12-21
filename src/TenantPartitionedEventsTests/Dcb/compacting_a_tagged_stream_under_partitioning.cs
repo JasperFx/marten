@@ -22,25 +22,24 @@ namespace TenantPartitionedEventsTests.Dcb;
 ///     the tag delete has to carry the tenant predicate as well, or compacting one tenant's stream deletes
 ///     another tenant's tag rows.
 /// </summary>
-public class compacting_a_tagged_stream_under_partitioning: PartitionedStoreContext
+public class compacting_a_tagged_stream_under_partitioning: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_compact_tags";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public compacting_a_tagged_stream_under_partitioning(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Events.AddEventType<TaggedCompactProbeEvent>();
-        opts.Events.RegisterTagType<CompactProbeTag>("compact_probe");
     }
+
+    private readonly string _alpha = NewTenant("alpha");
+    private readonly string _beta = NewTenant("beta");
 
     [Fact]
     public async Task compacting_one_tenants_tagged_stream_leaves_another_tenants_tag_rows_alone()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var streamId = Guid.NewGuid();
         var tag = new CompactProbeTag("probe-" + Guid.NewGuid().ToString("N"));
 
-        foreach (var tenant in new[] { "alpha", "beta" })
+        foreach (var tenant in new[] { _alpha, _beta })
         {
             await using var session = Store.LightweightSession(tenant);
             var events = Enumerable.Range(0, 3).Select(_ =>
@@ -55,30 +54,30 @@ public class compacting_a_tagged_stream_under_partitioning: PartitionedStoreCont
         }
 
         // The collision this test depends on: both tenants' streams are seq_id 1..3
-        (await sequencesOf(streamId, "alpha")).ShouldBe(await sequencesOf(streamId, "beta"));
+        (await sequencesOf(streamId, _alpha)).ShouldBe(await sequencesOf(streamId, _beta));
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             await session.Events.CompactStreamAsync<TaggedCompactProbeAggregate>(streamId);
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        (await countTagRows(tag.Value, "alpha")).ShouldBe(1);
-        (await countTagRows(tag.Value, "beta")).ShouldBe(3, "compacting alpha's stream must leave beta's tag rows alone");
+        (await countTagRows(tag.Value, _alpha)).ShouldBe(1);
+        (await countTagRows(tag.Value, _beta)).ShouldBe(3, "compacting alpha's stream must leave beta's tag rows alone");
 
-        await using var query = Store.QuerySession("beta");
+        await using var query = Store.QuerySession(_beta);
         (await query.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken)).Count.ShouldBe(3);
     }
 
     [Fact]
     public async Task deleting_all_of_a_tenants_data_takes_its_tag_rows()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var streamId = Guid.NewGuid();
         var tag = new CompactProbeTag("probe-" + Guid.NewGuid().ToString("N"));
 
-        foreach (var tenant in new[] { "alpha", "beta" })
+        foreach (var tenant in new[] { _alpha, _beta })
         {
             await using var session = Store.LightweightSession(tenant);
             var e = session.Events.BuildEvent(new TaggedCompactProbeEvent());
@@ -87,10 +86,10 @@ public class compacting_a_tagged_stream_under_partitioning: PartitionedStoreCont
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        await Store.Advanced.DeleteAllTenantDataAsync("alpha", CancellationToken.None);
+        await Store.Advanced.DeleteAllTenantDataAsync(_alpha, CancellationToken.None);
 
-        (await countTagRows(tag.Value, "alpha")).ShouldBe(0);
-        (await countTagRows(tag.Value, "beta")).ShouldBe(1);
+        (await countTagRows(tag.Value, _alpha)).ShouldBe(0);
+        (await countTagRows(tag.Value, _beta)).ShouldBe(1);
     }
 
     private async Task<long[]> sequencesOf(Guid streamId, string tenantId)

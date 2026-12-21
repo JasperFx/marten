@@ -42,28 +42,20 @@ namespace TenantPartitionedEventsTests.Projections;
 /// </para>
 ///
 /// <para>
-/// Own-store because <see cref="ExternalAccountLinkProjection"/> +
-/// <see cref="CustomerBillingProjection"/> register two projections that
-/// would change the shared fixture's projection set for every sibling test.
+/// <see cref="ExternalAccountLinkProjection"/> + <see cref="CustomerBillingProjection"/>
+/// are registered on the <see cref="SharedPartitionedFixture"/> store, so the
+/// Guid/string partitioned fixtures' projection sets stay as they are. Both
+/// handle only this file's event types.
 /// </para>
 /// </summary>
-public class custom_aggregate_grouper_per_tenant : PartitionedStoreContext
+public class custom_aggregate_grouper_per_tenant: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_grouper";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public custom_aggregate_grouper_per_tenant(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Events.AddEventType<CustomerRegistered>();
-        opts.Events.AddEventType<CustomerLinkedToExternalAccount>();
-        opts.Events.AddEventType<ShippingLabelCreated>();
-
-        // Inline lookup: external-account-id -> customer-id (string-keyed
-        // since ExternalAccountId is the natural identity).
-        opts.Projections.Add<ExternalAccountLinkProjection>(ProjectionLifecycle.Inline);
-        // Inline billing: uses the custom grouper to fan ShippingLabelCreated
-        // out to the matching customer via the link table.
-        opts.Projections.Add<CustomerBillingProjection>(ProjectionLifecycle.Inline);
     }
+
+    private readonly string _alpha = NewTenant("alpha");
+    private readonly string _beta = NewTenant("beta");
 
     [Fact]
     public async Task grouper_lookup_resolves_only_to_same_tenant_link_docs()
@@ -74,20 +66,20 @@ public class custom_aggregate_grouper_per_tenant : PartitionedStoreContext
         // beta's link doc and route beta's shipping events to alpha's customer
         // (or vice versa). The pin: each tenant's billing metrics reflect ONLY
         // its own customer's shipping events.
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         const string sharedExternalId = "ACME-PRO";
         var alphaCustomer = Guid.NewGuid();
         var betaCustomer = Guid.NewGuid();
 
         // alpha: register customer, link to ACME-PRO, send 3 shipping labels.
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream(alphaCustomer, new CustomerRegistered(alphaCustomer, "Alpha Inc"));
             session.Events.Append(alphaCustomer, new CustomerLinkedToExternalAccount(alphaCustomer, sharedExternalId));
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             var labelStream = Guid.NewGuid();
             session.Events.StartStream(labelStream,
@@ -99,13 +91,13 @@ public class custom_aggregate_grouper_per_tenant : PartitionedStoreContext
 
         // beta: register a DIFFERENT customer, link to the SAME external id,
         // send 5 shipping labels.
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             session.Events.StartStream(betaCustomer, new CustomerRegistered(betaCustomer, "Beta LLC"));
             session.Events.Append(betaCustomer, new CustomerLinkedToExternalAccount(betaCustomer, sharedExternalId));
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             var labelStream = Guid.NewGuid();
             session.Events.StartStream(labelStream,
@@ -120,13 +112,13 @@ public class custom_aggregate_grouper_per_tenant : PartitionedStoreContext
         // Read each tenant's billing doc using a tenant-scoped query. The
         // billing metric is multi-tenanted (per AllDocumentsAreMultiTenanted),
         // so each tenant sees only its own row keyed by its own customer id.
-        await using var alphaQuery = Store.QuerySession("alpha");
+        await using var alphaQuery = Store.QuerySession(_alpha);
         var alphaBilling = await alphaQuery.LoadAsync<CustomerBillingMetrics>(alphaCustomer, TestContext.Current.CancellationToken);
         alphaBilling.ShouldNotBeNull("alpha's grouper must have routed alpha's labels to alpha's customer");
         alphaBilling!.ShippingLabels.ShouldBe(3,
             "alpha appended 3 labels — beta's 5 must not bleed in via shared external id");
 
-        await using var betaQuery = Store.QuerySession("beta");
+        await using var betaQuery = Store.QuerySession(_beta);
         var betaBilling = await betaQuery.LoadAsync<CustomerBillingMetrics>(betaCustomer, TestContext.Current.CancellationToken);
         betaBilling.ShouldNotBeNull("beta's grouper must have routed beta's labels to beta's customer");
         betaBilling!.ShippingLabels.ShouldBe(5,
@@ -139,16 +131,16 @@ public class custom_aggregate_grouper_per_tenant : PartitionedStoreContext
         // Sibling pin: the billing doc itself is partitioned per tenant (it's
         // a multi-tenanted doc). Querying tenant B with tenant A's customer id
         // must return null — no doc visibility across tenant slots.
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var alphaCustomer = Guid.NewGuid();
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream(alphaCustomer, new CustomerRegistered(alphaCustomer, "Alpha Inc"));
             session.Events.Append(alphaCustomer, new CustomerLinkedToExternalAccount(alphaCustomer, "EXT-A"));
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             var labelStream = Guid.NewGuid();
             session.Events.StartStream(labelStream, new ShippingLabelCreated("EXT-A"));
@@ -156,14 +148,14 @@ public class custom_aggregate_grouper_per_tenant : PartitionedStoreContext
         }
 
         // Pin from alpha's own session: doc exists.
-        await using (var alphaQuery = Store.QuerySession("alpha"))
+        await using (var alphaQuery = Store.QuerySession(_alpha))
         {
             (await alphaQuery.LoadAsync<CustomerBillingMetrics>(alphaCustomer, TestContext.Current.CancellationToken)).ShouldNotBeNull();
         }
 
         // Pin from beta's session: alpha's customer id finds nothing — the
         // billing doc is in alpha's tenant slot, beta's tenant slot is empty.
-        await using (var betaQuery = Store.QuerySession("beta"))
+        await using (var betaQuery = Store.QuerySession(_beta))
         {
             (await betaQuery.LoadAsync<CustomerBillingMetrics>(alphaCustomer, TestContext.Current.CancellationToken))
                 .ShouldBeNull("alpha's billing doc must not be visible to beta — tenant slot isolation");
