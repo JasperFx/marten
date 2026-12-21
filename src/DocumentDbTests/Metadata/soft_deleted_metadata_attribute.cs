@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Threading.Tasks;
 using Marten;
@@ -22,8 +23,15 @@ public class Bug6194SoftDeletedDoc
 ///     #6194: the attribute for mt_deleted is a class named IsSoftDeletedMetadataAttributeAttribute, so it had to be
 ///     written [IsSoftDeletedMetadataAttribute]. [SoftDeletedMetadata] is the correctly named form.
 /// </summary>
-public class soft_deleted_metadata_attribute: BugIntegrationContext
+public class soft_deleted_metadata_attribute: IntegrationContext
 {
+    public soft_deleted_metadata_attribute(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Bug6194SoftDeletedDoc)];
+
     [Fact]
     public void maps_the_member_to_mt_deleted()
     {
@@ -35,7 +43,6 @@ public class soft_deleted_metadata_attribute: BugIntegrationContext
     [Fact]
     public async Task fills_the_member_on_load()
     {
-        StoreOptions(_ => { });
 
         await theStore.Advanced.Clean.DeleteDocumentsByTypeAsync(typeof(Bug6194SoftDeletedDoc));
 

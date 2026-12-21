@@ -7,8 +7,12 @@ using Xunit;
 
 namespace DocumentDbTests.Concurrency;
 
-public class long_versioned_revisioning: OneOffConfigurationsContext
+public class long_versioned_revisioning: IntegrationContext
 {
+    public long_versioned_revisioning(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public void infer_numeric_revisioning_from_ILongVersioned()
     {

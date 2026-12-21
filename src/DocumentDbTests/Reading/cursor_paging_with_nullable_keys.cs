@@ -20,8 +20,15 @@ public class NullableKeyDoc
     public string Name { get; set; }
 }
 
-public class cursor_paging_with_nullable_keys: OneOffConfigurationsContext
+public class cursor_paging_with_nullable_keys: IntegrationContext
 {
+    public cursor_paging_with_nullable_keys(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(NullableKeyDoc)];
+
     public static IEnumerable<object[]> Layouts()
     {
         // Each layout is the leading key per row, null where the row holds no value.

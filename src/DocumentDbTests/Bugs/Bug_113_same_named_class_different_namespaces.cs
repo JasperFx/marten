@@ -6,8 +6,12 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs
 {
-    public class Bug_113_same_named_class_different_namespaces: BugIntegrationContext
+    public class Bug_113_same_named_class_different_namespaces: IntegrationContext
     {
+        public Bug_113_same_named_class_different_namespaces(DefaultStoreFixture fixture): base(fixture)
+        {
+        }
+
         #region sample_can_select_from_the_same_table
         [Fact]
         public async Task can_select_from_the_same_table()

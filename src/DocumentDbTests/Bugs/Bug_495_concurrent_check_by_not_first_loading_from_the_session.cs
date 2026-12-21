@@ -10,8 +10,12 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_495_concurrent_check_by_not_first_loading_from_the_session: BugIntegrationContext
+public class Bug_495_concurrent_check_by_not_first_loading_from_the_session: IntegrationContext
 {
+    public Bug_495_concurrent_check_by_not_first_loading_from_the_session(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [UseOptimisticConcurrency][DocumentAlias("foo")]
     public class Foo
     {

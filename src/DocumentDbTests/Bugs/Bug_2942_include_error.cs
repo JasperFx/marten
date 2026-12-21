@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 #nullable enable
 using System;
 using System.Threading.Tasks;
@@ -7,8 +8,15 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_2942_include_error : BugIntegrationContext
+public class Bug_2942_include_error: IntegrationContext
 {
+    public Bug_2942_include_error(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(DocumentA), typeof(DocumentB)];
+
     public record DocumentA(Guid Id, string DetailA);
     public record DocumentB(Guid Id, string DetailB);
 

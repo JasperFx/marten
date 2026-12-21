@@ -16,8 +16,12 @@ public class TypeA { }
 
 public class TypeB { }
 
-public class ability_to_persist_generic_types: BugIntegrationContext
+public class ability_to_persist_generic_types: IntegrationContext
 {
+    public ability_to_persist_generic_types(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task can_persist_and_load_generic_types()
     {
@@ -35,8 +39,12 @@ public class ability_to_persist_generic_types: BugIntegrationContext
     }
 }
 
-public class ability_to_persist_nested_generic_types: BugIntegrationContext
+public class ability_to_persist_nested_generic_types: IntegrationContext
 {
+    public ability_to_persist_nested_generic_types(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task can_persist_and_load_generic_types()
     {

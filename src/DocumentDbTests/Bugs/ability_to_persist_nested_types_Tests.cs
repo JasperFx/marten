@@ -8,8 +8,12 @@ using Xunit;
 namespace DocumentDbTests.Bugs;
 
 // This was to address GH-86
-public class ability_to_persist_nested_types_Tests: BugIntegrationContext
+public class ability_to_persist_nested_types_Tests: IntegrationContext
 {
+    public ability_to_persist_nested_types_Tests(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task can_persist_and_load_nested_types()
     {
