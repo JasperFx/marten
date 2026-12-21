@@ -105,7 +105,7 @@ pool exhaustion is no longer retried there either, which is a deliberate trade o
 in 50-350 ms against the four-timeouts-instead-of-one behavior that ambiguity was buying.
 :::
 
-### A transaction the caller owns is never retried <Badge type="tip" text="10.5.1" /> <Badge type="warning" text="behavior change" />
+### A transaction the caller owns is never retried <Badge type="tip" text="10.5.1" /> <Badge type="warning" text="behavior change" /> {#a-transaction-the-caller-owns-is-never-retried}
 
 A replay needs a fresh transaction. When the session runs inside a transaction that belongs to you, through
 `SessionOptions.ForTransaction(transaction)` or an ambient `TransactionScope`

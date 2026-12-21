@@ -708,7 +708,7 @@ limits are all in [Single Tag Projections](/events/projections/single-tag-projec
 
 ### Identity-less Boundary Aggregates
 
-`StudentCourseEnrollment` above carries a single-stream `Id`, so it doubles as an ordinary aggregate. A **pure boundary aggregate** has no single-stream identity at all — it exists only as the projection of the events selected by a tag query, spanning many streams. Mark such a type with `[BoundaryAggregate]` so the source generator still emits a dispatcher for it even though it has no `Id` property and no `[AggregateIdentity]`, or let the generator infer it from how you use it (see [below](#inferred-boundary-aggregates)):
+`StudentCourseEnrollment` above carries a single-stream `Id`, so it doubles as an ordinary aggregate. A **pure boundary aggregate** has no single-stream identity at all — it exists only as the projection of the events selected by a tag query, spanning many streams. Mark such a type with `[BoundaryAggregate]` so the source generator still emits a dispatcher for it even though it has no `Id` property and no `[AggregateIdentity]`, or let the generator infer it from how you use it (see [Inferred Boundary Aggregates](#inferred-boundary-aggregates) below):
 
 <!-- snippet: sample_marten_dcb_boundary_aggregate -->
 <a id='snippet-sample_marten_dcb_boundary_aggregate'></a>
@@ -734,7 +734,7 @@ Register its tag types with `RegisterTagType<...>()`, and do **not** add a `Live
 
 `ForAggregate<T>()` isn't required to read or decide by tags. What it decides is which stream an event appended through the boundary lands on: the stream named by the first `ForAggregate` tag, or a new stream for every event when no tag has one. See [Tag Routing](#tag-routing).
 
-### Inferred Boundary Aggregates <Badge type="tip" text="10.5.1" />
+### Inferred Boundary Aggregates <Badge type="tip" text="10.5.1" /> {#inferred-boundary-aggregates}
 
 The `[BoundaryAggregate]` marker isn't needed when the aggregate's own assembly uses the type as a boundary. The
 JasperFx source generator (JasperFx 3.34) treats an identity-less aggregate as a boundary aggregate when that assembly
