@@ -122,7 +122,7 @@ the replay's `in_failed_sql_transaction` (25P02) failure instead of the deadlock
 shouldAutoCommit: true)`: Marten commits that transaction for you, but it is still yours, and Marten cannot start
 another in its place.
 
-Relatedly, the default write policy never retries a `SessionTransactionUnusableException`, whatever failure made the
+The default write policy also never retries a `SessionTransactionUnusableException`, whatever failure made the
 transaction unusable.
 
 ## Handle a timeout outside Marten
