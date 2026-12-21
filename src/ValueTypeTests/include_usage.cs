@@ -10,8 +10,15 @@ using Vogen;
 
 namespace ValueTypeTests;
 
-public class include_usage : OneOffConfigurationsContext
+public class include_usage: IntegrationContext
 {
+    public include_usage(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Class), typeof(Teacher), typeof(Grade)];
+
     #region sample_include_a_single_reference_with_strong_identifier
 
     [Fact]

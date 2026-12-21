@@ -5,8 +5,12 @@ using Shouldly;
 
 namespace ValueTypeTests;
 
-public class using_in_batch_queries : OneOffConfigurationsContext
+public class using_in_batch_queries: IntegrationContext
 {
+    public using_in_batch_queries(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task load_one_at_a_time()
     {

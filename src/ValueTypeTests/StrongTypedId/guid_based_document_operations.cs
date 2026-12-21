@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -11,8 +12,15 @@ using Vogen;
 
 namespace ValueTypeTests.StrongTypedId;
 
-public class guid_id_document_operations : OneOffConfigurationsContext
+public class guid_id_document_operations: IntegrationContext
 {
+    public guid_id_document_operations(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Invoice2)];
+
 
     [Fact]
     public void store_document_will_assign_the_identity()
@@ -265,8 +273,15 @@ public class Invoice3
     public string Name { get; set; }
 }
 
-public class guid_id_document_operations_with_non_nullable_identifier : OneOffConfigurationsContext
+public class guid_id_document_operations_with_non_nullable_identifier: IntegrationContext
 {
+    public guid_id_document_operations_with_non_nullable_identifier(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Invoice3)];
+
 
     [Fact]
     public void store_document_will_assign_the_identity()

@@ -7,8 +7,12 @@ using Shouldly;
 
 namespace ValueTypeTests.StrongTypedId;
 
-public class check_exists_with_strong_typed_ids: OneOffConfigurationsContext
+public class check_exists_with_strong_typed_ids: IntegrationContext
 {
+    public check_exists_with_strong_typed_ids(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task check_exists_with_guid_strong_typed_id_hit()
     {
