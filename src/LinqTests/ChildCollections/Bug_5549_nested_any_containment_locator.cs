@@ -20,8 +20,15 @@ namespace LinqTests.ChildCollections;
 ///     <c>d.data -&gt; 'Threes' @&gt; '[{"Twos":[...]}]'</c>: valid SQL against a column that does not
 ///     exist on the document, matching nothing and raising no error.
 /// </remarks>
-public class Bug_5549_nested_any_containment_locator: OneOffConfigurationsContext
+public class Bug_5549_nested_any_containment_locator: IntegrationContext
 {
+    public Bug_5549_nested_any_containment_locator(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Deep1)];
+
     private readonly Deep1 _redBillA = new()
     {
         Name = "red-bill-A",

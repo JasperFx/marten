@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 ﻿using System;
 using System.Linq;
 using System.Linq.Expressions;
@@ -32,8 +33,15 @@ public class FindUserBug1886ByNameQuery : ICompiledQuery<UserBug1886, UserBug188
     }
 }
 
-public class Bug_1886_compiled_query_value_retention: BugIntegrationContext
+public class Bug_1886_compiled_query_value_retention: IntegrationContext
 {
+    public Bug_1886_compiled_query_value_retention(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(UserBug1886)];
+
     [Fact]
     public async Task Should_be_able_to_run_query_multiple_times()
     {

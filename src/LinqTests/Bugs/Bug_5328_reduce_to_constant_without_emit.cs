@@ -21,8 +21,15 @@ namespace LinqTests.Bugs;
 // The common shapes are now walked reflectively instead. These tests pin the shapes that must be
 // evaluated WITHOUT emitting (the AOT contract), the shapes that must still fall through to FEC,
 // and that the values that come out are the same either way.
-public class Bug_5328_reduce_to_constant_without_emit: BugIntegrationContext
+public class Bug_5328_reduce_to_constant_without_emit: IntegrationContext
 {
+    public Bug_5328_reduce_to_constant_without_emit(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Bug5328Doc)];
+
     private static readonly string StaticField = "static-field";
     private static string StaticProperty => "static-property";
 

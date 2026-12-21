@@ -10,8 +10,15 @@ using Shouldly;
 
 namespace LinqTests.Bugs;
 
-public class Bug_4169_compiled_query_ilike_escape : BugIntegrationContext
+public class Bug_4169_compiled_query_ilike_escape: IntegrationContext
 {
+    public Bug_4169_compiled_query_ilike_escape(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(IlikeEscapeDocument)];
+
     public record IlikeEscapeDocument(Guid Id, string DisplayName);
 
     // Separate compiled query types per test to guarantee each triggers fresh code generation

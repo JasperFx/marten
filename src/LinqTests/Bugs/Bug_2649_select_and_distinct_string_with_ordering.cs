@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -9,8 +10,15 @@ using Shouldly;
 
 namespace LinqTests.Bugs;
 
-public class Bug_2649_select_and_distinct_string_with_ordering : BugIntegrationContext
+public class Bug_2649_select_and_distinct_string_with_ordering: IntegrationContext
 {
+    public Bug_2649_select_and_distinct_string_with_ordering(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Target)];
+
     [Fact]
     public async Task can_query_with_this_combination()
     {

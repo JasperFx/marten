@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Marten;
@@ -6,8 +8,15 @@ using Marten.Testing.Documents;
 using Marten.Testing.Harness;
 namespace LinqTests.Bugs;
 
-public class Bug_3087_using_JsonPath_with_MatchesSql : BugIntegrationContext
+public class Bug_3087_using_JsonPath_with_MatchesSql: IntegrationContext
 {
+    public Bug_3087_using_JsonPath_with_MatchesSql(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Target)];
+
 
     [Fact]
     public async Task can_use_json_path_operations()

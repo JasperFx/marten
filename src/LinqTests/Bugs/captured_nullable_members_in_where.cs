@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Linq.Expressions;
@@ -15,8 +16,15 @@ namespace LinqTests.Bugs;
 // `captured.HasValue` or `captured.Value`. The reflective walk (#5328) evaluates the field first, and
 // an empty Nullable<T> boxes to null, which leaves its getters without a target. Both members are read
 // from the boxed value; the populated cases pin that the same path still returns the right values.
-public class captured_nullable_members_in_where: BugIntegrationContext
+public class captured_nullable_members_in_where: IntegrationContext
 {
+    public captured_nullable_members_in_where(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(CapturedNullableDoc)];
+
     [Fact]
     public void has_value_of_an_empty_captured_nullable_is_false()
     {

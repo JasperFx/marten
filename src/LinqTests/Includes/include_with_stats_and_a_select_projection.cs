@@ -16,8 +16,15 @@ namespace LinqTests.Includes;
 /// clause, emitting a second count(*) over() against a temp table the inner statement's Take() had
 /// already truncated. The count came back as the size of the page.
 /// </summary>
-public class include_with_stats_and_a_select_projection: OneOffConfigurationsContext
+public class include_with_stats_and_a_select_projection: IntegrationContext
 {
+    public include_with_stats_and_a_select_projection(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Folder)];
+
     public enum SessionKind
     {
         Query,
@@ -106,7 +113,6 @@ public class include_with_stats_and_a_select_projection: OneOffConfigurationsCon
 
     private async Task seedAsync()
     {
-        StoreOptions(_ => { });
 
         var folders = Enumerable.Range(1, 3)
             .Select(i => new Folder { Id = Guid.NewGuid(), Name = "Invoices", Sort = i })

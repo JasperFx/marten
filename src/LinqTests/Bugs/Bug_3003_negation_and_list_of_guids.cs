@@ -7,8 +7,15 @@ using Marten.Testing.Harness;
 
 namespace LinqTests.Bugs;
 
-public class Bug_3003_negation_and_list_of_guids : BugIntegrationContext
+public class Bug_3003_negation_and_list_of_guids: IntegrationContext
 {
+    public Bug_3003_negation_and_list_of_guids(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(SimpleRecord)];
+
     public record SimpleRecord(Guid Id);
 
     [Fact]

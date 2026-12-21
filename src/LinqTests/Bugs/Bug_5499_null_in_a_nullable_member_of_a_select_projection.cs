@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 #nullable enable
 using System;
 using System.Linq;
@@ -9,8 +10,15 @@ using Xunit;
 
 namespace LinqTests.Bugs;
 
-public class Bug_5499_null_in_a_nullable_member_of_a_select_projection: BugIntegrationContext
+public class Bug_5499_null_in_a_nullable_member_of_a_select_projection: IntegrationContext
 {
+    public Bug_5499_null_in_a_nullable_member_of_a_select_projection(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Period5499)];
+
     [Fact]
     public async Task a_stored_null_in_a_nullable_value_type_stays_in_the_projection()
     {

@@ -8,8 +8,15 @@ using Shouldly;
 
 namespace LinqTests.Bugs;
 
-public class Bug_4282_is_one_of_against_string_list: OneOffConfigurationsContext
+public class Bug_4282_is_one_of_against_string_list: IntegrationContext
 {
+    public Bug_4282_is_one_of_against_string_list(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Issue4282Target)];
+
     [Fact]
     public async Task can_query_string_list_with_is_one_of_against_runtime_list()
     {

@@ -7,8 +7,15 @@ using Marten.Testing.Harness;
 using Shouldly;
 namespace LinqTests.Bugs;
 
-public class Bug_3030_nested_array_queries : BugIntegrationContext
+public class Bug_3030_nested_array_queries: IntegrationContext
 {
+    public Bug_3030_nested_array_queries(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(RootObject)];
+
     public sealed record NestedObject2(List<Guid> MyPileOfGuids);
     public sealed record NestedObject1(List<NestedObject2> NestedObject2s);
     public sealed record RootObject(Guid Id, NestedObject1 NestedObject);

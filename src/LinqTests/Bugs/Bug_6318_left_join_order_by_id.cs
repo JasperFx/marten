@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 #nullable enable
 using System;
 using System.Linq;
@@ -26,8 +27,15 @@ public sealed record Bug6318TouchRow(string Code, string By);
 public sealed record Bug6318EventRow(string Code, Guid EventId);
 
 // #6318: ordering joined rows by a side's Id referenced <cte>.id, a column the side's CTE did not select
-public class Bug_6318_left_join_order_by_id: BugIntegrationContext
+public class Bug_6318_left_join_order_by_id: IntegrationContext
 {
+    public Bug_6318_left_join_order_by_id(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Bug6318Item)];
+
     private Bug6318Item[] _items = null!;
     private IQuerySession _query = null!;
 

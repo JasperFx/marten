@@ -31,8 +31,12 @@ namespace LinqTests.Bugs;
 ///     </list>
 ///     Every query here runs twice with different values, because the first run always looks right.
 /// </summary>
-public class Bug_5711_compiled_query_parameter_binding: BugIntegrationContext
+public class Bug_5711_compiled_query_parameter_binding: IntegrationContext
 {
+    public Bug_5711_compiled_query_parameter_binding(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     public class Ticket
     {
         public Guid Id { get; set; }
@@ -162,7 +166,6 @@ public class Bug_5711_compiled_query_parameter_binding: BugIntegrationContext
 
     private async Task seedAsync()
     {
-        StoreOptions(_ => { });
         await theStore.Advanced.Clean.DeleteDocumentsByTypeAsync(typeof(Ticket));
 
         var number = 0;

@@ -15,8 +15,15 @@ namespace LinqTests.Bugs;
 ///     the SimpleExpression text, the dictionary refusal was a joke rather than a diagnosis, and the
 ///     two generic operator refusals named no escape hatch at all.
 /// </summary>
-public class Bug_5481_linq_refusal_messages: BugIntegrationContext
+public class Bug_5481_linq_refusal_messages: IntegrationContext
 {
+    public Bug_5481_linq_refusal_messages(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(DictionaryTarget)];
+
     public class DictionaryTarget
     {
         public Guid Id { get; set; }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Linq;
@@ -11,8 +12,15 @@ using Xunit;
 
 namespace LinqTests.Bugs;
 
-public class Bug_5031_selectparser_widening_convert: BugIntegrationContext
+public class Bug_5031_selectparser_widening_convert: IntegrationContext
 {
+    public Bug_5031_selectparser_widening_convert(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Target5031)];
+
     [Fact]
     public async Task widening_convert_still_uses_jsonb_build_object_and_streams()
     {

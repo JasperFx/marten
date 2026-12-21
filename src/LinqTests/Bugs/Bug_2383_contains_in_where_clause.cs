@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Marten;
@@ -6,8 +8,15 @@ using Shouldly;
 
 namespace LinqTests.Bugs;
 
-public class Bug_2383_contains_in_where_clause : BugIntegrationContext
+public class Bug_2383_contains_in_where_clause: IntegrationContext
 {
+    public Bug_2383_contains_in_where_clause(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Something)];
+
     [Fact]
     public async Task can_query_through()
     {

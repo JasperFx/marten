@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -11,8 +12,15 @@ namespace LinqTests.Bugs;
 
 // #4954 binds non-string Select projection constants as command parameters. These pin that the
 // parameter is bound in every statement shape that carries the projection, paging included.
-public class select_projection_constants_with_paging: BugIntegrationContext
+public class select_projection_constants_with_paging: IntegrationContext
 {
+    public select_projection_constants_with_paging(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(ProjectionConstantDoc)];
+
     private async Task<Guid> storeTwo()
     {
         var runId = Guid.NewGuid();

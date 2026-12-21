@@ -8,8 +8,15 @@ using Marten.Testing.Harness;
 using Shouldly;
 namespace LinqTests.Bugs;
 
-public class Bug_3067_nested_array_in_dictionary : BugIntegrationContext
+public class Bug_3067_nested_array_in_dictionary: IntegrationContext
 {
+    public Bug_3067_nested_array_in_dictionary(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(RootRecord)];
+
     public record RootRecord(Guid Id, Dictionary<Guid, NestedRecord> Dict);
     public record NestedRecord(List<Guid> Entities);
 

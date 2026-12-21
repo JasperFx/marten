@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -8,8 +9,15 @@ using Shouldly;
 
 namespace LinqTests.Bugs;
 
-public class Bug_2213_explanatory_exception_on_usage_of_coalescing_operator_in_select : BugIntegrationContext
+public class Bug_2213_explanatory_exception_on_usage_of_coalescing_operator_in_select: IntegrationContext
 {
+    public Bug_2213_explanatory_exception_on_usage_of_coalescing_operator_in_select(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Parent)];
+
     [Fact]
     public async Task throw_nice_message()
     {

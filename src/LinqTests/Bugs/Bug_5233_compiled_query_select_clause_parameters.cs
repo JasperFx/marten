@@ -35,8 +35,15 @@ namespace LinqTests.Bugs;
 /// the plan-time instance.</item>
 /// </list>
 /// </summary>
-public class Bug_5233_compiled_query_select_clause_parameters: BugIntegrationContext
+public class Bug_5233_compiled_query_select_clause_parameters: IntegrationContext
 {
+    public Bug_5233_compiled_query_select_clause_parameters(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Shop5233)];
+
     private async Task seedAsync()
     {
         theSession.Store(new Shop5233

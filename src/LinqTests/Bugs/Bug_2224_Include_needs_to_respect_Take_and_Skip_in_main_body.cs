@@ -10,8 +10,15 @@ using Marten.Testing.Harness;
 using Shouldly;
 namespace LinqTests.Bugs;
 
-public class Bug_2224_Include_needs_to_respect_Take_and_Skip_in_main_body: BugIntegrationContext
+public class Bug_2224_Include_needs_to_respect_Take_and_Skip_in_main_body: IntegrationContext
 {
+    public Bug_2224_Include_needs_to_respect_Take_and_Skip_in_main_body(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Issue), typeof(User), typeof(User2), typeof(TargetUser)];
+
 
     [Fact]
     public async Task include_to_list_using_inner_join_and_paging()

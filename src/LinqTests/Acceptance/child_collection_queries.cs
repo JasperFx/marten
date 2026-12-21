@@ -100,8 +100,15 @@ public class child_collection_queries: LinqTestContext<child_collection_queries>
 
 
 
-    public class child_collection_is_empty_or_any: OneOffConfigurationsContext
+    public class child_collection_is_empty_or_any: IntegrationContext
 {
+    public child_collection_is_empty_or_any(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Target)];
+
 
     protected async Task withData()
     {

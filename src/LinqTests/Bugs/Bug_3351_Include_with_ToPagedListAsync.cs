@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -7,8 +8,15 @@ using Shouldly;
 
 namespace LinqTests.Bugs;
 
-public class Bug_3351_Include_with_ToPagedListAsync : BugIntegrationContext
+public class Bug_3351_Include_with_ToPagedListAsync: IntegrationContext
 {
+    public Bug_3351_Include_with_ToPagedListAsync(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(User3351)];
+
     [Fact]
     public async Task should_work_just_fine()
     {

@@ -8,8 +8,15 @@ using Marten.Testing.Harness;
 
 namespace LinqTests.Bugs;
 
-public class Bug_4043_include_plus_contains : BugIntegrationContext
+public class Bug_4043_include_plus_contains: IntegrationContext
 {
+    public Bug_4043_include_plus_contains(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(TestDocument)];
+
     /// <summary>
     /// Contains() alone in compiled query - WORKS
     /// </summary>

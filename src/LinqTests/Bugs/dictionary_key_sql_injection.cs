@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -13,8 +14,15 @@ namespace LinqTests.Bugs;
 // ContainsKey key were inlined into single-quoted JSON-path literals without escaping,
 // which allowed a key containing a single quote to break out of the literal and inject
 // an always-true predicate (filter / multi-tenant authorization bypass).
-public class dictionary_key_sql_injection : BugIntegrationContext
+public class dictionary_key_sql_injection: IntegrationContext
 {
+    public dictionary_key_sql_injection(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(AttributeDoc)];
+
     public class AttributeDoc
     {
         public System.Guid Id { get; set; }

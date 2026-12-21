@@ -12,8 +12,15 @@ using Shouldly;
 
 namespace LinqTests.Bugs;
 
-public class Bug_1217_order_by_count_of_sub_collection : BugIntegrationContext
+public class Bug_1217_order_by_count_of_sub_collection: IntegrationContext
 {
+    public Bug_1217_order_by_count_of_sub_collection(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // This class used to own a schema of its own; on the shared store it starts from empty tables
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Target), typeof(TargetRoot)];
+
     [Fact]
     public async Task can_order_by_array_length()
     {
