@@ -29,7 +29,7 @@ namespace Marten.Testing.Harness;
 /// Marten's implementation of the cross-store event sourcing compliance seam, closing it over
 /// Marten's <c>IEventStore&lt;IDocumentOperations, IQuerySession&gt;</c> session pair.
 /// </summary>
-public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOperations, IQuerySession>
+public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOperations, IQuerySession>
 {
     private readonly List<object> _disposables = new();
     private DocumentStore _store = null!;
