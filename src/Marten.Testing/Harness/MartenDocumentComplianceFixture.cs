@@ -203,6 +203,80 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     /// </summary>
     public override bool SupportsDocumentIndexUsage => true;
 
+    // jasperfx#1473: the shared LINQ suites. Flags left false, with what Marten does instead:
+    //   SupportsLinqLast              -- Last()/LastOrDefault() throw NotSupportedException (last_operator.cs)
+    //   ComposesRepeatedPaging        -- Take(4).Take(8) returns 8 rows, the later operator wins (Bug_261)
+    //   SupportsDistinctByOnDocuments -- DistinctBy over whole documents is refused; Select first (#4565)
+    //   LinqFollowsCSharpNullSemantics -- != and negated comparisons on nullable numbers and strings drop the null
+    //                                    rows (SQL semantics); only a nullable bool keeps them
+    //   SupportsDatePartMembers       -- DateTime.Year and friends are not translated
+    //   SupportsOperatorsAfterPaging  -- Where/OrderBy/Distinct after Take/Skip apply before the paging
+    //   SupportsAggregatesOverOrderedOrPagedQueries -- SumAsync over an ordered or paged query fails (42803)
+    //   SupportsSelectManyResultSelectors -- SelectMany(collection, resultSelector) is refused
+    //   SupportsOrderingGroupsBeforeTheSelect -- GroupBy(..).OrderBy(g => g.Key).Select(..) ignores the ordering
+    //   SupportsCountPredicatesInHaving -- .Where(g => g.Count(pred) >= 1) after GroupBy filters nothing
+    public override bool SupportsLinqTerminators => true;
+
+    public override ComplianceLinqTerminators LinqTerminators { get; } = new MartenLinqTerminators();
+
+    public override bool RefusesUntranslatableLinqExpressions => true;
+
+    public override bool SupportsCaseSensitiveStringComparison => true;
+
+    public override bool SupportsStringComparisonOverloads => true;
+
+    public override bool SupportsChildCollectionOperators => true;
+
+    public override bool SupportsLinqGroupBy => true;
+
+    public override bool SupportsLinqJoins => true;
+
+    public override bool SupportsWhereAfterSelect => true;
+
+    public override bool SupportsDistinctByAfterSelect => true;
+
+    public override bool SupportsComputedAggregateSelectors => true;
+
+    public override bool SupportsAggregatesOverJoins => true;
+
+    /// <summary>
+    /// Marten's own asynchronous terminators, called through <see cref="QueryableExtensions" /> by name so the shared
+    /// contract's same-named terminators cannot be picked instead.
+    /// </summary>
+#pragma warning disable CS8714 // the shared seam leaves the member type unconstrained; Marten's AverageAsync asks notnull
+    private sealed class MartenLinqTerminators: ComplianceLinqTerminators
+    {
+        public override Task<T> FirstAsync<T>(IQueryable<T> queryable, CancellationToken token)
+            => QueryableExtensions.FirstAsync(queryable, token);
+
+        public override Task<T> SingleAsync<T>(IQueryable<T> queryable, CancellationToken token)
+            => QueryableExtensions.SingleAsync(queryable, token);
+
+        public override Task<T?> SingleOrDefaultAsync<T>(IQueryable<T> queryable, CancellationToken token)
+            where T : default
+            => QueryableExtensions.SingleOrDefaultAsync(queryable, token);
+
+        public override Task<long> LongCountAsync<T>(IQueryable<T> queryable, CancellationToken token)
+            => QueryableExtensions.LongCountAsync(queryable, token);
+
+        public override Task<TResult> SumAsync<T, TResult>(IQueryable<T> queryable,
+            Expression<Func<T, TResult>> selector, CancellationToken token)
+            => QueryableExtensions.SumAsync(queryable, selector, token);
+
+        public override Task<TResult> MinAsync<T, TResult>(IQueryable<T> queryable,
+            Expression<Func<T, TResult>> selector, CancellationToken token)
+            => QueryableExtensions.MinAsync(queryable, selector, token);
+
+        public override Task<TResult> MaxAsync<T, TResult>(IQueryable<T> queryable,
+            Expression<Func<T, TResult>> selector, CancellationToken token)
+            => QueryableExtensions.MaxAsync(queryable, selector, token);
+
+        public override Task<double> AverageAsync<T, TMember>(IQueryable<T> queryable,
+            Expression<Func<T, TMember>> selector, CancellationToken token)
+            => QueryableExtensions.AverageAsync(queryable, selector, token);
+    }
+#pragma warning restore CS8714
+
     /// <summary>
     /// One <c>Where()</c>, through Marten's own marker methods, and no filtering of our own: the parser is the
     /// thing under test, including its refusal of an operator against a type that is not soft-deleted.
