@@ -33,7 +33,7 @@ public class Bug6035Ledger
 ///     stream's version. Every version now comes from a sequence, which is what makes the delete safe. The
 ///     same facts as Polecat's <c>tombstone_tag_erasure_tests</c> (polecat#890), for both storage modes.
 /// </summary>
-public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsContext
+public partial class dcb_boundary_regressions: OneOffConfigurationsContext
 {
     private void configure(DcbStorageMode mode, Action<StoreOptions>? more = null)
     {
@@ -111,7 +111,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
     ///     The sequence in polecat#890, which lost the conflict when the row was simply deleted: the counter
     ///     came back at 1 and C's <c>where version = 1</c> matched a row it had never seen.
     /// </summary>
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.the_stale_capture_cannot_match_the_row_created_after_the_tombstone")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task the_stale_capture_cannot_match_the_row_created_after_the_tombstone(DcbStorageMode mode)
@@ -144,7 +144,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         await Should.ThrowAsync<DcbConcurrencyException>(() => c.SaveChangesAsync());
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.the_row_goes_with_the_last_stream_carrying_the_tag")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task the_row_goes_with_the_last_stream_carrying_the_tag(DcbStorageMode mode)
@@ -161,7 +161,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         (await allRowsAsync(course.Value)).ShouldBe(0);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.only_the_tags_nothing_else_carries_go")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task only_the_tags_nothing_else_carries_go(DcbStorageMode mode)
@@ -179,7 +179,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
     }
 
     /// <summary>The row is keyed by tag type, so the same value under another tag type is another row.</summary>
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.the_same_value_under_another_tag_type_is_another_row")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task the_same_value_under_another_tag_type_is_another_row(DcbStorageMode mode)
@@ -203,7 +203,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
     ///     #5887: the per-event-type versions hold the value too, keyed by event type, so they go by the
     ///     same rule: once no other stream has an event of that type carrying the tag.
     /// </summary>
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_per_event_type_version_goes_with_the_last_event_of_its_type")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task a_per_event_type_version_goes_with_the_last_event_of_its_type(DcbStorageMode mode)
@@ -235,7 +235,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
             .ShouldBe(1);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_tombstone_does_not_create_a_row")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task a_tombstone_does_not_create_a_row(DcbStorageMode mode)
@@ -254,7 +254,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
     ///     With no row there is nothing for a tombstone to move or delete, and a capture of 0 would simply
     ///     create one at save, so nothing but the events themselves can say the read went stale.
     /// </summary>
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_boundary_that_captured_0_over_events_loses_when_they_are_tombstoned")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task a_boundary_that_captured_0_over_events_loses_when_they_are_tombstoned(DcbStorageMode mode)
@@ -286,7 +286,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         await retry.SaveChangesAsync();
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_boundary_that_captured_0_loses_when_another_stream_keeps_the_tag")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task a_boundary_that_captured_0_loses_when_another_stream_keeps_the_tag(DcbStorageMode mode)
@@ -313,7 +313,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
     ///     Since #6078 the assignment creates the row (<c>Bug_6078_operations_move_dcb_tag_versions</c>), so the
     ///     rows it would have left out are deleted here.
     /// </summary>
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_tag_assigned_after_the_fact_has_no_row_and_still_conflicts")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task a_tag_assigned_after_the_fact_has_no_row_and_still_conflicts(DcbStorageMode mode)
@@ -342,7 +342,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         await Should.ThrowAsync<DcbConcurrencyException>(() => session.SaveChangesAsync());
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.the_same_goes_for_a_boundary_fetched_in_a_batch")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task the_same_goes_for_a_boundary_fetched_in_a_batch(DcbStorageMode mode)
@@ -365,7 +365,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         await Should.ThrowAsync<DcbConcurrencyException>(() => session.SaveChangesAsync());
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_boundary_with_no_row_is_left_alone_while_its_events_are_all_there")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task a_boundary_with_no_row_is_left_alone_while_its_events_are_all_there(DcbStorageMode mode)
@@ -385,7 +385,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         await session.SaveChangesAsync();
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.an_archived_stream_still_carries_the_tag")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task an_archived_stream_still_carries_the_tag(DcbStorageMode mode)
@@ -410,7 +410,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         (await allRowsAsync(course.Value)).ShouldBe(0);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.an_append_in_the_same_save_keeps_the_tag")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task an_append_in_the_same_save_keeps_the_tag(DcbStorageMode mode)
@@ -427,7 +427,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         (await versionRowsAsync(course.Value)).ShouldBe(1);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.two_tombstones_in_one_save_erase_the_tag_they_share")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task two_tombstones_in_one_save_erase_the_tag_they_share(DcbStorageMode mode)
@@ -445,7 +445,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         (await allRowsAsync(course.Value)).ShouldBe(0);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.every_kind_of_tag_value_reaches_its_row")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task every_kind_of_tag_value_reaches_its_row(DcbStorageMode mode)
@@ -463,7 +463,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         (await scalarAsync($"select count(*) from {SchemaName}.mt_dcb_tag_version")).ShouldBe(0);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_string_stream_is_erased_the_same_way")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task a_string_stream_is_erased_the_same_way(DcbStorageMode mode)
@@ -490,7 +490,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         (await versionRowsAsync(shared.Value)).ShouldBe(1);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.erased_with_or_without_archived_partitioning")]
     [InlineData(DcbStorageMode.TagTables, true)]
     [InlineData(DcbStorageMode.TagTables, false)]
     [InlineData(DcbStorageMode.HStore, true)]
@@ -509,7 +509,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         (await versionRowsAsync(shared.Value)).ShouldBe(1);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_tenant_only_loses_its_own_row")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task a_tenant_only_loses_its_own_row(DcbStorageMode mode)
@@ -543,7 +543,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
     ///     What a tombstone can't do, pinned because the docs say so: it finds tags through the stream's
     ///     events, and compaction has already deleted them.
     /// </summary>
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_tag_only_compacted_events_carried_keeps_its_row")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task a_tag_only_compacted_events_carried_keeps_its_row(DcbStorageMode mode)
@@ -575,7 +575,7 @@ public class Bug_6035_tombstone_erases_dcb_tag_values: OneOffConfigurationsConte
         (await versionRowsAsync(course.Value)).ShouldBe(1);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_value_is_never_given_out_twice")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task a_value_is_never_given_out_twice(DcbStorageMode mode)

@@ -22,12 +22,12 @@ public record Bug6080Ordered(string Customer);
 ///     #6080: under conjoined tenancy, <c>AssignTagWhere</c> tags only the session tenant's events, and moves only
 ///     that tenant's tag versions, whichever way the tags are stored.
 /// </summary>
-public class Bug_6080_assign_tag_where_stays_in_its_tenant: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private const string Red = "red";
     private const string Blue = "blue";
 
-    private void configure(DcbStorageMode mode, bool archivedPartitioning = true)
+    private void configure_6080(DcbStorageMode mode, bool archivedPartitioning = true)
     {
         StoreOptions(opts =>
         {
@@ -56,15 +56,6 @@ public class Bug_6080_assign_tag_where_stays_in_its_tenant: OneOffConfigurations
         return events.Select(x => x.Data).OfType<Bug6080Ordered>().Select(x => x.Customer).OrderBy(x => x).ToArray();
     }
 
-    private async Task<long> scalarAsync(string sql)
-    {
-        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
-        await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        return Convert.ToInt64(await cmd.ExecuteScalarAsync());
-    }
-
     // Read straight from storage: a tag read filters by tenant, so it does not see a tag on another tenant's event
     private Task<long> taggedEventsOfAsync(DcbStorageMode mode, string tenantId)
         => mode == DcbStorageMode.HStore
@@ -86,7 +77,7 @@ public class Bug_6080_assign_tag_where_stays_in_its_tenant: OneOffConfigurations
         => scalarAsync(
             $"select coalesce(max(version), 0) from {SchemaName}.mt_dcb_tag_version where tag_value = '{region.Value}' and tenant_id = '{tenantId}'");
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6080_assign_tag_where_stays_in_its_tenant.assign_tag_where_tags_only_the_session_tenants_events")]
     [InlineData(DcbStorageMode.TagTables, true)]
     [InlineData(DcbStorageMode.TagTables, false)]
     [InlineData(DcbStorageMode.HStore, true)]
@@ -94,7 +85,7 @@ public class Bug_6080_assign_tag_where_stays_in_its_tenant: OneOffConfigurations
     public async Task assign_tag_where_tags_only_the_session_tenants_events(DcbStorageMode mode,
         bool archivedPartitioning)
     {
-        configure(mode, archivedPartitioning);
+        configure_6080(mode, archivedPartitioning);
         await order(Red, "Alice");
         await order(Red, "Bob");
         await order(Blue, "Carol");
@@ -139,12 +130,12 @@ public class Bug_6080_assign_tag_where_stays_in_its_tenant: OneOffConfigurations
         }
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6080_assign_tag_where_stays_in_its_tenant.assign_tag_where_can_tag_an_archived_event")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task assign_tag_where_can_tag_an_archived_event(DcbStorageMode mode)
     {
-        configure(mode);
+        configure_6080(mode);
         var archived = await order(Red, "Alice");
         await order(Red, "Bob");
 

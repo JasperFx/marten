@@ -15,10 +15,10 @@ public partial class DefaultStoreFixture
 {
     static partial void configureProjectRegistrations(StoreOptions opts, StorePermutation permutation)
     {
-        // Bug_3851_should_use_document_mapping_from_store_options_for_id_member
+        // Bug_3851_should_use_document_mapping_from_store_options_for_id_member, in aggregation_shared_store_regressions
         opts.Schema.For<EntityWithoutConventionalId>().Identity(x => x.OtherId);
 
-        // Bug_4778_overwrite_event_with_returning_upsert
+        // Bug_4778_overwrite_event_with_returning_upsert, in appending_events_shared_store_regressions
         opts.Schema.For<Bug4778Projection>().UseOptimisticConcurrency(true);
 
         // projection_replay_tests. Counter is Guid-identified, so a live aggregation of it only validates on the

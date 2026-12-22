@@ -26,9 +26,9 @@ namespace EventSourcingTests.Dcb;
 /// start about identities there was never anything to discover from.
 /// </para>
 /// </summary>
-public class Bug_5649_tag_type_discovery_diagnostics: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5649_tag_type_discovery_diagnostics.boundary_aggregate_builds_a_directly_constructed_single_stream_projection")]
     public void boundary_aggregate_builds_a_directly_constructed_single_stream_projection()
     {
         StoreOptions(_ => { });
@@ -40,7 +40,7 @@ public class Bug_5649_tag_type_discovery_diagnostics: OneOffConfigurationsContex
         source.ShouldBeOfType<SingleStreamProjection<SubscriptionState, string>>();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5649_tag_type_discovery_diagnostics.discovery_is_silent_for_a_store_it_has_nothing_to_complain_about")]
     public void discovery_is_silent_for_a_store_it_has_nothing_to_complain_about()
     {
         var logger = new RecordingLogger();

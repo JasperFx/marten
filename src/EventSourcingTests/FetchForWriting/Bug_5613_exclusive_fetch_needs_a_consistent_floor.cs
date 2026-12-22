@@ -36,43 +36,10 @@ namespace EventSourcingTests.FetchForWriting;
 /// deliberately does not retry writes at RepeatableRead or above.
 /// </para>
 /// </summary>
-public class Bug_5613_exclusive_fetch_needs_a_consistent_floor: OneOffConfigurationsContext
+public partial class fetch_for_writing_regressions: OneOffConfigurationsContext
 {
-    /// <summary>
-    /// Holds the first read open long enough for the daemon to commit a snapshot
-    /// underneath it. Keyed off the SHAPE of the batch — a document load by id and an
-    /// mt_events read, in either order — so it only stretches the read under test and goes inert rather than silently
-    /// delaying something else if the batch stops being built this way.
-    /// </summary>
-    public sealed class DelaySnapshotRead(double seconds): IMartenSessionLogger
-    {
-        public void OnBeforeExecute(NpgsqlBatch batch)
-        {
-            var commands = batch.BatchCommands.Cast<NpgsqlBatchCommand>().ToList();
-            var snapshotRead = commands.FindIndex(c =>
-                c.CommandText.Contains("mt_doc_simpleaggregate") && c.CommandText.Contains("where id = "));
-            var eventsRead = commands.FindIndex(c => c.CommandText.Contains("mt_events as d"));
 
-            if (snapshotRead >= 0 && eventsRead >= 0)
-            {
-                // Whichever of the two reads comes first
-                var first = commands[Math.Min(snapshotRead, eventsRead)];
-                var where = first.CommandText.IndexOf(" where ", StringComparison.Ordinal) + " where ".Length;
-                first.CommandText = first.CommandText.Insert(where,
-                    $"(select true from pg_sleep({seconds.ToString(CultureInfo.InvariantCulture)})) and ");
-            }
-        }
-
-        public void OnBeforeExecute(NpgsqlCommand command) { }
-        public void LogSuccess(NpgsqlCommand command) { }
-        public void LogFailure(NpgsqlCommand command, Exception ex) { }
-        public void LogSuccess(NpgsqlBatch batch) { }
-        public void LogFailure(NpgsqlBatch batch, Exception ex) { }
-        public void LogFailure(Exception ex, string message) { }
-        public void RecordSavedChanges(IDocumentSession session, IChangeSet commit) { }
-    }
-
-    private void anAsyncSnapshot()
+    private void anAsyncSnapshot_5613()
     {
         StoreOptions(opts =>
         {
@@ -81,27 +48,10 @@ public class Bug_5613_exclusive_fetch_needs_a_consistent_floor: OneOffConfigurat
         });
     }
 
-    private async Task<Guid> appendThreeEventStreamAsync()
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5613_exclusive_fetch_needs_a_consistent_floor.aggregate_is_not_null_when_the_daemon_writes_the_first_snapshot_mid_fetch")]
+    public async Task aggregate_is_not_null_when_the_daemon_writes_the_first_snapshot_mid_fetch_5613()
     {
-        var id = Guid.NewGuid();
-        await using var session = theStore.LightweightSession();
-        session.Events.StartStream<SimpleAggregate>(id, new AEvent(), new BEvent(), new CEvent());
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        return id;
-    }
-
-    private async Task catchTheDaemonUpAsync()
-    {
-        using var daemon = await theStore.BuildProjectionDaemonAsync();
-        await daemon.StartAllAsync();
-        await daemon.WaitForNonStaleData(15.Seconds());
-        await daemon.StopAllAsync();
-    }
-
-    [Fact]
-    public async Task aggregate_is_not_null_when_the_daemon_writes_the_first_snapshot_mid_fetch()
-    {
-        anAsyncSnapshot();
+        anAsyncSnapshot_5613();
         var id = await appendThreeEventStreamAsync();
 
         await using var session = theStore.LightweightSession();
@@ -129,10 +79,10 @@ public class Bug_5613_exclusive_fetch_needs_a_consistent_floor: OneOffConfigurat
         stream.Aggregate.CCount.ShouldBe(1);
     }
 
-    [Fact]
-    public async Task aggregate_is_not_stale_when_the_daemon_advances_the_snapshot_mid_fetch()
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5613_exclusive_fetch_needs_a_consistent_floor.aggregate_is_not_stale_when_the_daemon_advances_the_snapshot_mid_fetch")]
+    public async Task aggregate_is_not_stale_when_the_daemon_advances_the_snapshot_mid_fetch_5613()
     {
-        anAsyncSnapshot();
+        anAsyncSnapshot_5613();
 
         // One event, snapshotted, so the fetch below finds a STALE document rather than none at all.
         var id = Guid.NewGuid();
@@ -170,10 +120,10 @@ public class Bug_5613_exclusive_fetch_needs_a_consistent_floor: OneOffConfigurat
         stream.Aggregate.CCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5613_exclusive_fetch_needs_a_consistent_floor.the_batched_exclusive_fetch_answers_rightly_when_the_daemon_writes_mid_fetch")]
     public async Task the_batched_exclusive_fetch_answers_rightly_when_the_daemon_writes_mid_fetch()
     {
-        anAsyncSnapshot();
+        anAsyncSnapshot_5613();
         var id = await appendThreeEventStreamAsync();
 
         await using var session = theStore.LightweightSession();
@@ -195,11 +145,11 @@ public class Bug_5613_exclusive_fetch_needs_a_consistent_floor: OneOffConfigurat
         stream.Aggregate.CCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5613_exclusive_fetch_needs_a_consistent_floor.a_batched_exclusive_fetch_is_untouched_when_nothing_races_it")]
     public async Task a_batched_exclusive_fetch_is_untouched_when_nothing_races_it()
     {
         // The control for the above: no daemon write in the window, no exception, same answer as always.
-        anAsyncSnapshot();
+        anAsyncSnapshot_5613();
         var id = await appendThreeEventStreamAsync();
 
         await using var session = theStore.LightweightSession();
@@ -215,13 +165,13 @@ public class Bug_5613_exclusive_fetch_needs_a_consistent_floor: OneOffConfigurat
         stream.Aggregate.CCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5613_exclusive_fetch_needs_a_consistent_floor.the_exclusive_fetch_still_holds_its_stream_lock")]
     public async Task the_exclusive_fetch_still_holds_its_stream_lock()
     {
         // The control that matters most: whatever the fix does to the reads, the exclusive fetch must
         // still hold the mt_streams row lock until SaveChangesAsync. A second exclusive fetch of the
         // same stream from another session has to block rather than proceed.
-        anAsyncSnapshot();
+        anAsyncSnapshot_5613();
         var id = await appendThreeEventStreamAsync();
 
         await using var first = theStore.LightweightSession();
