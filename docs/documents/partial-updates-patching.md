@@ -389,6 +389,73 @@ public async Task remove_repeated_primitive_elements()
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L934-L970' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_patching_remove_repeated_primitive_element' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+### Removing by predicate <Badge type="tip" text="10.7" />
+
+`Remove()` also takes a predicate to pick the elements to remove, and it honours `RemoveAction` the same way removing
+by value does. With the default, `RemoveAction.RemoveFirst`, only the first element the predicate matches is removed;
+`RemoveAction.RemoveAll` removes every element it matches:
+
+<!-- snippet: sample_patching_remove_by_predicate_honours_the_remove_action -->
+<a id='snippet-sample_patching_remove_by_predicate_honours_the_remove_action'></a>
+```cs
+// GH-6406: removing by predicate honours the RemoveAction just like removing by value does. The default,
+// RemoveAction.RemoveFirst, takes out only the first element the predicate matches
+[Fact]
+public async Task remove_by_predicate_takes_only_the_first_match_by_default()
+{
+    var keep = Target.Random();
+    var firstMatch = Target.Random();
+    var secondMatch = Target.Random();
+    keep.Number = 1;
+    firstMatch.Number = 7;
+    secondMatch.Number = 7;
+
+    var target = Target.Random();
+    target.Children = [keep, firstMatch, secondMatch];
+
+    theSession.Store(target);
+    await theSession.SaveChangesAsync();
+
+    theSession.Patch<Target>(target.Id).Remove(x => x.Children, x => x.Number == 7);
+    await theSession.SaveChangesAsync();
+
+    await using var query = theStore.QuerySession();
+    var target2 = await query.LoadAsync<Target>(target.Id);
+    target2.Children.Select(x => x.Id).ShouldBe([keep.Id, secondMatch.Id]);
+}
+
+// RemoveAction.RemoveAll takes out every element the predicate matches
+[Fact]
+public async Task remove_by_predicate_with_remove_all_takes_every_match()
+{
+    var keep = Target.Random();
+    var firstMatch = Target.Random();
+    var secondMatch = Target.Random();
+    keep.Number = 1;
+    firstMatch.Number = 7;
+    secondMatch.Number = 7;
+
+    var target = Target.Random();
+    target.Children = [firstMatch, keep, secondMatch];
+
+    theSession.Store(target);
+    await theSession.SaveChangesAsync();
+
+    theSession.Patch<Target>(target.Id).Remove(x => x.Children, x => x.Number == 7, RemoveAction.RemoveAll);
+    await theSession.SaveChangesAsync();
+
+    await using var query = theStore.QuerySession();
+    var target2 = await query.LoadAsync<Target>(target.Id);
+    target2.Children.Select(x => x.Id).ShouldBe([keep.Id]);
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L446-L497' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_patching_remove_by_predicate_honours_the_remove_action' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Before Marten 10.7 a predicate removed every element it matched whatever the `RemoveAction`, so
+`Remove(x => x.Children, x => x.Number == 7)` took out every child numbered 7. Pass `RemoveAction.RemoveAll` to keep
+that behaviour. <Badge type="warning" text="behavior change" />
+
 ## Rename a Property/Field
 
 In the case of changing the name of a property or field in your document type that's already persisted
