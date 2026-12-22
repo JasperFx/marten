@@ -420,6 +420,86 @@ public class patching_api: OneOffConfigurationsContext
 
     #endregion
 
+    // GH-6383: the shared remove_takes_the_first_match_by_default covers a primitive array; this is the same default
+    // over a repeated complex element
+    [Fact]
+    public async Task remove_takes_only_the_first_equal_complex_element_by_default()
+    {
+        var repeated = Target.Random();
+        var other = Target.Random();
+        var target = Target.Random();
+        target.Children = [repeated, other, repeated];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Remove(x => x.Children, repeated);
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        var target2 = await query.LoadAsync<Target>(target.Id);
+        target2.Children.Select(x => x.Id).ShouldBe([other.Id, repeated.Id]);
+    }
+
+    // GH-6384: the shared insert_into_an_absent_member covers Insert into a deleted member. Append and
+    // InsertIfNotExists create the array the same way, and so does a member stored as JSON null.
+    [Fact]
+    public async Task append_into_an_absent_member_creates_the_array()
+    {
+        var target = Target.Random();
+        target.TagsArray = ["dun"];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Delete(x => x.TagsArray);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Append(x => x.TagsArray, "reborn");
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        (await query.LoadAsync<Target>(target.Id)).TagsArray.ShouldBe(["reborn"]);
+    }
+
+    [Fact]
+    public async Task insert_if_not_exists_into_an_absent_member_creates_the_array()
+    {
+        var target = Target.Random();
+        target.TagsArray = ["dun"];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Delete(x => x.TagsArray);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).InsertIfNotExists(x => x.TagsArray, "reborn");
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        (await query.LoadAsync<Target>(target.Id)).TagsArray.ShouldBe(["reborn"]);
+    }
+
+    [Fact]
+    public async Task insert_into_a_null_member_creates_the_array()
+    {
+        var target = Target.Random();
+        target.TagsArray = ["dun"];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Set(x => x.TagsArray, null);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Insert(x => x.TagsArray, "reborn", 0);
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        (await query.LoadAsync<Target>(target.Id)).TagsArray.ShouldBe(["reborn"]);
+    }
+
     //[Fact] -- this is just barely flaky. Probably want to address this soon some how
     public async Task remove_simple_element_by_predicate(){
         var target = Target.Random();

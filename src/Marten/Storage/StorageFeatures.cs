@@ -565,6 +565,8 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
         SystemFunctions.AddSystemFunction(_options, "mt_jsonb_move", "jsonb,text[],text");
         SystemFunctions.AddSystemFunction(_options, "mt_jsonb_path_to_array", "text,char(1)");
         SystemFunctions.AddSystemFunction(_options, "mt_jsonb_remove", "jsonb,text[],jsonb");
+        // GH-6383: Remove by value under the default RemoveAction.RemoveFirst
+        SystemFunctions.AddSystemFunction(_options, "mt_jsonb_remove_first", "jsonb,text[],jsonb");
         SystemFunctions.AddSystemFunction(_options, "mt_jsonb_remove_key", "jsonb,text[],text");
         SystemFunctions.AddSystemFunction(_options, "mt_jsonb_patch", "jsonb,jsonb");
         SystemFunctions.AddSystemFunction(_options, "mt_safe_unaccent", "boolean,text");

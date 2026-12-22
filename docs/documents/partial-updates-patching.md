@@ -268,6 +268,12 @@ public async Task insert_first_complex_element()
 
 The `Patch.InsertIfNotExists()` operation will only insert the element if the element at the designated index does not already exist.
 
+### Appending or inserting into a missing collection <Badge type="tip" text="10.6" />
+
+If the stored JSON doesn't have the collection member at all, or holds it as `null`, `Append()`, `AppendIfNotExists()`,
+`Insert()` and `InsertIfNotExists()` create the collection with the one new element in it, and any index is ignored.
+Before Marten 10.6 these operations left the member missing.
+
 ## Remove Element from a Child Collection
 
 The `Patch.Remove()` operation removes the given item from a child collection:
@@ -336,6 +342,10 @@ public async Task remove_complex_element()
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L972-L997' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_patching_remove_complex_element' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+By default (`RemoveAction.RemoveFirst`), `Remove()` takes out only the first element equal to the given value, so
+removing `2` from `[1, 2, 3, 2]` leaves `[1, 3, 2]`. Before Marten 10.6 the default removed every equal element.
+<Badge type="warning" text="behavior change" />
 
 To remove reoccurring values from a collection specify `RemoveAction.RemoveAll`:
 

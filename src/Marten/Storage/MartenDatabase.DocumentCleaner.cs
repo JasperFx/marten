@@ -63,6 +63,10 @@ WHERE  s.sequence_name like 'mt_%' and s.sequence_schema = ANY(:schemas);";
             .Where(x => !x.Name.EqualsIgnoreCase(ProjectionFloorTable.Name))
             // jasperfx#1215 / #1222: the same goes for the ceilings and cursors of rewrites and backfills
             .Where(x => !x.Name.EqualsIgnoreCase(EventRangeMarkTable.Name))
+            // GH-6396: the managed tenant registry is configuration too. Truncating it unregistered every
+            // tenant of a partitioned store while their partitions stayed behind. Removing a tenant is
+            // RemoveMartenManagedTenantsAsync's job; CompletelyRemoveAllAsync still drops the table.
+            .Where(x => !x.Name.EqualsIgnoreCase(MartenManagedTenantListPartitions.TableName))
             .ToList();
 
         if (!tables.Any())

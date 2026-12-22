@@ -39,6 +39,12 @@ public async Task clean_out_documents(IDocumentStore store)
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/DocumentCleanerExamples.cs#L13-L39' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_clean_out_documents' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+`DeleteAllDocumentsAsync()` deletes data, not configuration. It leaves alone the tenants registered with
+`AddMartenManagedTenantsAsync()` (the `mt_tenant_partitions` table) and the projection start floors and event range
+marks, so a store with Marten-managed tenant partitions keeps working for those tenants after a clean. <Badge type="tip" text="10.6" />
+To unregister a tenant, use `RemoveMartenManagedTenantsAsync()`. `CompletelyRemoveAllAsync()` drops all of those
+tables along with everything else.
+
 `DeleteAllEventDataAsync()` leaves documents in place, including the snapshots of aggregates projected with
 `ProjectionLifecycle.Async`. Fetching one of those aggregates afterwards throws `SnapshotWithoutStreamException`,
 so delete its documents too, for example with `DeleteDocumentsByTypeAsync()`.

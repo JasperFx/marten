@@ -37,7 +37,13 @@ BEGIN
             WHEN 'insert_if_not_exists' THEN
                 retval = {databaseSchema}.mt_jsonb_insert(retval, patch_path, (patch->'value')::jsonb, (patch->>'index')::integer, TRUE, patch_expression);
             WHEN 'remove' THEN
-                retval = {databaseSchema}.mt_jsonb_remove(retval, patch_path, COALESCE(patch_expression, (patch->'value')::jsonb));
+                -- GH-6383: removing by value honours the action, so the default RemoveFirst (0) takes only
+                -- the first equal element. A predicate still removes every element it matches.
+                IF patch_expression IS NULL AND COALESCE((patch->>'action')::integer, 0) = 0 THEN
+                    retval = {databaseSchema}.mt_jsonb_remove_first(retval, patch_path, (patch->'value')::jsonb);
+                ELSE
+                    retval = {databaseSchema}.mt_jsonb_remove(retval, patch_path, COALESCE(patch_expression, (patch->'value')::jsonb));
+                END IF;
             WHEN 'remove_key' THEN
                 retval = {databaseSchema}.mt_jsonb_remove_key(retval, patch_path, (patch->>'key'));
             WHEN 'duplicate' THEN

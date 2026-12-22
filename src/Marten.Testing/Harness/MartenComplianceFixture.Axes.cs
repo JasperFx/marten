@@ -69,11 +69,6 @@ public partial class MartenComplianceFixture
 
         await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, suffixes).ConfigureAwait(false);
     }
-
-    private Task reRegisterPartitionedTenantsAsync()
-        => Store.Options.Events.UseTenantPartitionedEvents
-            ? RegisterTenantsAsync(ComplianceTenants.All)
-            : Task.CompletedTask;
 }
 
 /// <summary>jasperfx#1467: the existing suites under Marten's quick append mode.</summary>
