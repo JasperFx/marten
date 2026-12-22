@@ -11,8 +11,7 @@ using Xunit;
 
 namespace EventSourcingTests.Dcb;
 
-[Collection("OneOffs")]
-public class Bug_6342_tag_values_do_not_change_with_the_culture: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private static readonly IntTagId theIntTag = new(-42);
     private static readonly LongTagId theLongTag = new(-42_000_000_000L);
@@ -85,7 +84,7 @@ public class Bug_6342_tag_values_do_not_change_with_the_culture: OneOffConfigura
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6342_tag_values_do_not_change_with_the_culture.the_hostile_culture_changes_a_plain_to_string")]
     public void the_hostile_culture_changes_a_plain_to_string()
     {
         // The check on the arrangement: without this, the tests below could pass because the culture had
@@ -93,7 +92,7 @@ public class Bug_6342_tag_values_do_not_change_with_the_culture: OneOffConfigura
         (-42).ToString(HostileCulture()).ShouldBe("~42");
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6342_tag_values_do_not_change_with_the_culture.tags_written_under_another_culture_are_found_under_the_invariant_culture")]
     [InlineData(DcbStorageMode.TagTables, EventAppendMode.Quick)]
     [InlineData(DcbStorageMode.HStore, EventAppendMode.Quick)]
     [InlineData(DcbStorageMode.HStore, EventAppendMode.Rich)]
@@ -107,7 +106,7 @@ public class Bug_6342_tag_values_do_not_change_with_the_culture: OneOffConfigura
         await assertEveryTagFindsTheEventUnder(CultureInfo.InvariantCulture);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6342_tag_values_do_not_change_with_the_culture.tags_written_under_the_invariant_culture_are_found_under_another_culture")]
     [InlineData(DcbStorageMode.TagTables, EventAppendMode.Quick)]
     [InlineData(DcbStorageMode.HStore, EventAppendMode.Quick)]
     [InlineData(DcbStorageMode.HStore, EventAppendMode.Rich)]

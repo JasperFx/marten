@@ -37,7 +37,7 @@ namespace EventSourcingTests.FetchForWriting;
 /// A fetch opens no transaction of its own, so a transaction the caller owns is left to the caller.
 /// </para>
 /// </summary>
-public class Bug_5611_fetch_must_not_commit_a_caller_owned_transaction: OneOffConfigurationsContext
+public partial class fetch_for_writing_regressions: OneOffConfigurationsContext
 {
     private Guid _streamId;
 
@@ -60,7 +60,7 @@ public class Bug_5611_fetch_must_not_commit_a_caller_owned_transaction: OneOffCo
         return _streamId;
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5611_fetch_must_not_commit_a_caller_owned_transaction.an_external_transaction_survives_a_fetch_that_follows_a_write")]
     public async Task an_external_transaction_survives_a_fetch_that_follows_a_write()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -90,7 +90,7 @@ public class Bug_5611_fetch_must_not_commit_a_caller_owned_transaction: OneOffCo
         (await query.LoadAsync<User>(marker, ct)).ShouldBeNull();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5611_fetch_must_not_commit_a_caller_owned_transaction.an_external_transaction_survives_a_fetch_that_precedes_any_write")]
     public async Task an_external_transaction_survives_a_fetch_that_precedes_any_write()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -119,7 +119,7 @@ public class Bug_5611_fetch_must_not_commit_a_caller_owned_transaction: OneOffCo
         (await query.LoadAsync<User>(marker, ct)).ShouldBeNull();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5611_fetch_must_not_commit_a_caller_owned_transaction.a_session_transaction_begun_by_the_caller_survives_a_fetch")]
     public async Task a_session_transaction_begun_by_the_caller_survives_a_fetch()
     {
         // Marten's own TransactionalConnection counts too: once the caller has begun a transaction on
@@ -143,7 +143,7 @@ public class Bug_5611_fetch_must_not_commit_a_caller_owned_transaction: OneOffCo
         (await query.LoadAsync<User>(marker, ct)).ShouldNotBeNull();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5611_fetch_must_not_commit_a_caller_owned_transaction.an_ambient_transaction_scope_survives_a_fetch")]
     public async Task an_ambient_transaction_scope_survives_a_fetch()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -166,7 +166,7 @@ public class Bug_5611_fetch_must_not_commit_a_caller_owned_transaction: OneOffCo
         (await query.LoadAsync<User>(marker, ct)).ShouldBeNull();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5611_fetch_must_not_commit_a_caller_owned_transaction.the_batched_fetch_respects_a_caller_owned_transaction_too")]
     public async Task the_batched_fetch_respects_a_caller_owned_transaction_too()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -197,7 +197,7 @@ public class Bug_5611_fetch_must_not_commit_a_caller_owned_transaction: OneOffCo
         (await querySession.LoadAsync<User>(marker, ct)).ShouldBeNull();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5611_fetch_must_not_commit_a_caller_owned_transaction.a_batched_fetch_inside_a_caller_owned_transaction_need_not_be_first")]
     public async Task a_batched_fetch_inside_a_caller_owned_transaction_need_not_be_first()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -221,7 +221,7 @@ public class Bug_5611_fetch_must_not_commit_a_caller_owned_transaction: OneOffCo
         await tx.RollbackAsync(ct);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5611_fetch_must_not_commit_a_caller_owned_transaction.a_caller_at_repeatable_read_gets_one_snapshot_without_marten_emitting_anything")]
     public async Task a_caller_at_repeatable_read_gets_one_snapshot_without_marten_emitting_anything()
     {
         // A caller's own transaction at RepeatableRead: the reads share its snapshot, and it survives.

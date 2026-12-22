@@ -20,7 +20,7 @@ namespace EventSourcingTests.Dcb;
 /// The validation now says which type, why, and what to use instead. Nothing new is supported: a
 /// <c>record struct</c> tag was, and still is, the way to use the tag type itself as the identity.
 /// </summary>
-public class Bug_6227_projection_identity_marten_cannot_use: OneOffConfigurationsContext
+public partial class dcb_boundary_regressions: OneOffConfigurationsContext
 {
     private Exception storeBuildFailure(Action<StoreOptions> configure)
     {
@@ -40,7 +40,7 @@ public class Bug_6227_projection_identity_marten_cannot_use: OneOffConfiguration
         return ex.Message;
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6227_projection_identity_marten_cannot_use.a_record_class_tag_as_a_multi_stream_identity_fails_with_a_clear_message")]
     public void a_record_class_tag_as_a_multi_stream_identity_fails_with_a_clear_message()
     {
         var message = validationMessageFor(opts =>
@@ -57,7 +57,7 @@ public class Bug_6227_projection_identity_marten_cannot_use: OneOffConfiguration
         message.ShouldContain("https://martendb.io/documents/identity#strong-typed-identifiers");
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6227_projection_identity_marten_cannot_use.a_record_struct_tag_as_a_multi_stream_identity_still_works")]
     public void a_record_struct_tag_as_a_multi_stream_identity_still_works()
     {
         StoreOptions(opts =>
@@ -69,7 +69,7 @@ public class Bug_6227_projection_identity_marten_cannot_use: OneOffConfiguration
         theStore.Options.Storage.MappingFor(typeof(ProbeStructDoc)).IdType.ShouldBe(typeof(ProbeStructTag));
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6227_projection_identity_marten_cannot_use.a_record_class_id_on_a_single_stream_aggregate_fails_with_a_clear_message")]
     public void a_record_class_id_on_a_single_stream_aggregate_fails_with_a_clear_message()
     {
         // A single-stream projection registers its aggregate as a document, so the document's own validation
@@ -89,7 +89,7 @@ public class Bug_6227_projection_identity_marten_cannot_use: OneOffConfiguration
         message.ShouldContain("https://martendb.io/documents/identity#strong-typed-identifiers");
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6227_projection_identity_marten_cannot_use.a_record_class_id_on_a_plain_document_says_why_it_has_no_id")]
     public void a_record_class_id_on_a_plain_document_says_why_it_has_no_id()
     {
         StoreOptions(opts => opts.Schema.For<ProbeDoc>());
@@ -102,7 +102,7 @@ public class Bug_6227_projection_identity_marten_cannot_use: OneOffConfiguration
         ex.Message.ShouldContain($"record struct {typeof(ProbeTag).Name}");
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6227_projection_identity_marten_cannot_use.a_multi_stream_document_with_no_id_at_all_fails_with_a_clear_message")]
     public void a_multi_stream_document_with_no_id_at_all_fails_with_a_clear_message()
     {
         var message = validationMessageFor(opts =>

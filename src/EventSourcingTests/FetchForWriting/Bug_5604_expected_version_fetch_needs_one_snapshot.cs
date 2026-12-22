@@ -50,7 +50,7 @@ namespace EventSourcingTests.FetchForWriting;
 /// where the null case surfaced as an HTTP 500.
 /// </para>
 /// </summary>
-public class Bug_5604_expected_version_fetch_needs_one_snapshot: OneOffConfigurationsContext
+public partial class fetch_for_writing_regressions: OneOffConfigurationsContext
 {
     /// <summary>
     /// Holds the first read open long enough for the daemon to commit a snapshot underneath it.
@@ -107,7 +107,7 @@ public class Bug_5604_expected_version_fetch_needs_one_snapshot: OneOffConfigura
         await daemon.StopAllAsync();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5604_expected_version_fetch_needs_one_snapshot.aggregate_is_not_null_when_the_daemon_writes_the_first_snapshot_mid_fetch")]
     public async Task aggregate_is_not_null_when_the_daemon_writes_the_first_snapshot_mid_fetch()
     {
         StoreOptions(opts => opts.Projections.Snapshot<SimpleAggregate>(SnapshotLifecycle.Async));
@@ -137,7 +137,7 @@ public class Bug_5604_expected_version_fetch_needs_one_snapshot: OneOffConfigura
         stream.Aggregate.CCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5604_expected_version_fetch_needs_one_snapshot.aggregate_is_not_stale_when_the_daemon_advances_the_snapshot_mid_fetch")]
     public async Task aggregate_is_not_stale_when_the_daemon_advances_the_snapshot_mid_fetch()
     {
         StoreOptions(opts => opts.Projections.Snapshot<SimpleAggregate>(SnapshotLifecycle.Async));
@@ -182,7 +182,7 @@ public class Bug_5604_expected_version_fetch_needs_one_snapshot: OneOffConfigura
         stream.Aggregate.CCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5604_expected_version_fetch_needs_one_snapshot.the_batched_expected_version_fetch_shares_one_snapshot_too")]
     public async Task the_batched_expected_version_fetch_shares_one_snapshot_too()
     {
         StoreOptions(opts => opts.Projections.Snapshot<SimpleAggregate>(SnapshotLifecycle.Async));
@@ -208,7 +208,7 @@ public class Bug_5604_expected_version_fetch_needs_one_snapshot: OneOffConfigura
         stream.Aggregate.CCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5604_expected_version_fetch_needs_one_snapshot.a_batched_expected_version_fetch_can_come_after_other_operations")]
     public async Task a_batched_expected_version_fetch_can_come_after_other_operations()
     {
         StoreOptions(opts => opts.Projections.Snapshot<SimpleAggregate>(SnapshotLifecycle.Async));
@@ -228,7 +228,7 @@ public class Bug_5604_expected_version_fetch_needs_one_snapshot: OneOffConfigura
         stream.Aggregate.CCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.FetchForWriting.Bug_5604_expected_version_fetch_needs_one_snapshot.the_non_version_overload_is_already_correct")]
     public async Task the_non_version_overload_is_already_correct()
     {
         // The control. Identical interleaving through FetchForWriting(id), the behaviour the

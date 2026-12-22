@@ -6,7 +6,7 @@ using Xunit;
 
 namespace DocumentDbTests.Writing.Identity.Sequences;
 
-public class Bug_1404_Hilo_concurrent_update_failure : BugIntegrationContext
+public partial class hilo_regressions: OneOffConfigurationsContext
 {
     private async Task Hammertime()
     {
@@ -18,7 +18,7 @@ public class Bug_1404_Hilo_concurrent_update_failure : BugIntegrationContext
         await store.BulkInsertAsync( TargetIntId.GenerateRandomData(100).ToArray());
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Writing.Identity.Sequences.Bug_1404_Hilo_concurrent_update_failure.generate_hilo_in_highly_concurrent_scenarios")]
     public async Task generate_hilo_in_highly_concurrent_scenarios()
     {
         // ensure we create required DB objects since the concurrent

@@ -35,10 +35,9 @@ public class Bug5897Folds
 /// matching tag row, so an event carrying two values of one tag type that the query both named was read
 /// -- and folded -- twice.
 /// </summary>
-[Collection("OneOffs")]
-public class Bug_5897_tag_tables_queries_over_several_tag_types: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
-    private void Configure(StoreOptions opts, bool conjoined = false)
+    private void Configure_5897(StoreOptions opts, bool conjoined = false)
     {
         opts.Events.DcbStorageMode = DcbStorageMode.TagTables;
         opts.Events.AddEventType<Bug5897Enrolled>();
@@ -57,10 +56,10 @@ public class Bug_5897_tag_tables_queries_over_several_tag_types: OneOffConfigura
         await session.SaveChangesAsync();
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5897_tag_tables_queries_over_several_tag_types.an_event_matched_by_two_values_of_one_tag_type_is_read_once")]
     public async Task an_event_matched_by_two_values_of_one_tag_type_is_read_once()
     {
-        StoreOptions(opts => Configure(opts));
+        StoreOptions(opts => Configure_5897(opts));
 
         var copiedFrom = new Bug5897Student(Guid.NewGuid());
         var copier = new Bug5897Student(Guid.NewGuid());
@@ -77,10 +76,10 @@ public class Bug_5897_tag_tables_queries_over_several_tag_types: OneOffConfigura
         boundary.Aggregate!.Folded.ShouldBe(1);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5897_tag_tables_queries_over_several_tag_types.conditions_over_two_tag_types_select_exactly_their_events")]
     public async Task conditions_over_two_tag_types_select_exactly_their_events()
     {
-        StoreOptions(opts => Configure(opts));
+        StoreOptions(opts => Configure_5897(opts));
 
         var student = new Bug5897Student(Guid.NewGuid());
         var course = new Bug5897Course(Guid.NewGuid());
@@ -105,10 +104,10 @@ public class Bug_5897_tag_tables_queries_over_several_tag_types: OneOffConfigura
         boundary.Events.Select(Name).ShouldBe(names);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5897_tag_tables_queries_over_several_tag_types.conditions_over_two_tag_types_stay_within_the_tenant")]
     public async Task conditions_over_two_tag_types_stay_within_the_tenant()
     {
-        StoreOptions(opts => Configure(opts, conjoined: true));
+        StoreOptions(opts => Configure_5897(opts, conjoined: true));
 
         var student = new Bug5897Student(Guid.NewGuid());
         var course = new Bug5897Course(Guid.NewGuid());
