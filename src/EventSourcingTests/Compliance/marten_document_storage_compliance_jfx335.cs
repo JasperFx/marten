@@ -18,22 +18,7 @@ namespace EventSourcingTests.Compliance;
 /// that hold docs samples or assert Marten-only behaviour stay there.
 /// </summary>
 [Collection(DocumentComplianceCollection.Name)]
-public class patching_compliance: PatchingCompliance<MartenDocumentComplianceFixture>
-{
-    private static readonly Dictionary<string, string> KnownGaps = new()
-    {
-        // marten#6383: Remove with the default RemoveFirst removes every match in a primitive array
-        [nameof(remove_takes_the_first_match_by_default)] = "marten#6383",
-        // marten#6384: Insert into a member absent from the stored JSON leaves it absent
-        [nameof(insert_into_an_absent_member)] = "marten#6384"
-    };
-
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(KnownGaps);
-    }
-}
+public class patching_compliance: PatchingCompliance<MartenDocumentComplianceFixture>;
 
 /// <summary>
 /// jasperfx#1471. Replaces the non-nullable-id classes in ValueTypeTests.StrongTypedId (int, long and string), apart

@@ -12,7 +12,10 @@ DECLARE
     tmp_value jsonb;
 BEGIN
     tmp_value = retval #> location;
-    IF tmp_value IS NOT NULL AND jsonb_typeof(tmp_value) = 'array' THEN
+    -- GH-6384: a member the stored JSON doesn't have (or holds as null) becomes an array of the one element
+    IF tmp_value IS NULL OR jsonb_typeof(tmp_value) = 'null' THEN
+        retval = jsonb_set(retval, location, jsonb_build_array(val), TRUE);
+    ELSIF jsonb_typeof(tmp_value) = 'array' THEN
         IF elm_index IS NULL THEN
             elm_index = jsonb_array_length(tmp_value) + 1;
         END IF;
