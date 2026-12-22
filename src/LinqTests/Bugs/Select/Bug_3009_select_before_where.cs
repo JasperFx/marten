@@ -173,54 +173,9 @@ public partial class select_regressions: IntegrationContext
         await theSession.SaveChangesAsync();
     }
 
-    // marten#6389: a Where() after an anonymous-type projection was ignored and every row came back
-    [Fact]
-    public async Task where_after_an_anonymous_projection()
-    {
-        await storeThreeAsync();
-
-        var rows = await theSession.Query<DocWithInner>()
-            .Select(x => new { N = x.Name, V = x.Inner.Value })
-            .Where(y => y.V > 40 && y.N != "three")
-            .ToListAsync();
-
-        rows.Single().N.ShouldBe("two");
-
-        var nested = await theSession.Query<DocWithInner>()
-            .Select(x => new { Outer = new { x.Inner, Label = x.Name } })
-            .Where(y => y.Outer.Inner.Text == "gamma" && y.Outer.Label == "three")
-            .ToListAsync();
-
-        nested.Single().Outer.Inner.Value.ShouldBe(90);
-    }
-
-    // marten#6389
-    [Fact]
-    public async Task where_after_an_object_initializer_projection()
-    {
-        await storeThreeAsync();
-
-        var rows = await theSession.Query<DocWithInner>()
-            .Select(x => new NameAndValue { Name = x.Name, Value = x.Inner.Value })
-            .Where(y => y.Value < 60)
-            .ToListAsync();
-
-        rows.Select(x => x.Name).OrderBy(x => x).ShouldBe(["one", "two"]);
-    }
-
-    // marten#6389
-    [Fact]
-    public async Task predicate_terminators_after_an_anonymous_projection()
-    {
-        await storeThreeAsync();
-
-        var query = theSession.Query<DocWithInner>().Select(x => new { N = x.Name, V = x.Inner.Value });
-
-        (await query.CountAsync(y => y.V > 40)).ShouldBe(2);
-        (await query.AnyAsync(y => y.N == "nobody")).ShouldBeFalse();
-        (await query.Where(y => y.N == "one").SingleAsync()).V.ShouldBe(10);
-    }
-
+    // marten#6389: a Where() after an anonymous or object-initializer projection, and Count/Any(predicate) after one,
+    // are the shared facts in JasperFx's LinqSelectCompliance (jasperfx#1490), which Marten runs as linq_select_compliance.
+    // This one stays: it pins Marten's refusal, where the shared fact accepts a store that answers correctly instead.
     // marten#6389: a Where() Marten cannot read back to the document is refused rather than dropped
     [Fact]
     public async Task untranslatable_where_after_a_projection_is_refused()

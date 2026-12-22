@@ -49,70 +49,9 @@ public class last_modified_queries: IntegrationContext
     #endregion
 
 
-    [Fact]
-    public async Task query_modified_since_docs()
-    {
-        var user1 = new User { UserName = "foo" };
-        var user2 = new User { UserName = "bar" };
-        var user3 = new User { UserName = "baz" };
-        var user4 = new User { UserName = "jack" };
-
-        using var session = theStore.LightweightSession();
-        session.Store(user1, user2, user3, user4);
-        await session.SaveChangesAsync();
-
-        var metadata = await session.MetadataForAsync(user4);
-        metadata.ShouldNotBeNull();
-
-        var epoch = metadata.LastModified;
-        session.Store(user3, user4);
-        await session.SaveChangesAsync();
-
-        // no where clause
-        (await session.Query<User>().Where(x => x.ModifiedSince(epoch))
-            .OrderBy(x => x.UserName).Select(x => x.UserName)
-            .ToListAsync()).ShouldHaveTheSameElementsAs("baz", "jack");
-
-        // with a where clause
-        (await session.Query<User>().Where(x => x.UserName != "baz" && x.ModifiedSince(epoch))
-            .OrderBy(x => x.UserName)
-            .ToListAsync())
-            .Select(x => x.UserName)
-            .Single().ShouldBe("jack");
-    }
-
-    [Fact]
-    public async Task query_modified_before_docs()
-    {
-        await theStore.Advanced.ResetAllData();
-        var user1 = new User { UserName = "foo" };
-        var user2 = new User { UserName = "bar" };
-        var user3 = new User { UserName = "baz" };
-        var user4 = new User { UserName = "jack" };
-
-        using var session = theStore.LightweightSession();
-        session.Store(user1, user2, user3, user4);
-        await session.SaveChangesAsync();
-
-        session.Store(user3, user4);
-        await session.SaveChangesAsync();
-
-        var metadata = await session.MetadataForAsync(user4);
-        metadata.ShouldNotBeNull();
-
-        var epoch = metadata.LastModified;
-
-        // no where clause
-        (await session.Query<User>().Where(x => x.ModifiedBefore(epoch)).OrderBy(x => x.UserName).Select(x => x.UserName)
-            .ToListAsync()).ShouldHaveTheSameElementsAs("bar", "foo");
-
-        // with a where clause
-        (await session.Query<User>().Where(x => x.UserName != "bar" && x.ModifiedBefore(epoch))
-            .OrderBy(x => x.UserName)
-            .ToListAsync())
-            .Select(x => x.UserName)
-            .Single().ShouldBe("foo");
-    }
+    // query_modified_since_docs and query_modified_before_docs are the shared facts modified_since_ and
+    // modified_before_finds_the_documents_... in JasperFx's DocumentMetadataCompliance (jasperfx#1488), which Marten
+    // runs as document_metadata_compliance.
 
     public last_modified_queries(DefaultStoreFixture fixture) : base(fixture)
     {

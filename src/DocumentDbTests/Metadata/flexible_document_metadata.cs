@@ -201,30 +201,8 @@ public class when_mapping_to_the_created_at_metadata: FlexibleDocumentMetadataCo
         loaded.CreatedOn.ShouldBeGreaterThanOrEqualTo(before);
     }
 
-    [Fact]
-    public async Task created_at_is_immutable_across_updates()
-    {
-        var doc = new MetadataTarget();
-        theSession.Store(doc);
-        await theSession.SaveChangesAsync();
-
-        DateTimeOffset firstCreated;
-        await using (var query = theStore.QuerySession())
-        {
-            var loaded = await query.LoadAsync<MetadataTarget>(doc.Id);
-            firstCreated = loaded.CreatedOn;
-        }
-
-        // Force an update and confirm CreatedOn doesn't get clobbered by the new write.
-        await Task.Delay(50);
-        doc.Name = "renamed";
-        theSession.Store(doc);
-        await theSession.SaveChangesAsync();
-
-        await using var query2 = theStore.QuerySession();
-        var afterUpdate = await query2.LoadAsync<MetadataTarget>(doc.Id);
-        afterUpdate.CreatedOn.ShouldBe(firstCreated);
-    }
+    // created_at_is_immutable_across_updates is the shared fact mapped_created_is_read_onto_the_document_and_never_moves
+    // in JasperFx's DocumentMetadataCompliance (jasperfx#1488), which Marten runs as document_metadata_compliance.
 }
 
 public class when_turning_off_all_optional_metadata: FlexibleDocumentMetadataContext
