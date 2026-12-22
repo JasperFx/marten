@@ -29,8 +29,6 @@ public partial class Bug5055Projection: SingleStreamProjection<Bug5055Stream, Gu
     public void Apply(Bug5055Event @event, Bug5055Stream projection) { }
 }
 
-public interface IBug5056Store: IDocumentStore;
-
 // #5055/#5056 — at pod shutdown a second Pause/Stop pass over the coordinator fanned StopAllAsync out
 // over daemons the first pass had already disposed, logging one ObjectDisposedException-backed
 // "Error while trying to stop daemon agents" per daemon. The jasperfx#574 fix (2.36.2) makes the
@@ -122,54 +120,9 @@ public partial class daemon_lifecycle_regressions: DaemonContext
         }
     }
 
-    [Fact(DisplayName = "DaemonTests.Bug_5055_5056_coordinator_double_stop.add_async_daemon_twice_registers_a_single_hosted_coordinator")]
-    public void add_async_daemon_twice_registers_a_single_hosted_coordinator()
-    {
-        var once = registerMarten(1);
-        var twice = registerMarten(2);
-
-        twice.Count(x => x.ServiceType == typeof(Marten.Events.Daemon.Coordination.IProjectionCoordinator))
-            .ShouldBe(1);
-        twice.Count(x => x.ServiceType == typeof(IHostedService))
-            .ShouldBe(once.Count(x => x.ServiceType == typeof(IHostedService)));
-    }
-
-    [Fact(DisplayName = "DaemonTests.Bug_5055_5056_coordinator_double_stop.add_async_daemon_twice_on_a_separate_store_registers_a_single_hosted_coordinator")]
-    public void add_async_daemon_twice_on_a_separate_store_registers_a_single_hosted_coordinator()
-    {
-        var once = registerMartenStore(1);
-        var twice = registerMartenStore(2);
-
-        twice.Count(x => x.ServiceType == typeof(Marten.Events.Daemon.Coordination.IProjectionCoordinator<IBug5056Store>))
-            .ShouldBe(1);
-        twice.Count(x => x.ServiceType == typeof(IHostedService))
-            .ShouldBe(once.Count(x => x.ServiceType == typeof(IHostedService)));
-    }
-
-    private static IServiceCollection registerMarten(int addAsyncDaemonCalls)
-    {
-        var services = new ServiceCollection();
-        var expression = services.AddMarten(opts => opts.Connection(ConnectionSource.ConnectionString));
-        for (var i = 0; i < addAsyncDaemonCalls; i++)
-        {
-            expression.AddAsyncDaemon(DaemonMode.HotCold);
-        }
-
-        return services;
-    }
-
-    private static IServiceCollection registerMartenStore(int addAsyncDaemonCalls)
-    {
-        var services = new ServiceCollection();
-        var expression = services.AddMartenStore<IBug5056Store>(opts =>
-            opts.Connection(ConnectionSource.ConnectionString));
-        for (var i = 0; i < addAsyncDaemonCalls; i++)
-        {
-            expression.AddAsyncDaemon(DaemonMode.HotCold);
-        }
-
-        return services;
-    }
+    // jasperfx#1493: add_async_daemon_twice_registers_a_single_hosted_coordinator and its separate-store twin moved to
+    // the shared ProjectionCoordinatorCompliance.registering_the_daemon_twice_still_hosts_one_coordinator, enrolled in
+    // EventSourcingTests, which registers the daemon twice on the primary and the ancillary store.
 
     // Records every log entry so the double-stop pass can be asserted quiet; TestLogger<T> only
     // echoes to output. Thread-safe: the coordinator loop and the test body log concurrently.

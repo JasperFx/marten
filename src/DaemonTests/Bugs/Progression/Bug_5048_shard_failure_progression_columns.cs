@@ -162,42 +162,10 @@ public partial class daemon_progress_regressions: DaemonContext
         Convert.ToInt64(row.sequence).ShouldBe(4815);
     }
 
-    [Fact(DisplayName = "DaemonTests.Bug_5048_shard_failure_progression_columns.rehydrates_the_failure_on_the_read_side")]
-    public async Task rehydrates_the_failure_on_the_read_side()
-    {
-        await seedProgressionRowAsync();
-        var database = (MartenDatabase)theStore.Storage.Database;
-
-        await database.WriteExtendedProgressionAsync(
-            paused(ShardFailureCategory.UnknownEventType, 1623, "trip_started", "tenant-b"), TestContext.Current.CancellationToken);
-
-        // A poller must get the same shape as a live ShardState observer, not just "it's Paused"
-        var states = await database.AllProjectionProgress(TestContext.Current.CancellationToken);
-        var state = states.Single(x => x.ShardName == TheShard);
-
-        state.Failure.ShouldNotBeNull();
-        state.Failure.Category.ShouldBe(ShardFailureCategory.UnknownEventType);
-        state.Failure.Event.ShouldNotBeNull();
-        state.Failure.Event.Sequence.ShouldBe(1623);
-        state.Failure.Event.EventTypeName.ShouldBe("trip_started");
-        state.Failure.Event.TenantId.ShouldBe("tenant-b");
-
-        // ShardFailure.Detail is exactly what PauseReason has always carried, which is why the reason
-        // text needed no column of its own.
-        state.Failure.Detail.ShouldBe(state.PauseReason);
-    }
-
-    [Fact(DisplayName = "DaemonTests.Bug_5048_shard_failure_progression_columns.a_healthy_shard_reports_no_failure")]
-    public async Task a_healthy_shard_reports_no_failure()
-    {
-        await seedProgressionRowAsync();
-        var database = (MartenDatabase)theStore.Storage.Database;
-
-        await database.WriteExtendedProgressionAsync(withoutFailure(ShardAction.Started, "Running"), TestContext.Current.CancellationToken);
-
-        var states = await database.AllProjectionProgress(TestContext.Current.CancellationToken);
-        states.Single(x => x.ShardName == TheShard).Failure.ShouldBeNull();
-    }
+    // jasperfx#1493: rehydrates_the_failure_on_the_read_side and a_healthy_shard_reports_no_failure read the failure
+    // back through AllProjectionProgress only, so they moved to the shared ExtendedProgressionCompliance
+    // (the_failure_on_a_paused_shard_is_read_back_whole, a_healthy_shard_reports_no_failure). The facts above and below
+    // read the failure columns themselves, which stays with Marten.
 
     [Fact(DisplayName = "DaemonTests.Bug_5048_shard_failure_progression_columns.never_inserts_a_row_and_never_touches_committed_progression")]
     public async Task never_inserts_a_row_and_never_touches_committed_progression()
