@@ -164,6 +164,24 @@ public async Task compare_to(IQuerySession session, Guid pivot, DateTime cutoff)
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Operators/linq_operators_documentation_samples.cs#L103-L113' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_compare_to' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+### Date Parts <Badge type="tip" text="10.7" /> {#date-parts}
+
+`Year`, `Month`, `Day`, `Hour`, `Minute` and `Second` of a `DateTime`, `DateTimeOffset`, `DateOnly` or `TimeOnly`
+member translate to PostgreSQL's `extract()`, in `Where()`, `OrderBy()` and `Select()`. `DateOnly` has the date parts
+only, and `TimeOnly` the time parts only. A part of a nullable date works through `.Value`:
+
+```cs
+var in2026 = await session.Query<Target>().Where(x => x.Date.Year == 2026 && x.Date.Month == 3).ToListAsync();
+var mornings = await session.Query<Target>().Where(x => x.DateOffset.Hour < 12).ToListAsync();
+var years = await session.Query<Target>().OrderBy(x => x.Date.Year).Select(x => x.Date.Year).ToListAsync();
+var set = await session.Query<Target>().Where(x => x.NullableDateTime!.Value.Year == 2025).ToListAsync();
+```
+
+A `DateTimeOffset` is read at the offset it was stored with, which is what .NET reports for its parts: a value stored
+as `2025-12-31T23:30:45-02:00` has `Year == 2025` and `Hour == 23`, though the instant is in 2026 in UTC. A part of a
+member duplicated into its own column is not translated
+([#6390](https://github.com/JasperFx/marten/issues/6390)).
+
 ## Ordering Results {#ordering-results}
 
 Marten contains support for expressing ordering in both ascending and descending order in Linq queries:

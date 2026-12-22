@@ -15,6 +15,18 @@ public class DateTimeOffsetMember: QueryableMember, IComparableMember
         parent, casing, member)
     {
         TypedLocator = $"{options.DatabaseSchemaName}.mt_immutable_timestamptz({RawLocator})";
+
+        // marten#6390: the wall clock time at the value's own offset, which is what .NET's Year, Hour, ... report
+        _wallClock = $"{options.DatabaseSchemaName}.mt_immutable_timestamp({RawLocator})";
+    }
+
+    private readonly string _wallClock;
+
+    public override IQueryableMember FindMember(MemberInfo member)
+    {
+        return DatePartMember.TryFind(this, member, _wallClock, DatePartMember.DateAndTimeParts, out var part)
+            ? part!
+            : base.FindMember(member);
     }
 
     public override string SelectorForDuplication(string pgType)

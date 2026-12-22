@@ -31,6 +31,14 @@ public class DateTimeMember: QueryableMember, IComparableMember, ISelectableMemb
     {
         builder.Append(RawLocator);
     }
+
+    // marten#6390
+    public override IQueryableMember FindMember(MemberInfo member)
+    {
+        return DatePartMember.TryFind(this, member, TypedLocator, DatePartMember.DateAndTimeParts, out var part)
+            ? part!
+            : base.FindMember(member);
+    }
 }
 
 public class DateOnlyMember: QueryableMember, IComparableMember
@@ -45,6 +53,14 @@ public class DateOnlyMember: QueryableMember, IComparableMember
         return TypedLocator.RemoveTableAlias("d");
     }
 
+    // marten#6390
+    public override IQueryableMember FindMember(MemberInfo member)
+    {
+        return DatePartMember.TryFind(this, member, TypedLocator, DatePartMember.DateParts, out var part)
+            ? part!
+            : base.FindMember(member);
+    }
+
 }
 
 public class TimeOnlyMember: QueryableMember, IComparableMember
@@ -57,6 +73,14 @@ public class TimeOnlyMember: QueryableMember, IComparableMember
     public override string SelectorForDuplication(string pgType)
     {
         return TypedLocator.RemoveTableAlias("d");
+    }
+
+    // marten#6390
+    public override IQueryableMember FindMember(MemberInfo member)
+    {
+        return DatePartMember.TryFind(this, member, TypedLocator, DatePartMember.TimeParts, out var part)
+            ? part!
+            : base.FindMember(member);
     }
 
 }
