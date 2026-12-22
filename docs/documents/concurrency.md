@@ -135,6 +135,32 @@ The document is written as an upsert with that version as the expected one, and 
 `ConcurrencyException` if the stored `mt_version` is anything else. You can read a document's current version with
 `session.MetadataForAsync(doc)`, whose `CurrentVersion` holds it.
 
+### Deleting with an Expected Version <Badge type="tip" text="10.7" />
+
+`Delete()` and `HardDelete()` keep their behaviour: they remove the row, or mark it deleted, without checking
+`mt_version`. To delete a document only while it is still at the version or revision you read, call
+`DeleteExpectedVersion()` for a Guid-versioned type or `DeleteExpectedRevision()` for a numerically revisioned one,
+with the document or its id:
+
+```cs
+session.DeleteExpectedVersion(shop, versionTheClientLoaded);
+session.DeleteExpectedRevision<Order>(orderId, revisionTheClientLoaded);
+await session.SaveChangesAsync();
+```
+
+`SaveChangesAsync()` throws `ConcurrencyException` and rolls the whole unit of work back when:
+
+- the stored version or revision is different. A revision has to be **equal** to the expected one; a newer or an
+  older revision both fail;
+- the document does not exist;
+- the document is already deleted. On a soft-deleted type the delete is a soft delete, so deleting the same version
+  twice fails the second time.
+
+A soft delete sets `mt_deleted` and `mt_deleted_at` and leaves the version alone. On a conjoined multi-tenanted type
+only the session's tenant's row can match. The check runs even in a session opened with
+`ConcurrencyChecks.Disabled`, and calling either method on a type that does not use that concurrency mode throws
+`InvalidOperationException`.
+
 ### Asserting an Expected Version without Writing
 
 When a command reads document A to decide whether it may change document B, register A's observed version

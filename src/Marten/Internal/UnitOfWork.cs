@@ -167,17 +167,37 @@ internal class UnitOfWork: ISessionWorkTracker
 
     IEnumerable<IDeletion> IUnitOfWork.Deletions()
     {
-        return _operations.OfType<IDeletion>();
+        return deletions();
     }
 
     IEnumerable<IDeletion> IUnitOfWork.DeletionsFor<T>()
     {
-        return _operations.OfType<IDeletion>().Where(x => x.DocumentType.CanBeCastTo<T>());
+        return deletions().Where(x => x.DocumentType.CanBeCastTo<T>());
     }
 
     IEnumerable<IDeletion> IUnitOfWork.DeletionsFor(Type documentType)
     {
-        return _operations.OfType<IDeletion>().Where(x => x.DocumentType.CanBeCastTo(documentType));
+        return deletions().Where(x => x.DocumentType.CanBeCastTo(documentType));
+    }
+
+    /// <summary>
+    ///     #6285: a version-checked delete (weasel#962) reads its RETURNING row back, so it is not an
+    ///     <see cref="IDeletion" /> (a no-data call); it is reported as one here, so listeners, PendingChanges
+    ///     and the change set still see it.
+    /// </summary>
+    private IEnumerable<IDeletion> deletions()
+    {
+        foreach (var operation in _operations)
+        {
+            if (operation is IDeletion deletion)
+            {
+                yield return deletion;
+            }
+            else if (operation is Weasel.Storage.IVersionCheckedDeletion checkedDeletion)
+            {
+                yield return new VersionCheckedDeletionReport(checkedDeletion);
+            }
+        }
     }
 
     IEnumerable<object> IUnitOfWork.Updates()
@@ -271,7 +291,7 @@ internal class UnitOfWork: ISessionWorkTracker
     IEnumerable<object> IChangeSet.Inserted => _operations.OfType<IDocumentStorageOperation>()
         .Where(x => x.Role() == OperationRole.Insert).Select(x => x.Document);
 
-    IEnumerable<IDeletion> IChangeSet.Deleted => _operations.OfType<IDeletion>();
+    IEnumerable<IDeletion> IChangeSet.Deleted => deletions();
 
     IEnumerable<IEvent> IChangeSet.GetEvents()
     {
@@ -392,7 +412,7 @@ internal class UnitOfWork: ISessionWorkTracker
         var types = rawTypes
             .TopologicalSort(type => options.Storage.GetTypeDependencies(type)).ToArray();
 
-        if (_operations.OfType<IDeletion>().Any())
+        if (_operations.Any(x => x is IDeletion or Weasel.Storage.IVersionCheckedDeletion))
         {
             comparer = new StorageOperationWithDeletionsComparer(types);
         }
@@ -439,8 +459,8 @@ internal class UnitOfWork: ISessionWorkTracker
             var xIndex = FindIndex(x);
             var yIndex = FindIndex(y);
 
-            var xIsDelete = x is IDeletion;
-            var yIsDelete = y is IDeletion;
+            var xIsDelete = x is IDeletion or Weasel.Storage.IVersionCheckedDeletion;
+            var yIsDelete = y is IDeletion or Weasel.Storage.IVersionCheckedDeletion;
 
             if (xIsDelete != yIsDelete)
             {
@@ -524,4 +544,35 @@ internal class UnitOfWork: ISessionWorkTracker
             return index;
         }
     }
+}
+
+/// <summary>
+///     #6285: presents a version-checked delete (weasel#962) as an <see cref="IDeletion" /> for
+///     <see cref="IChangeSet.Deleted" /> and the pending-changes API. It is a report only: it is never added to a
+///     batch, so its command is empty and it reads nothing.
+/// </summary>
+internal sealed class VersionCheckedDeletionReport: IDeletion
+{
+    public VersionCheckedDeletionReport(Weasel.Storage.IVersionCheckedDeletion deletion)
+    {
+        DocumentType = deletion.DocumentType;
+        Document = deletion.Document!;
+        Id = deletion.Id;
+    }
+
+    public Type DocumentType { get; }
+
+    public object Document { get; set; }
+
+    public object Id { get; set; }
+
+    public OperationRole Role() => OperationRole.Deletion;
+
+    public void ConfigureCommand(Weasel.Core.ICommandBuilder builder, IStorageSession session)
+    {
+    }
+
+    public System.Threading.Tasks.Task PostprocessAsync(System.Data.Common.DbDataReader reader,
+        IList<Exception> exceptions, System.Threading.CancellationToken token)
+        => System.Threading.Tasks.Task.CompletedTask;
 }
