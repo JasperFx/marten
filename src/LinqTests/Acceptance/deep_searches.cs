@@ -10,22 +10,6 @@ namespace LinqTests.Acceptance;
 public class deep_searches: OneOffConfigurationsContext
 {
     [Fact]
-    public async Task query_two_deep()
-    {
-        theSession.Store(new Target { Inner = new Target { Number = 1, String = "Jeremy" } });
-        theSession.Store(new Target { Inner = new Target { Number = 2, String = "Max" } });
-        theSession.Store(new Target { Inner = new Target { Number = 1, String = "Declan" } });
-        theSession.Store(new Target { Inner = new Target { Number = 2, String = "Lindsey" } });
-        theSession.Store(new Target { String = "Russell" });
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Query<Target>().Where(x => x.Inner.Number == 2).ToListAsync()).OrderBy(x => x.Inner.String)
-            .Select(x => x.Inner.String)
-            .ShouldHaveTheSameElementsAs("Lindsey", "Max");
-    }
-
-    [Fact]
     public async Task query_three_deep()
     {
         theSession.Store(new Target { Number = 1, Inner = new Target { Inner = new Target { Long = 1 } } });

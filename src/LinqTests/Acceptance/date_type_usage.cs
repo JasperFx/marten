@@ -10,22 +10,6 @@ namespace LinqTests.Acceptance;
 public class date_type_usage : OneOffConfigurationsContext
 {
     [Fact]
-    public async Task query()
-    {
-        theSession.Store(new Target{Number = 1, DateOffset = DateTimeOffset.UtcNow.AddMinutes(30)});
-        theSession.Store(new Target{Number = 2, DateOffset = DateTimeOffset.UtcNow.AddDays(1)});
-        theSession.Store(new Target{Number = 3, DateOffset = DateTimeOffset.UtcNow.AddHours(1)});
-        theSession.Store(new Target{Number = 4, DateOffset = DateTimeOffset.UtcNow.AddHours(-2)});
-        theSession.Store(new Target{Number = 5, DateOffset = DateTimeOffset.UtcNow.AddHours(-3)});
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Query<Target>().Where(x => x.DateOffset > DateTimeOffset.UtcNow).ToListAsync())
-            .Select(x => x.Number)
-            .ShouldHaveTheSameElementsAs(1, 2, 3);
-    }
-
-    [Fact]
     public async Task can_index_against_datetime_offset()
     {
         StoreOptions(_ =>

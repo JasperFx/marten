@@ -113,54 +113,9 @@ public class explicit_tag_type_registration: OneOffConfigurationsContext
             new StoreOptions().EventGraph.RegisterTagType<EnrolleeId>(tableSuffix));
     }
 
-    [Theory]
-    [InlineData(DcbStorageMode.TagTables)]
-    [InlineData(DcbStorageMode.HStore)]
-    public async Task tags_queries_and_the_boundary_work_from_an_explicit_registration(DcbStorageMode mode)
-    {
-        StoreOptions(opts =>
-        {
-            opts.Events.DcbStorageMode = mode;
-            opts.Events.AddEventType<Enrolled>();
-            opts.Events.AddEventType<ProgressRecorded>();
-
-            opts.Events.RegisterTagType<EnrolleeId, Guid>(x => x.Value, "enrollee").ForAggregate<SubscriptionState>();
-            opts.Events.RegisterTagType<StringTagId, string>(x => x.Value, "string_tag").ForAggregate<SubscriptionState>();
-        });
-
-        var enrollee = new EnrolleeId(Guid.NewGuid());
-        var cohort = new StringTagId("cohort-" + Guid.NewGuid().ToString("N"));
-
-        await using (var session = theStore.LightweightSession())
-        {
-            var enrolled = session.Events.BuildEvent(new Enrolled("Alice"));
-            enrolled.WithTag(enrollee, cohort);
-            session.Events.Append(Guid.NewGuid(), enrolled);
-            await session.SaveChangesAsync();
-        }
-
-        await using (var session = theStore.LightweightSession())
-        {
-            (await session.Events.QueryByTagsAsync(new EventTagQuery().Or<EnrolleeId>(enrollee))).Count.ShouldBe(1);
-            (await session.Events.QueryByTagsAsync(new EventTagQuery().Or<StringTagId>(cohort))).Count.ShouldBe(1);
-
-            var boundary = await session.Events.FetchForWritingByTags<SubscriptionState>(
-                new EventTagQuery().Or<EnrolleeId>(enrollee));
-            boundary.Aggregate!.EnrollmentCount.ShouldBe(1);
-
-            var progress = session.Events.BuildEvent(new ProgressRecorded("week 1"));
-            progress.WithTag(enrollee);
-            boundary.AppendOne(progress);
-            await session.SaveChangesAsync();
-        }
-
-        await using (var session = theStore.LightweightSession())
-        {
-            var state = await session.Events.AggregateByTagsAsync<SubscriptionState>(
-                new EventTagQuery().Or<EnrolleeId>(enrollee));
-            state!.ProgressCount.ShouldBe(1);
-        }
-    }
+    // Tags, tag queries and the boundary working from an explicit registration, under both storages, is the shared
+    // DcbTagLifecycleCompliance.tags_queries_and_the_boundary_work_from_an_explicit_registration
+    // (dcb_tag_lifecycle_compliance and hstore_dcb_tag_lifecycle_compliance).
 
     // The refusals CreateTagType makes when a tag type cannot be registered by inference (Native AOT, a
     // trimmed image) are EventRegistry's since jasperfx#1043, and are tested there

@@ -11,24 +11,10 @@ using Marten;
 
 namespace DocumentDbTests.Writing;
 
+// can_insert_all_new_documents moved to the shared DocumentWriteContractCompliance (jasperfx#1469); insert_sad_path
+// stays because it holds a docs sample
 public class document_inserts: IntegrationContext
 {
-    [Fact]
-    public async Task can_insert_all_new_documents()
-    {
-        await theStore.Advanced.ResetAllData();
-        using (var session = theStore.LightweightSession())
-        {
-            session.Insert(Target.GenerateRandomData(99).ToArray());
-            await session.SaveChangesAsync();
-        }
-
-        using (var query = theStore.QuerySession())
-        {
-            (await query.Query<Target>().CountAsync()).ShouldBe(99);
-        }
-    }
-
     [Fact]
     public async Task can_insert_a_mixed_bag_of_documents()
     {

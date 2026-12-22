@@ -98,23 +98,6 @@ public class join_operators: OneOffConfigurationsContext
     #region Join
 
     [Fact]
-    public async Task join_returns_the_matching_rows()
-    {
-        await SetupData();
-
-        var results = await _session.Query<JoinCustomer>()
-            .Join(_session.Query<JoinOrder>(), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinedRow(c.Name, o.Status, o.Amount))
-            .ToListAsync();
-
-        var expected = _customers.Join(_orders, c => c.Id, o => o.CustomerId,
-            (c, o) => new JoinedRow(c.Name, o.Status, o.Amount));
-
-        sorted(results).ShouldBe(sorted(expected));
-        results.Count.ShouldBe(3);
-    }
-
-    [Fact]
     public async Task join_sql_is_the_group_join_sql()
     {
         await SetupData();
@@ -173,27 +156,6 @@ public class join_operators: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task join_with_where_before_and_after_and_on_the_inner_source()
-    {
-        await SetupData();
-
-        var results = await _session.Query<JoinCustomer>()
-            .Where(c => c.City == "Seattle")
-            .Join(_session.Query<JoinOrder>().Where(o => o.Status != "Cancelled"), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinedRow(c.Name, o.Status, o.Amount))
-            .Where(x => x.Amount > 150m)
-            .ToListAsync();
-
-        var expected = _customers.Where(c => c.City == "Seattle")
-            .Join(_orders.Where(o => o.Status != "Cancelled"), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinedRow(c.Name, o.Status, o.Amount))
-            .Where(x => x.Amount > 150m);
-
-        sorted(results).ShouldBe(sorted(expected));
-        results.Single().Amount.ShouldBe(200m);
-    }
-
-    [Fact]
     public async Task join_with_where_sql_is_the_group_join_sql()
     {
         await SetupData();
@@ -230,22 +192,6 @@ public class join_operators: OneOffConfigurationsContext
             .ToListAsync();
 
         results.Select(x => x.Amount).OrderBy(x => x).ShouldBe([100m, 200m]);
-    }
-
-    [Fact]
-    public async Task join_ordered_and_paged_after_the_join()
-    {
-        await SetupData();
-
-        var results = await _session.Query<JoinCustomer>()
-            .Join(_session.Query<JoinOrder>(), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinedRow(c.Name, o.Status, o.Amount))
-            .OrderByDescending(x => x.Amount)
-            .Take(2)
-            .ToListAsync();
-
-        results.Select(x => x.Amount).ShouldBe([300m, 200m]);
-        results.Select(x => x.Customer).ShouldBe(["Bob", "Alice"]);
     }
 
     [Fact]
@@ -512,19 +458,6 @@ public class join_operators: OneOffConfigurationsContext
 
 #if NET11_0_OR_GREATER
     #region .NET 11 tuple overloads
-
-    [Fact]
-    public async Task tuple_join_returns_both_documents()
-    {
-        await SetupData();
-
-        var results = await _session.Query<JoinCustomer>()
-            .Join(_session.Query<JoinOrder>(), c => c.Id, o => o.CustomerId)
-            .ToListAsync();
-
-        results.Select(x => (x.Outer.Name, x.Inner.Amount)).OrderBy(x => x.Amount)
-            .ShouldBe([("Alice", 100m), ("Alice", 200m), ("Bob", 300m)]);
-    }
 
     [Fact]
     public async Task tuple_join_sql_is_the_group_join_sql_with_a_tuple_result_selector()

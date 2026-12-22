@@ -19,34 +19,6 @@ public sealed class Bug_1703_Equality_Not_Symmetric: IntegrationContext
     }
 
     [Fact]
-    public async Task string_equality_equals_operator_should_be_symmetric()
-    {
-        var random = Target.Random();
-        var theString = random.String;
-        using (var session = theStore.LightweightSession())
-        {
-            session.Insert(random);
-            await session.SaveChangesAsync();
-        }
-
-        using (var session = theStore.QuerySession())
-        {
-
-            (await session.Query<Target>()
-                .Where(x => x.String == (theString))
-                .ToListAsync())
-                .Count
-                .ShouldBe(1);
-
-            (await session.Query<Target>()
-                .Where(x => theString == x.String )
-                .ToListAsync())
-                .Count
-                .ShouldBe(1);
-        }
-    }
-
-    [Fact]
     public async Task string_equality_equals_should_be_symmetric()
     {
         var random = Target.Random();
@@ -124,33 +96,6 @@ public sealed class Bug_1703_Equality_Not_Symmetric: IntegrationContext
 
             (await session.Query<Target>()
                 .Where(x => theNumber.Equals(x.Number))
-                .ToListAsync())
-                .Count
-                .ShouldBe(1);
-        }
-    }
-
-    [Fact]
-    public async Task object_equality_equals_operator_should_be_symmetric()
-    {
-        var random = Target.Random();
-        var theNumber = random.Number;
-        await using (var session = theStore.LightweightSession())
-        {
-            session.Insert(random);
-            await session.SaveChangesAsync();
-        }
-
-        await using (var session = theStore.QuerySession())
-        {
-            (await session.Query<Target>()
-                .Where(x => x.Number == theNumber )
-                .ToListAsync())
-                .Count
-                .ShouldBe(1);
-
-            (await session.Query<Target>()
-                .Where(x => theNumber == x.Number)
                 .ToListAsync())
                 .Count
                 .ShouldBe(1);

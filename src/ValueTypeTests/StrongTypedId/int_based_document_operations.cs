@@ -261,6 +261,8 @@ public class Order3
     public string Name { get; set; }
 }
 
+// Store, insert, load, delete by document, the wrong-type theory and the identity in Where / OrderBy / Select are
+// covered for a non-nullable int-backed id by the shared StrongTypedDocumentIdCompliance (jasperfx#1471)
 public class int_based_document_operations_with_non_nullable_id: IntegrationContext
 {
     public int_based_document_operations_with_non_nullable_id(DefaultStoreFixture fixture): base(fixture)
@@ -279,17 +281,6 @@ public class int_based_document_operations_with_non_nullable_id: IntegrationCont
 
         order.Id.ShouldNotBe(default);
         order.Id.Value.ShouldNotBe(0);
-    }
-
-    [Fact]
-    public async Task store_a_document_smoke_test()
-    {
-        var order = new Order3();
-        theSession.Store(order);
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Query<Order3>().AnyAsync()).ShouldBeTrue();
     }
 
     [Fact]
@@ -318,17 +309,6 @@ public class int_based_document_operations_with_non_nullable_id: IntegrationCont
         ];
 
         await theStore.BulkInsertDocumentsAsync(invoices);
-    }
-
-    [Fact]
-    public async Task insert_a_document_smoke_test()
-    {
-        var order = new Order3();
-        theSession.Insert(order);
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Query<Order3>().AnyAsync()).ShouldBeTrue();
     }
 
     [Fact]
@@ -377,18 +357,6 @@ public class int_based_document_operations_with_non_nullable_id: IntegrationCont
     }
 
     [Fact]
-    public async Task load_document()
-    {
-        var order = new Order3{Name = Guid.NewGuid().ToString()};
-        theSession.Store(order);
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.LoadAsync<Order3>(order.Id))
-            .Name.ShouldBe(order.Name);
-    }
-
-    [Fact]
     public async Task load_many()
     {
         var order1 = new Order3{Name = Guid.NewGuid().ToString()};
@@ -418,31 +386,6 @@ public class int_based_document_operations_with_non_nullable_id: IntegrationCont
     }
 
     [Fact]
-    public async Task delete_by_document()
-    {
-        var order = new Order3{Name = Guid.NewGuid().ToString()};
-        theSession.Store(order);
-
-        await theSession.SaveChangesAsync();
-
-        theSession.Delete(order);
-        await theSession.SaveChangesAsync();
-
-        (await theSession.LoadAsync<Order3>(order.Id))
-            .ShouldBeNull();
-    }
-
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(1L)]
-    [InlineData("something")]
-    public async Task throw_id_mismatch_when_wrong(object id)
-    {
-        await Should.ThrowAsync<DocumentIdTypeMismatchException>(async () => await theSession.LoadAsync<Order3>(id));
-    }
-
-    [Fact]
     public async Task can_not_use_just_guid_as_id()
     {
         await Should.ThrowAsync<DocumentIdTypeMismatchException>(async () => await theSession.LoadAsync<Order3>(Guid.NewGuid()));
@@ -452,43 +395,6 @@ public class int_based_document_operations_with_non_nullable_id: IntegrationCont
     public async Task can_not_use_another_guid_based_strong_typed_id_as_id()
     {
         await Should.ThrowAsync<DocumentIdTypeMismatchException>(async () => await theSession.LoadAsync<Order3>(new WrongId(Guid.NewGuid())));
-    }
-
-    [Fact]
-    public async Task use_in_LINQ_where_clause()
-    {
-        var order = new Order3{Name = Guid.NewGuid().ToString()};
-        theSession.Store(order);
-
-        await theSession.SaveChangesAsync();
-
-        var loaded = await theSession.Query<Order3>().FirstOrDefaultAsync(x => x.Id == order.Id);
-
-        loaded
-            .Name.ShouldBe(order.Name);
-    }
-
-    [Fact]
-    public async Task use_in_LINQ_order_clause()
-    {
-        var order = new Order3{Name = Guid.NewGuid().ToString()};
-        theSession.Store(order);
-
-        await theSession.SaveChangesAsync();
-
-        var loaded = await theSession.Query<Order3>().OrderBy(x => x.Id).Take(3).ToListAsync();
-    }
-
-    [Fact]
-    public async Task use_in_LINQ_select_clause()
-    {
-        var order = new Order3{Name = Guid.NewGuid().ToString()};
-        theSession.Store(order);
-
-        await theSession.SaveChangesAsync();
-
-        var loaded = await theSession.Query<Order3>().Select(x => x.Id).Take(3).ToListAsync();
-
     }
 }
 

@@ -264,6 +264,8 @@ public class Issue3
     public string Name { get; set; }
 }
 
+// Store, insert, load, delete by document, loading by a Guid and the identity in Where / OrderBy are covered for a
+// non-nullable long-backed id by the shared StrongTypedDocumentIdCompliance (jasperfx#1471)
 public class long_based_document_operations_with_non_nullable_id: IntegrationContext
 {
     public long_based_document_operations_with_non_nullable_id(DefaultStoreFixture fixture): base(fixture)
@@ -283,28 +285,6 @@ public class long_based_document_operations_with_non_nullable_id: IntegrationCon
 
         issue.Id.ShouldNotBe(default);
         issue.Id.Value.ShouldNotBe(0);
-    }
-
-    [Fact]
-    public async Task store_a_document_smoke_test()
-    {
-        var issue = new Issue3();
-        theSession.Store(issue);
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Query<Issue3>().AnyAsync()).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task insert_a_document_smoke_test()
-    {
-        var issue = new Issue3();
-        theSession.Insert(issue);
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Query<Issue3>().AnyAsync()).ShouldBeTrue();
     }
 
     [Fact]
@@ -352,18 +332,6 @@ public class long_based_document_operations_with_non_nullable_id: IntegrationCon
         loaded2.Name.ShouldBe(loaded1.Name);
     }
 
-    [Fact]
-    public async Task load_document()
-    {
-        var issue = new Issue3{Name = Guid.NewGuid().ToString()};
-        theSession.Store(issue);
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.LoadAsync<Issue3>(issue.Id))
-            .Name.ShouldBe(issue.Name);
-    }
-
     #region sample_strong_typed_identifier_and_is_one_of
 
     [Fact]
@@ -400,22 +368,6 @@ public class long_based_document_operations_with_non_nullable_id: IntegrationCon
             .ShouldBeNull();
     }
 
-    [Fact]
-    public async Task delete_by_document()
-    {
-        var issue = new Issue3{Name = Guid.NewGuid().ToString()};
-        theSession.Store(issue);
-
-        await theSession.SaveChangesAsync();
-
-        theSession.Delete(issue);
-        await theSession.SaveChangesAsync();
-
-        (await theSession.LoadAsync<Issue3>(issue.Id))
-            .ShouldBeNull();
-    }
-
-
     [Theory]
     [InlineData(1)]
     [InlineData(1L)]
@@ -423,12 +375,6 @@ public class long_based_document_operations_with_non_nullable_id: IntegrationCon
     public async Task throw_id_mismatch_when_wrong(object id)
     {
         await Should.ThrowAsync<DocumentIdTypeMismatchException>(async () => await theSession.LoadAsync<Issue3>(id));
-    }
-
-    [Fact]
-    public async Task can_not_use_just_guid_as_id()
-    {
-        await Should.ThrowAsync<DocumentIdTypeMismatchException>(async () => await theSession.LoadAsync<Issue3>(Guid.NewGuid()));
     }
 
     [Fact]
@@ -463,31 +409,6 @@ public class long_based_document_operations_with_non_nullable_id: IntegrationCon
         ];
 
         await theStore.BulkInsertDocumentsAsync(invoices);
-    }
-
-    [Fact]
-    public async Task use_in_LINQ_where_clause()
-    {
-        var issue = new Issue3{Name = Guid.NewGuid().ToString()};
-        theSession.Store(issue);
-
-        await theSession.SaveChangesAsync();
-
-        var loaded = await theSession.Query<Issue3>().FirstOrDefaultAsync(x => x.Id == issue.Id);
-
-        loaded
-            .Name.ShouldBe(issue.Name);
-    }
-
-    [Fact]
-    public async Task use_in_LINQ_issue_clause()
-    {
-        var issue = new Issue3{Name = Guid.NewGuid().ToString()};
-        theSession.Store(issue);
-
-        await theSession.SaveChangesAsync();
-
-        var loaded = await theSession.Query<Issue3>().OrderBy(x => x.Id).Take(3).ToListAsync();
     }
 
     [Fact]

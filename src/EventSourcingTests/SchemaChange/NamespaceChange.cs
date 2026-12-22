@@ -233,45 +233,7 @@ namespace EventSourcingTests.SchemaChange
         }
     }
 
-    public class EventsNamespaceChange: OneOffConfigurationsContext
-    {
-        [Fact]
-        public async Task HavingEvents_WithSchemaChange_AggregationShouldWork()
-        {
-            // test events data
-            var taskId = Guid.NewGuid();
-
-            var task = new Old.Task(taskId, "Initial Description");
-            task.UpdateDescription("updated description");
-
-            await theStore.EnsureStorageExistsAsync(typeof(StreamAction));
-
-            await using (var session = (DocumentSessionBase)theStore.LightweightSession())
-            {
-                session.Events.Append(taskId, task.DequeueEvents());
-                await session.SaveChangesAsync();
-            }
-
-            using (var store = SeparateStore(_ =>
-            {
-                // Add new Event types, if type names won't change then the same type name will be generated
-                // and we don't need additional config
-                _.Events.AddEventTypes(new []{typeof(New.TaskCreated), typeof(New.TaskDescriptionChanged)});
-
-                // When type name has changed we need to define custom mapping
-                _.EventGraph.EventMappingFor<New.TaskDescriptionChanged>()
-                        .EventTypeName = "task_description_updated";
-            }))
-            {
-                await using (var session = store.LightweightSession())
-                {
-                    var taskNew = await session.Events.AggregateStreamAsync<New.Task>(taskId);
-
-                    taskNew.Id.ShouldBe(taskId);
-                    taskNew.Description.ShouldBe(task.Description);
-                }
-            }
-        }
-
-    }
+    // EventsNamespaceChange.HavingEvents_WithSchemaChange_AggregationShouldWork moved to the shared
+    // EventTypeMappingCompliance (jasperfx#1472): a type moved to another namespace, and a renamed type read back
+    // through an alias for the name it was stored under. The types above stay: the docs and Upcasters use them.
 }

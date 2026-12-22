@@ -35,27 +35,6 @@ public class streaming_result_types_tests: IntegrationContext
     // ───────────────────────── StreamOne<T> ─────────────────────────
 
     [Fact]
-    public async Task stream_one_returns_matching_document_as_json()
-    {
-        var issue = new Issue { Description = "stream_one hit", Open = true };
-        await using (var session = theHost.Services.GetRequiredService<IDocumentStore>().LightweightSession())
-        {
-            session.Store(issue);
-            await session.SaveChangesAsync();
-        }
-
-        var result = await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/issue/{issue.Id}");
-            s.StatusCodeShouldBe(200);
-            s.ContentTypeShouldBe("application/json");
-        });
-
-        var read = result.ReadAsJson<Issue>();
-        read.Description.ShouldBe(issue.Description);
-    }
-
-    [Fact]
     public async Task stream_one_sets_content_length_on_hit()
     {
         var issue = new Issue { Description = "has-length", Open = false };
@@ -73,16 +52,6 @@ public class streaming_result_types_tests: IntegrationContext
 
         // Marten.AspNetCore's WriteSingle buffers the document and sets Content-Length.
         result.Context.Response.ContentLength.HasValue.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task stream_one_returns_404_when_no_match()
-    {
-        await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/issue/{Guid.NewGuid()}");
-            s.StatusCodeShouldBe(404);
-        });
     }
 
     [Fact]
@@ -272,19 +241,6 @@ public class streaming_result_types_tests: IntegrationContext
 
         var read = result.ReadAsJson<VersionlessDoc>();
         read.Name.ShouldBe(doc.Name);
-    }
-
-    [Fact]
-    public async Task stream_one_returns_404_without_etag_when_no_match()
-    {
-        // The 404 path must not leak an ETag header even with EmitETag on.
-        var result = await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/issue/{Guid.NewGuid()}");
-            s.StatusCodeShouldBe(404);
-        });
-
-        result.Context.Response.Headers.ContainsKey("ETag").ShouldBeFalse();
     }
 
     [Fact]
@@ -496,28 +452,6 @@ public class streaming_result_types_tests: IntegrationContext
         });
 
         result.Context.Response.Headers.ContainsKey("ETag").ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task stream_one_suppresses_etag_on_a_revisioned_document_when_emit_etag_is_false()
-    {
-        var note = new RevisionedIssueNote { Id = Guid.NewGuid(), Name = "opted out" };
-        await using (var session = theHost.Services.GetRequiredService<IDocumentStore>().LightweightSession())
-        {
-            session.Store(note);
-            await session.SaveChangesAsync();
-        }
-
-        var result = await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/revisioned/{note.Id}/no-etag");
-            s.StatusCodeShouldBe(200);
-        });
-
-        result.Context.Response.Headers.ContainsKey("ETag").ShouldBeFalse();
-
-        // The opt-out must still serve the document, not just drop the header.
-        result.ReadAsJson<RevisionedIssueNote>().Name.ShouldBe("opted out");
     }
 
     [Fact]
@@ -840,132 +774,7 @@ public class streaming_result_types_tests: IntegrationContext
         context.Response.Headers.ContainsKey("ETag").ShouldBeFalse();
     }
 
-    // ───────────────────────── StreamMany<T> ─────────────────────────
-
-    [Fact]
-    public async Task stream_many_returns_json_array()
-    {
-        // Seed three open issues with a unique description prefix to assert against
-        var prefix = "many_" + Guid.NewGuid().ToString("N")[..8];
-        await using (var session = theHost.Services.GetRequiredService<IDocumentStore>().LightweightSession())
-        {
-            session.Store(new Issue { Description = prefix + "_a", Open = true });
-            session.Store(new Issue { Description = prefix + "_b", Open = true });
-            session.Store(new Issue { Description = prefix + "_c", Open = true });
-            await session.SaveChangesAsync();
-        }
-
-        var result = await theHost.Scenario(s =>
-        {
-            s.Get.Url("/minimal/issues/open");
-            s.StatusCodeShouldBe(200);
-            s.ContentTypeShouldBe("application/json");
-        });
-
-        var body = result.ReadAsJson<List<Issue>>();
-        body.Count(x => x.Description.StartsWith(prefix)).ShouldBe(3);
-    }
-
-    [Fact]
-    public async Task stream_many_returns_empty_array_when_no_match_not_404()
-    {
-        var result = await theHost.Scenario(s =>
-        {
-            s.Get.Url("/minimal/issues/none");
-            s.StatusCodeShouldBe(200);
-            s.ContentTypeShouldBe("application/json");
-        });
-
-        result.ReadAsText().Trim().ShouldBe("[]");
-    }
-
-    // ───────────────────── StreamAggregate<T> ─────────────────────
-
-    [Fact]
-    public async Task stream_aggregate_returns_latest_aggregate_as_json()
-    {
-        var orderId = Guid.NewGuid();
-        await using (var session = theHost.Services.GetRequiredService<IDocumentStore>().LightweightSession())
-        {
-            session.Events.StartStream<Order>(orderId, new OrderPlaced("Book", 19.99m));
-            await session.SaveChangesAsync();
-        }
-
-        var result = await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/order/{orderId}");
-            s.StatusCodeShouldBe(200);
-            s.ContentTypeShouldBe("application/json");
-        });
-
-        var order = result.ReadAsJson<Order>();
-        order.Id.ShouldBe(orderId);
-        order.Description.ShouldBe("Book");
-        order.Amount.ShouldBe(19.99m);
-    }
-
-    [Fact]
-    public async Task stream_aggregate_returns_404_for_unknown_id()
-    {
-        await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/order/{Guid.NewGuid()}");
-            s.StatusCodeShouldBe(404);
-        });
-    }
-
     // ───────────── StreamAggregate<T> from an IQuerySession (#6330) ─────────────
-
-    [Fact]
-    public async Task stream_aggregate_from_a_query_session_returns_latest_aggregate_as_json()
-    {
-        var orderId = Guid.NewGuid();
-        await using (var session = theHost.Services.GetRequiredService<IDocumentStore>().LightweightSession())
-        {
-            session.Events.StartStream<Order>(orderId, new OrderPlaced("Read only", 7.50m));
-            await session.SaveChangesAsync();
-        }
-
-        var result = await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/query/order/{orderId}");
-            s.StatusCodeShouldBe(200);
-            s.ContentTypeShouldBe("application/json");
-        });
-
-        var order = result.ReadAsJson<Order>();
-        order.Id.ShouldBe(orderId);
-        order.Description.ShouldBe("Read only");
-        result.Context.Response.Headers["ETag"].ToString().ShouldBe("\"1\"");
-    }
-
-    [Fact]
-    public async Task stream_aggregate_from_a_query_session_returns_404_for_unknown_id()
-    {
-        await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/query/order/{Guid.NewGuid()}");
-            s.StatusCodeShouldBe(404);
-        });
-    }
-
-    [Fact]
-    public async Task stream_aggregate_from_a_query_session_returns_304_when_if_none_match_matches()
-    {
-        var orderId = Guid.NewGuid();
-        await using (var session = theHost.Services.GetRequiredService<IDocumentStore>().LightweightSession())
-        {
-            session.Events.StartStream<Order>(orderId, new OrderPlaced("Cached read only", 3.00m));
-            await session.SaveChangesAsync();
-        }
-
-        await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/query/order/{orderId}");
-            s.WithRequestHeader("If-None-Match", "\"1\"");
-            s.StatusCodeShouldBe(304);
-        });
-    }
 
     [Fact]
     public void stream_aggregate_from_a_query_session_advertises_produces_T_and_404_in_metadata()
@@ -979,25 +788,6 @@ public class streaming_result_types_tests: IntegrationContext
     }
 
     // ───────────── StreamAggregate<T> ETag / If-None-Match ─────────────
-
-    [Fact]
-    public async Task stream_aggregate_sets_etag_header_on_hit()
-    {
-        var orderId = Guid.NewGuid();
-        await using (var session = theHost.Services.GetRequiredService<IDocumentStore>().LightweightSession())
-        {
-            session.Events.StartStream<Order>(orderId, new OrderPlaced("Etag Book", 9.99m));
-            await session.SaveChangesAsync();
-        }
-
-        var result = await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/order/{orderId}");
-            s.StatusCodeShouldBe(200);
-        });
-
-        result.Context.Response.Headers["ETag"].ToString().ShouldBe("\"1\"");
-    }
 
     [Fact]
     public async Task stream_aggregate_returns_304_when_if_none_match_matches_stream_version()
@@ -1018,27 +808,6 @@ public class streaming_result_types_tests: IntegrationContext
 
         second.Context.Response.Headers["ETag"].ToString().ShouldBe("\"1\"");
         second.ReadAsText().ShouldBeNullOrEmpty();
-    }
-
-    [Fact]
-    public async Task stream_aggregate_returns_full_body_when_if_none_match_is_stale()
-    {
-        var orderId = Guid.NewGuid();
-        await using (var session = theHost.Services.GetRequiredService<IDocumentStore>().LightweightSession())
-        {
-            session.Events.StartStream<Order>(orderId, new OrderPlaced("Fresh Book", 15.00m));
-            await session.SaveChangesAsync();
-        }
-
-        var result = await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/order/{orderId}");
-            s.WithRequestHeader("If-None-Match", "\"999\"");
-            s.StatusCodeShouldBe(200);
-        });
-
-        var order = result.ReadAsJson<Order>();
-        order.Description.ShouldBe("Fresh Book");
     }
 
     // ───────────────────────── OpenAPI metadata ─────────────────────────

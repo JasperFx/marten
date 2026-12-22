@@ -233,6 +233,8 @@ public class Team3
     public string Name { get; set; }
 }
 
+// Store, insert, load, delete by document and the identity in Where / Select are covered for a non-nullable
+// string-backed id by the shared StrongTypedDocumentIdCompliance (jasperfx#1471)
 public class string_id_document_operations_with_non_nullable_id: IntegrationContext
 {
     public string_id_document_operations_with_non_nullable_id(DefaultStoreFixture fixture): base(fixture)
@@ -242,28 +244,6 @@ public class string_id_document_operations_with_non_nullable_id: IntegrationCont
     // This class used to own a schema of its own; on the shared store it starts from empty tables
     protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Team3)];
 
-
-    [Fact]
-    public async Task store_a_document_smoke_test()
-    {
-        var team = new Team3{Id = new Team2Id(Guid.NewGuid().ToString())};
-        theSession.Store(team);
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Query<Team3>().AnyAsync()).ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task insert_a_document_smoke_test()
-    {
-        var team = new Team3{Id = new Team2Id(Guid.NewGuid().ToString())};
-        theSession.Insert(team);
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Query<Team3>().AnyAsync()).ShouldBeTrue();
-    }
 
     [Fact]
     public async Task update_a_document_smoke_test()
@@ -311,18 +291,6 @@ public class string_id_document_operations_with_non_nullable_id: IntegrationCont
     }
 
     [Fact]
-    public async Task load_document()
-    {
-        var team = new Team3{Name = Guid.NewGuid().ToString(), Id = new Team2Id(Guid.NewGuid().ToString())};
-        theSession.Store(team);
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.LoadAsync<Team3>(team.Id))
-            .Name.ShouldBe(team.Name);
-    }
-
-    [Fact]
     public async Task load_many()
     {
         var team1 = new Team3{Name = Guid.NewGuid().ToString(), Id = new Team2Id(Guid.NewGuid().ToString())};
@@ -355,21 +323,6 @@ public class string_id_document_operations_with_non_nullable_id: IntegrationCont
             .ShouldBeNull();
     }
 
-    [Fact]
-    public async Task delete_by_document()
-    {
-        var team = new Team3{Name = Guid.NewGuid().ToString(), Id = new Team2Id(Guid.NewGuid().ToString())};
-        theSession.Store(team);
-
-        await theSession.SaveChangesAsync();
-
-        theSession.Delete(team);
-        await theSession.SaveChangesAsync();
-
-        (await theSession.LoadAsync<Team3>(team.Id))
-            .ShouldBeNull();
-    }
-
 
     [Theory]
     [InlineData(1)]
@@ -393,20 +346,6 @@ public class string_id_document_operations_with_non_nullable_id: IntegrationCont
     }
 
     [Fact]
-    public async Task use_in_LINQ_where_clause()
-    {
-        var team = new Team3{Name = Guid.NewGuid().ToString(), Id = new Team2Id(Guid.NewGuid().ToString())};
-        theSession.Store(team);
-
-        await theSession.SaveChangesAsync();
-
-        var loaded = await theSession.Query<Team3>().FirstOrDefaultAsync(x => x.Id == team.Id);
-
-        loaded
-            .Name.ShouldBe(team.Name);
-    }
-
-    [Fact]
     public async Task use_in_LINQ_order_clause()
     {
         var team = new Team3{Name = Guid.NewGuid().ToString(), Id = new Team2Id(Guid.NewGuid().ToString())};
@@ -415,18 +354,6 @@ public class string_id_document_operations_with_non_nullable_id: IntegrationCont
         await theSession.SaveChangesAsync();
 
         var loaded = await theSession.Query<Team3>().OrderBy(x => x.Id).Take(3).ToListAsync();
-    }
-
-    [Fact]
-    public async Task use_in_LINQ_select_clause()
-    {
-        var team = new Team3{Name = Guid.NewGuid().ToString(), Id = new Team2Id(Guid.NewGuid().ToString())};
-        theSession.Store(team);
-
-        await theSession.SaveChangesAsync();
-
-        var loaded = await theSession.Query<Team3>().Select(x => x.Id).Take(3).ToListAsync();
-
     }
 
 }

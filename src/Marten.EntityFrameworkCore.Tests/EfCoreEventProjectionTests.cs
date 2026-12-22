@@ -78,36 +78,6 @@ public class EfCoreEventProjectionTests: IAsyncLifetime
     }
 
     [Fact]
-    public async Task can_project_event_to_ef_core_and_marten()
-    {
-        var orderId = Guid.NewGuid();
-        await using var session = _store.LightweightSession();
-        session.Events.StartStream(orderId,
-            new OrderPlaced(orderId, "Alice", 99.99m, 3));
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        // Verify Marten document
-        var order = await session.LoadAsync<Order>(orderId, TestContext.Current.CancellationToken);
-        order.ShouldNotBeNull();
-        order.CustomerName.ShouldBe("Alice");
-        order.TotalAmount.ShouldBe(99.99m);
-
-        // Verify EF Core entity
-        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
-        await conn.OpenAsync(TestContext.Current.CancellationToken);
-        await using var setSchema = conn.CreateCommand();
-        setSchema.CommandText = "SET search_path TO efcore_tests";
-        await setSchema.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT customer_name, status FROM ef_order_summaries WHERE id = @id";
-        cmd.Parameters.AddWithValue("id", orderId);
-        await using var reader = await cmd.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-        (await reader.ReadAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
-        reader.GetString(0).ShouldBe("Alice");
-        reader.GetString(1).ShouldBe("Placed");
-    }
-
-    [Fact]
     public async Task can_project_multiple_events()
     {
         var orderId = Guid.NewGuid();

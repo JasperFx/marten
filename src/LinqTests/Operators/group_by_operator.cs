@@ -193,22 +193,6 @@ public class group_by_operator: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task group_by_select_key_only()
-    {
-        await SetupTargetData();
-
-        var results = await _session.Query<Target>()
-            .GroupBy(x => x.Color)
-            .Select(g => g.Key)
-            .ToListAsync();
-
-        results.Count.ShouldBe(3);
-        results.ShouldContain(Colors.Blue);
-        results.ShouldContain(Colors.Green);
-        results.ShouldContain(Colors.Red);
-    }
-
-    [Fact]
     public async Task group_by_with_long_count()
     {
         await SetupTargetData();
@@ -221,35 +205,6 @@ public class group_by_operator: OneOffConfigurationsContext
         results.Count.ShouldBe(3);
         results.Single(x => x.Color == Colors.Blue).Count.ShouldBe(2L);
         results.Single(x => x.Color == Colors.Green).Count.ShouldBe(3L);
-    }
-
-    // https://github.com/JasperFx/marten/issues/4278
-    [Fact]
-    public async Task group_by_count()
-    {
-        await SetupTargetData();
-
-        var count = await _session.Query<Target>()
-            .GroupBy(x => x.Color)
-            .Select(x => x.Key)      // Select must always follow GroupBy
-            .CountAsync();
-
-        // Blue, Green, Red -> three distinct groups
-        count.ShouldBe(3);
-    }
-
-    // https://github.com/JasperFx/marten/issues/4278
-    [Fact]
-    public async Task group_by_long_count()
-    {
-        await SetupTargetData();
-
-        var count = await _session.Query<Target>()
-            .GroupBy(x => x.Color)
-            .Select(x => x.Key)
-            .LongCountAsync();
-
-        count.ShouldBe(3L);
     }
 
     [Fact]

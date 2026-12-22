@@ -17,13 +17,21 @@ namespace EventSourcingTests.FetchForWriting;
 // (Live, Inline, Async). The existing per-lifecycle test classes implicitly use
 // the V9 default (QuickWithServerTimestamps); this file proves the public
 // surface still behaves the same under every supported AppendMode.
+//
+// The shared FetchLatest, LiveFetchLatest and AsyncFetchLatest compliance suites cover the Guid-keyed rows under
+// QuickWithServerTimestamps (the default compliance fixture) and Quick (the quick-append axis), and the string-keyed
+// suites cover QuickWithServerTimestamps. What is left here are the append modes no enrolled fixture runs.
 public class fetch_latest_append_mode_matrix : OneOffConfigurationsContext
 {
     public static IEnumerable<object[]> AllAppendModes()
     {
         yield return new object[] { EventAppendMode.Rich };
+    }
+
+    public static IEnumerable<object[]> StringKeyedAppendModes()
+    {
+        yield return new object[] { EventAppendMode.Rich };
         yield return new object[] { EventAppendMode.Quick };
-        yield return new object[] { EventAppendMode.QuickWithServerTimestamps };
     }
 
     [Theory]
@@ -101,7 +109,7 @@ public class fetch_latest_append_mode_matrix : OneOffConfigurationsContext
     }
 
     [Theory]
-    [MemberData(nameof(AllAppendModes))]
+    [MemberData(nameof(StringKeyedAppendModes))]
     public async Task live_aggregate_fetches_latest_with_string_identifier(EventAppendMode appendMode)
     {
         StoreOptions(opts =>
@@ -126,7 +134,7 @@ public class fetch_latest_append_mode_matrix : OneOffConfigurationsContext
     }
 
     [Theory]
-    [MemberData(nameof(AllAppendModes))]
+    [MemberData(nameof(StringKeyedAppendModes))]
     public async Task inline_aggregate_fetches_latest_with_string_identifier(EventAppendMode appendMode)
     {
         StoreOptions(opts =>

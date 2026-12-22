@@ -35,65 +35,7 @@ public class read_query_aggregation_guid
         _fixture = fixture;
     }
 
-    // ----- FetchStreamAsync isolation + ordering ------------------------------
-
-    [Fact]
-    public async Task FetchStreamAsync_returns_only_the_queried_tenants_events_in_version_order()
-    {
-        // Two tenants append the SAME stream id — under partitioning these are
-        // two independent streams in separate partitions (the silent-split pin).
-        // The FetchStreamAsync read path must scope by tenant_id; per-tenant
-        // seq_ids legitimately overlap so a leak would surface as wrong-tenant
-        // events showing up.
-        var alpha = PartitionedFixtureBase.NewTenant();
-        var beta = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, alpha, beta);
-
-        var streamId = Guid.NewGuid();
-        await using (var s = _fixture.Store.LightweightSession(alpha))
-        {
-            s.Events.StartStream<TripSnapshot>(streamId, new TripStarted(streamId),
-                new TripLeg(1), new TripLeg(2));
-            await s.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-        await using (var s = _fixture.Store.LightweightSession(beta))
-        {
-            s.Events.StartStream<TripSnapshot>(streamId, new TripStarted(streamId),
-                new TripLeg(10), new TripLeg(20), new TripLeg(30));
-            await s.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using var qa = _fixture.Store.QuerySession(alpha);
-        var alphaEvents = await qa.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
-        alphaEvents.Count.ShouldBe(3); // alpha's stream
-        alphaEvents.Select(e => e.Version).ShouldBe(new long[] { 1, 2, 3 });
-
-        await using var qb = _fixture.Store.QuerySession(beta);
-        var betaEvents = await qb.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
-        betaEvents.Count.ShouldBe(4); // beta's stream
-        betaEvents.Select(e => e.Version).ShouldBe(new long[] { 1, 2, 3, 4 });
-    }
-
-    [Fact]
-    public async Task FetchStreamAsync_for_other_tenants_stream_returns_empty()
-    {
-        var alpha = PartitionedFixtureBase.NewTenant();
-        var beta = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, alpha, beta);
-
-        var alphaStreamId = Guid.NewGuid();
-        await using (var s = _fixture.Store.LightweightSession(alpha))
-        {
-            s.Events.StartStream<TripSnapshot>(alphaStreamId, new TripStarted(alphaStreamId), new TripLeg(1));
-            await s.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        // Beta queries for alpha's stream id — empty: the read scopes by
-        // (tenant_id, stream_id) and beta has no row for that id.
-        await using var qb = _fixture.Store.QuerySession(beta);
-        var betaSeesAlpha = await qb.Events.FetchStreamAsync(alphaStreamId, token: TestContext.Current.CancellationToken);
-        betaSeesAlpha.ShouldBeEmpty();
-    }
+    // ----- FetchStreamAsync version bounds ------------------------------------
 
     [Fact]
     public async Task FetchStreamAsync_version_bound_respected_under_partitioning()
@@ -117,52 +59,6 @@ public class read_query_aggregation_guid
         var fromV3 = await query.Events.FetchStreamAsync(streamId, version: 0, fromVersion: 3, token: TestContext.Current.CancellationToken);
         fromV3.Count.ShouldBe(3); // versions 3, 4, 5
         fromV3.First().Version.ShouldBe(3L);
-    }
-
-    // ----- FetchStreamStateAsync isolation ------------------------------------
-
-    [Fact]
-    public async Task FetchStreamStateAsync_isolates_per_tenant_and_pins_version_not_sequence()
-    {
-        // FetchStreamStateAsync reads mt_streams; under partitioning each tenant
-        // has its own partition row keyed by (tenant_id, id). Version = per-stream
-        // count, INDEPENDENT of other tenants' per-tenant seq_ids. Pin both:
-        // the per-tenant Version is what stream count expects, and a wrong-tenant
-        // query returns null.
-        var alpha = PartitionedFixtureBase.NewTenant();
-        var beta = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, alpha, beta);
-
-        var sharedId = Guid.NewGuid();
-        await using (var s = _fixture.Store.LightweightSession(alpha))
-        {
-            s.Events.StartStream<TripSnapshot>(sharedId, new TripStarted(sharedId), new TripLeg(1));
-            await s.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-        await using (var s = _fixture.Store.LightweightSession(beta))
-        {
-            // Beta drives the same id further along — 5 events.
-            s.Events.StartStream<TripSnapshot>(sharedId, new TripStarted(sharedId),
-                new TripLeg(1), new TripLeg(2), new TripLeg(3), new TripLeg(4));
-            await s.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using var qa = _fixture.Store.QuerySession(alpha);
-        var alphaState = await qa.Events.FetchStreamStateAsync(sharedId, TestContext.Current.CancellationToken);
-        alphaState.ShouldNotBeNull();
-        alphaState.Version.ShouldBe(2L); // alpha's stream has 2 events
-
-        await using var qb = _fixture.Store.QuerySession(beta);
-        var betaState = await qb.Events.FetchStreamStateAsync(sharedId, TestContext.Current.CancellationToken);
-        betaState.ShouldNotBeNull();
-        betaState.Version.ShouldBe(5L); // beta's stream has 5 events
-
-        // Wrong-tenant: a tenant with no row at this id returns null.
-        var unrelated = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, unrelated);
-        await using var qu = _fixture.Store.QuerySession(unrelated);
-        var noState = await qu.Events.FetchStreamStateAsync(sharedId, TestContext.Current.CancellationToken);
-        noState.ShouldBeNull();
     }
 
     // ----- AggregateStreamAsync (live) ----------------------------------------
@@ -356,49 +252,5 @@ public class read_query_aggregation_guid
         var betaLatest = await sb.Events.FetchLatest<TripSnapshot>(streamId, TestContext.Current.CancellationToken);
         betaLatest.ShouldBeNull(
             "beta has no stream at this id — FetchLatest must return null, not leak alpha's aggregate");
-    }
-
-    // ----- Sequence vs Version semantics -------------------------------------
-
-    [Fact]
-    public async Task IEvent_Sequence_overlaps_across_tenants_but_Version_is_per_stream_independent()
-    {
-        // The defining invariant of per-tenant partitioning:
-        //   - Per-tenant seq_id resets for each tenant (NewTenant() → fresh sequence)
-        //     so both tenants' first events both have Sequence == 1.
-        //   - Per-stream version is independent — each stream's first event has
-        //     Version == 1 regardless of what other tenants have done.
-        // This test pins BOTH halves of the invariant in one read path.
-        var alpha = PartitionedFixtureBase.NewTenant();
-        var beta = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, alpha, beta);
-
-        var alphaStream = Guid.NewGuid();
-        var betaStream = Guid.NewGuid();
-        await using (var s = _fixture.Store.LightweightSession(alpha))
-        {
-            s.Events.StartStream<TripSnapshot>(alphaStream, new TripStarted(alphaStream));
-            await s.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-        await using (var s = _fixture.Store.LightweightSession(beta))
-        {
-            s.Events.StartStream<TripSnapshot>(betaStream, new TripStarted(betaStream));
-            await s.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using var qa = _fixture.Store.QuerySession(alpha);
-        var alphaFirst = (await qa.Events.FetchStreamAsync(alphaStream, token: TestContext.Current.CancellationToken)).Single();
-        await using var qb = _fixture.Store.QuerySession(beta);
-        var betaFirst = (await qb.Events.FetchStreamAsync(betaStream, token: TestContext.Current.CancellationToken)).Single();
-
-        // Both first events have Version == 1 — per-stream version is independent.
-        alphaFirst.Version.ShouldBe(1L);
-        betaFirst.Version.ShouldBe(1L);
-
-        // Both first events have Sequence == 1 — per-tenant sequence is independent
-        // (each NewTenant() mints a fresh PG sequence whose first nextval is 1).
-        // Cross-tenant Sequence collision is correct under partitioning.
-        alphaFirst.Sequence.ShouldBe(1L);
-        betaFirst.Sequence.ShouldBe(1L);
     }
 }

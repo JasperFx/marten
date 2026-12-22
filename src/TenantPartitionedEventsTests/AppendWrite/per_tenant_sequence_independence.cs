@@ -63,19 +63,6 @@ public class per_tenant_sequence_independence
         return found;
     }
 
-    private async Task<List<long>> ReadSeqIdsForTenantAsync(string schema, string tenantId)
-    {
-        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
-        await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"select seq_id from {schema}.mt_events where tenant_id = @t order by seq_id";
-        cmd.Parameters.AddWithValue("t", tenantId);
-        var ids = new List<long>();
-        await using var rdr = await cmd.ExecuteReaderAsync();
-        while (await rdr.ReadAsync()) ids.Add(rdr.GetInt64(0));
-        return ids;
-    }
-
     [Fact]
     public async Task per_tenant_sequences_are_created_on_AddMartenManagedTenantsAsync()
     {
@@ -110,58 +97,6 @@ public class per_tenant_sequence_independence
         var sequences = await ListSequencesAsync(_fixture.SchemaName, gamma, delta);
         sequences.ShouldContain("mt_events_sequence_" + gamma);
         sequences.ShouldContain("mt_events_sequence_" + delta);
-    }
-
-    [Fact]
-    public async Task two_tenants_draw_independent_monotonic_sequences()
-    {
-        var alpha = PartitionedFixtureBase.NewTenant();
-        var beta = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, alpha, beta);
-
-        // Tenant 1: append 5 events. Tenant 2: append 3 events. Use the
-        // fixture's TripStarted/TripLeg events (already registered).
-        await _fixture.AppendNEventsAsync(alpha, 5);
-        await _fixture.AppendNEventsAsync(beta, 3);
-
-        // The kickoff invariant: each tenant's seq_ids come from a private
-        // monotonic sequence, NOT a single shared global counter.
-        var alphaSeqIds = await ReadSeqIdsForTenantAsync(_fixture.SchemaName, alpha);
-        var betaSeqIds = await ReadSeqIdsForTenantAsync(_fixture.SchemaName, beta);
-
-        alphaSeqIds.Count.ShouldBe(5);
-        betaSeqIds.Count.ShouldBe(3);
-
-        // Freshly-minted tenant → fresh PG sequence → first nextval == 1.
-        alphaSeqIds[0].ShouldBe(1L, "first event of a brand-new tenant must come from a fresh sequence at value 1");
-        betaSeqIds[0].ShouldBe(1L, "first event of a brand-new tenant must come from a fresh sequence at value 1");
-
-        // Strict +1 monotonicity per tenant. If the two tenants shared a
-        // global sequence, alpha would be 1..5 and beta would be 6..8 — not
-        // a contiguous 1..3 starting fresh per tenant.
-        for (var i = 1; i < alphaSeqIds.Count; i++)
-        {
-            (alphaSeqIds[i] - alphaSeqIds[i - 1]).ShouldBe(1L,
-                "per-tenant seq_ids must be strictly +1 monotonic for tenant alpha");
-        }
-        for (var i = 1; i < betaSeqIds.Count; i++)
-        {
-            (betaSeqIds[i] - betaSeqIds[i - 1]).ShouldBe(1L,
-                "per-tenant seq_ids must be strictly +1 monotonic for tenant beta");
-        }
-
-        // Direct sequence-state check: each per-tenant sequence advanced by
-        // at least the count we appended for it. (>= rather than == in case a
-        // sibling test on the shared fixture also touches that tenant — though
-        // unique-tenant-per-test rules that out in practice, the relaxed
-        // assertion captures the relative-monotonicity contract we actually
-        // care about.)
-        var alphaLast = await _fixture.ReadSequenceLastValueAsync(alpha, _fixture.SchemaName);
-        var betaLast = await _fixture.ReadSequenceLastValueAsync(beta, _fixture.SchemaName);
-        alphaLast.ShouldBeGreaterThanOrEqualTo(5L,
-            "alpha's per-tenant sequence must advance to at least its appended event count");
-        betaLast.ShouldBeGreaterThanOrEqualTo(3L,
-            "beta's per-tenant sequence must advance to at least its appended event count");
     }
 
     [Fact]

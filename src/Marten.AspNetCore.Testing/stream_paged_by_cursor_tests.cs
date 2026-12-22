@@ -92,56 +92,6 @@ public class stream_paged_by_cursor_tests: IntegrationContext
     }
 
     [Fact]
-    public async Task subsequent_page_with_cursor_returns_next_items()
-    {
-        await SeedIssues("a", "b", "c", "d", "e");
-
-        var first = await theHost.Scenario(s =>
-        {
-            s.Get.Url("/minimal/issues/paged-cursor?pageSize=2");
-            s.StatusCodeShouldBe(200);
-        });
-
-        var firstEnvelope = ReadEnvelope(first.ReadAsText());
-
-        var second = await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/issues/paged-cursor?pageSize=2&cursor={Uri.EscapeDataString(firstEnvelope.NextCursor!)}");
-            s.StatusCodeShouldBe(200);
-        });
-
-        var secondEnvelope = ReadEnvelope(second.ReadAsText());
-
-        secondEnvelope.Items.ShouldBe(new[] { "c", "d" });
-        secondEnvelope.NextCursor.ShouldNotBeNullOrEmpty();
-    }
-
-    [Fact]
-    public async Task last_page_returns_remaining_items_with_no_next_cursor()
-    {
-        await SeedIssues("a", "b", "c", "d", "e");
-
-        var first = await theHost.Scenario(s => s.Get.Url("/minimal/issues/paged-cursor?pageSize=2"));
-        var firstEnvelope = ReadEnvelope(first.ReadAsText());
-
-        var second = await theHost.Scenario(s =>
-            s.Get.Url($"/minimal/issues/paged-cursor?pageSize=2&cursor={Uri.EscapeDataString(firstEnvelope.NextCursor!)}"));
-        var secondEnvelope = ReadEnvelope(second.ReadAsText());
-
-        var third = await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/issues/paged-cursor?pageSize=2&cursor={Uri.EscapeDataString(secondEnvelope.NextCursor!)}");
-            s.StatusCodeShouldBe(200);
-        });
-
-        var thirdEnvelope = ReadEnvelope(third.ReadAsText());
-
-        thirdEnvelope.Items.ShouldBe(new[] { "e" });
-        thirdEnvelope.NextCursor.ShouldBeNull();
-        third.Context.Response.Headers.ContainsKey("Marten-Continuation").ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task exact_multiple_of_page_size_yields_no_next_cursor_on_final_page()
     {
         await SeedIssues("a", "b", "c", "d");

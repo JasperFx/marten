@@ -105,64 +105,16 @@ public class vector_projection_defects: IAsyncLifetime
     }
 
     [Fact]
-    public async Task a_delete_removes_the_row_the_mapping_keyed()
-    {
-        // The stream and the article are deliberately different identities.
-        var streamId = Guid.NewGuid();
-        var articleId = Guid.NewGuid();
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Events.StartStream(streamId, new ArticleWritten(articleId, "the body of the article"));
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using (var session = _store.LightweightSession())
-        {
-            var written = await session.VectorProjectionSearchAsync("article_search_vectors",
-                _embedder.GenerateVector("the body of the article"), 10, Neutral.DistanceFunction.L2);
-            written.Single().Id.ShouldBe(articleId);
-
-            session.Events.Append(streamId, new ArticleRetracted(articleId));
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using var query = _store.QuerySession();
-        var remaining = await query.VectorProjectionSearchAsync("article_search_vectors",
-            _embedder.GenerateVector("the body of the article"), 10, Neutral.DistanceFunction.L2);
-
-        // Without the fix the delete runs against the STREAM id, matches no row, and the retracted
-        // article stays in the index forever.
-        remaining.ShouldBeEmpty();
-    }
-
-    [Fact]
     public void a_delete_that_cannot_address_the_mapped_row_is_refused_when_the_store_is_built()
     {
-        // The refusal is what makes the fix above safe to rely on: an optional selector that silently
+        // The refusal is what makes the delete-by-mapped-id fix safe to rely on (the shared
+        // VectorProjectionCompliance pins the fix itself): an optional selector that silently
         // fell back to the stream id would leave exactly the defect this file exists for, just opt-in.
         var ex = Should.Throw<InvalidOperationException>(() => new MismatchedDeleteProjection(_embedder));
 
         ex.Message.ShouldContain("ArticleWritten");
         ex.Message.ShouldContain("ArticleRetracted");
         ex.Message.ShouldContain("map.Delete<ArticleRetracted>(e => e.SomeId)");
-    }
-
-    [Fact]
-    public async Task a_content_selector_that_throws_is_not_swallowed()
-    {
-        var streamId = Guid.NewGuid();
-
-        await using var session = _store.LightweightSession();
-        session.Events.StartStream(streamId, new ArticleWithABadSelector(Guid.NewGuid()));
-
-        // Without the fix the exception is caught, the content reads as null, the document is dropped
-        // from the index, and the commit succeeds — so a broken selector is indistinguishable from an
-        // event the projection does not index.
-        var ex = await Should.ThrowAsync<Exception>(() =>
-            session.SaveChangesAsync(TestContext.Current.CancellationToken));
-
-        ex.ToString().ShouldContain("the content selector is broken");
     }
 }
 
@@ -229,27 +181,9 @@ public class vector_projection_page_folding: IAsyncLifetime
             "article_search_vectors", _embedder.GenerateVector(text), 10, Neutral.DistanceFunction.L2);
     }
 
-    /// <summary>A write and a retraction of the same id in ONE page ends deleted.</summary>
-    [Fact]
-    public async Task written_then_retracted_in_one_page_leaves_no_row()
-    {
-        var streamId = Guid.NewGuid();
-        var articleId = Guid.NewGuid();
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Events.StartStream(streamId,
-                new ArticleWritten(articleId, "a draft nobody should be able to find"),
-                new ArticleRetracted(articleId));
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        (await searchAsync("a draft nobody should be able to find")).ShouldBeEmpty();
-    }
-
     /// <summary>
-    ///     And the other way round: a retraction followed by a write in one page ends WRITTEN, because
-    ///     that is the state the events describe.
+    ///     A retraction followed by a write in one page ends WRITTEN, because that is the state the
+    ///     events describe.
     /// </summary>
     [Fact]
     public async Task retracted_then_written_in_one_page_keeps_the_new_content()
@@ -274,41 +208,5 @@ public class vector_projection_page_folding: IAsyncLifetime
         var hits = await searchAsync("the reinstated draft");
         hits.Single().Id.ShouldBe(articleId);
         hits.Single().ContentText.ShouldBe("the reinstated draft");
-    }
-
-    /// <summary>
-    ///     Two writes for one id in one page cost ONE model call, for the last content.
-    /// </summary>
-    /// <remarks>
-    ///     A page is applied as one unit, so embedding the intermediate state would spend a call at the
-    ///     provider's meter on text no reader could ever have observed. This is the fact that would
-    ///     catch a future "fix" that restored per-event processing.
-    /// </remarks>
-    [Fact]
-    public async Task two_writes_for_one_id_in_one_page_cost_one_model_call()
-    {
-        var streamId = Guid.NewGuid();
-        var articleId = Guid.NewGuid();
-
-        _embedder.RequestedTexts.Clear();
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Events.StartStream(streamId,
-                new ArticleWritten(articleId, "the superseded text"),
-                new ArticleWritten(articleId, "the final text"));
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        // The fact. One call, for the LAST content — the superseded text is never embedded.
-        _embedder.RequestedTexts.ShouldBe(["the final text"]);
-
-        // ⚠️ Asserted as "one row holding the final text", NOT as "a search for the superseded text
-        // finds nothing". A vector search returns the top-k by distance with no similarity threshold,
-        // so over a one-row table it returns that row whatever you search for — an emptiness assertion
-        // there would be about the corpus size, not about the content.
-        var rows = await searchAsync("the final text");
-        rows.Single().Id.ShouldBe(articleId);
-        rows.Single().ContentText.ShouldBe("the final text");
     }
 }

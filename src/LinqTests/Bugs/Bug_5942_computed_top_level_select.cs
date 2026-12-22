@@ -119,10 +119,6 @@ public class Bug_5942_computed_top_level_select: IntegrationContext
 
     [Theory]
     [MemberData(nameof(Combinations))]
-    public Task modulo(string c) => combination(c, x => x.Number % 3, m => m == 1);
-
-    [Theory]
-    [MemberData(nameof(Combinations))]
     public Task arithmetic(string c) => combination(c, x => x.Number * 2 + 1 - x.Number / 4, m => m > 8);
 
     [Theory]
@@ -169,39 +165,6 @@ public class Bug_5942_computed_top_level_select: IntegrationContext
     [Theory]
     [MemberData(nameof(Combinations))]
     public Task enum_as_int(string c) => combination(c, x => (int)x.Colour + x.Number, i => i % 2 == 0);
-
-    [Fact]
-    public async Task aggregates_of_a_computed_projection()
-    {
-        await using var session = theStore.QuerySession();
-
-        (await session.Query<ComputedDoc>().SumAsync(x => x.Number % 3)).ShouldBe(Docs.Sum(x => x.Number % 3));
-        (await session.Query<ComputedDoc>().MaxAsync(x => x.Number * 7 % 10)).ShouldBe(Docs.Max(x => x.Number * 7 % 10));
-        (await session.Query<ComputedDoc>().MinAsync(x => x.Number - 20)).ShouldBe(Docs.Min(x => x.Number - 20));
-        (await session.Query<ComputedDoc>().AverageAsync(x => x.Number * 2)).ShouldBe(Docs.Average(x => x.Number * 2),
-            0.0000001);
-    }
-
-    [Fact]
-    public async Task single_of_a_computed_projection()
-    {
-        await using var session = theStore.QuerySession();
-
-        (await session.Query<ComputedDoc>().Where(x => x.Number == 7).Select(x => x.Number * 3).SingleAsync())
-            .ShouldBe(21);
-    }
-
-    [Fact]
-    public async Task a_captured_value()
-    {
-        await using var session = theStore.QuerySession();
-
-        foreach (var divisor in new[] { 2, 3, 4 })
-        {
-            (await session.Query<ComputedDoc>().OrderBy(x => x.Number).Select(x => x.Number % divisor).ToListAsync())
-                .ShouldBe(Docs.OrderBy(x => x.Number).Select(x => x.Number % divisor));
-        }
-    }
 
     public static TheoryData<string> RefusedShapes =>
     [

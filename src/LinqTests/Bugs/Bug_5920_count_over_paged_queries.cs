@@ -76,23 +76,6 @@ public class Bug_5920_count_over_paged_queries: IntegrationContext
         [[0, 3], [4, 3], [8, 5], [10, 3], [15, 2], [2, 25], [3, 0]];
 
     [Theory]
-    [MemberData(nameof(TakeValues))]
-    public Task take(int n) => countsShouldMatch(q => q.Take(n));
-
-    [Theory]
-    [MemberData(nameof(SkipValues))]
-    public Task skip(int k) => countsShouldMatch(q => q.Skip(k));
-
-    [Theory]
-    [MemberData(nameof(SkipTakeValues))]
-    public Task skip_then_take(int k, int n) => countsShouldMatch(q => q.Skip(k).Take(n));
-
-    [Theory]
-    [MemberData(nameof(SkipTakeValues))]
-    public Task order_by_skip_take(int k, int n) =>
-        countsShouldMatch(q => q.OrderBy(x => x.Number).Skip(k).Take(n));
-
-    [Theory]
     [MemberData(nameof(SkipTakeValues))]
     public Task order_by_descending_skip_take(int k, int n) =>
         countsShouldMatch(q => q.OrderByDescending(x => x.Number).Skip(k).Take(n));
@@ -102,27 +85,12 @@ public class Bug_5920_count_over_paged_queries: IntegrationContext
     public Task where_then_take(int n) => countsShouldMatch(q => q.Where(x => x.Number > 3).Take(n));
 
     [Theory]
-    [MemberData(nameof(SkipTakeValues))]
-    public Task where_then_skip_take(int k, int n) =>
-        countsShouldMatch(q => q.Where(x => x.Number > 3).OrderBy(x => x.Number).Skip(k).Take(n));
-
-    [Theory]
     [MemberData(nameof(TakeValues))]
     public Task select_scalar_then_take(int n) => countsShouldMatch(q => q.Select(x => x.Number).Take(n));
 
     [Theory]
-    [MemberData(nameof(SkipTakeValues))]
-    public Task select_scalar_then_skip_take(int k, int n) =>
-        countsShouldMatch(q => q.OrderBy(x => x.Number).Select(x => x.Number).Skip(k).Take(n));
-
-    [Theory]
     [MemberData(nameof(TakeValues))]
     public Task distinct_then_take(int n) => countsShouldMatch(q => q.Select(x => x.Color).Distinct().Take(n));
-
-    [Theory]
-    [MemberData(nameof(SkipTakeValues))]
-    public Task distinct_then_skip_take(int k, int n) =>
-        countsShouldMatch(q => q.Select(x => x.Color).Distinct().Skip(k).Take(n));
 
     [Theory]
     [MemberData(nameof(TakeValues))]
