@@ -52,9 +52,9 @@ namespace ContainerScopedProjectionTests;
 /// future per-lifetime divergence is captured.
 /// </summary>
 [Collection("ioc")]
-public class Bug_4787_di_projection_with_instance_apply
+public partial class scoped_projection_regressions
 {
-    [Theory]
+    [Theory(DisplayName = "ContainerScopedProjectionTests.Bug_4787_di_projection_with_instance_apply.Create_convention_sees_injected_dependency")]
     [InlineData(ServiceLifetime.Singleton)]
     [InlineData(ServiceLifetime.Scoped)]
     [InlineData(ServiceLifetime.Transient)]
@@ -70,7 +70,7 @@ public class Bug_4787_di_projection_with_instance_apply
         recorder.Created[0].ShouldBeOfType<OrderCreatedEvent>();
     }
 
-    [Theory]
+    [Theory(DisplayName = "ContainerScopedProjectionTests.Bug_4787_di_projection_with_instance_apply.Apply_convention_sees_injected_dependency")]
     [InlineData(ServiceLifetime.Singleton)]
     [InlineData(ServiceLifetime.Scoped)]
     [InlineData(ServiceLifetime.Transient)]
@@ -88,7 +88,7 @@ public class Bug_4787_di_projection_with_instance_apply
         recorder.Applied[0].ShouldBeOfType<OrderUpdatedEvent>();
     }
 
-    [Theory]
+    [Theory(DisplayName = "ContainerScopedProjectionTests.Bug_4787_di_projection_with_instance_apply.ShouldDelete_convention_sees_injected_dependency")]
     [InlineData(ServiceLifetime.Singleton)]
     [InlineData(ServiceLifetime.Scoped)]
     [InlineData(ServiceLifetime.Transient)]

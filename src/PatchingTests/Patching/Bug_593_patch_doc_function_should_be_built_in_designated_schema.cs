@@ -8,9 +8,9 @@ using Xunit;
 
 namespace PatchingTests.Patching;
 
-public class Bug_593_patch_doc_function_should_be_built_in_designated_schema: BugIntegrationContext
+public partial class patching_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_593_patch_doc_function_should_be_built_in_designated_schema.should_stick_the_patch_doc_function_in_the_right_schema")]
     public async Task should_stick_the_patch_doc_function_in_the_right_schema()
     {
         StoreOptions(_ =>

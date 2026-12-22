@@ -25,9 +25,9 @@ namespace PatchingTests.Patching;
 /// are byte-identical, so the session time zone is set on the connection string instead. Both
 /// directions are covered: east of UTC the skew read in the past, west of UTC in the future.
 /// </remarks>
-public class Bug_5379_patch_keeps_last_modified_correct_on_non_utc_session: OneOffConfigurationsContext
+public partial class patching_regressions: OneOffConfigurationsContext
 {
-    [Theory]
+    [Theory(DisplayName = "PatchingTests.Patching.Bug_5379_patch_keeps_last_modified_correct_on_non_utc_session.patch_stamps_last_modified_with_the_actual_instant")]
     [InlineData("Europe/Berlin")]
     [InlineData("America/Chicago")]
     public async Task patch_stamps_last_modified_with_the_actual_instant(string timeZone)

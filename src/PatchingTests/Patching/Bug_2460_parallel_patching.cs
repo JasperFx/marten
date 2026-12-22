@@ -12,12 +12,12 @@ using Xunit;
 
 namespace PatchingTests.Patching;
 
-public class Bug_2460_parallel_patching: BugIntegrationContext
+public partial class patching_regressions: OneOffConfigurationsContext
 {
     private const int itemsCount = 50;
     private const int patchedNumber = 1337;
 
-    [Fact(Skip = "Fix in https://github.com/JasperFx/marten/pull/2468")]
+    [Fact(Skip = "Fix in https://github.com/JasperFx/marten/pull/2468", DisplayName = "PatchingTests.Patching.Bug_2460_parallel_patching.can_support_parallel_processing")]
     public async Task can_support_parallel_processing()
     {
         using var store = SeparateStore(_ =>

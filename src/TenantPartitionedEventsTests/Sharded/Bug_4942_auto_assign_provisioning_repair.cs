@@ -38,12 +38,8 @@ public class Bug4942Doc
 /// sight of the tenant per process (the <c>_tenantToDatabase</c> cache), so the hot path pays at
 /// most one batch of IF NOT EXISTS catalog checks per tenant per process.
 /// </summary>
-[Collection("sharded-tenant-partitioned")]
-public class Bug_4942_auto_assign_provisioning_repair : ShardedPartitionedContext
+public partial class sharded_partitioning_regressions: ShardedPartitionedContext
 {
-    public Bug_4942_auto_assign_provisioning_repair(ShardedPartitionedFixture fixture): base(fixture)
-    {
-    }
 
     private IDocumentStore BuildStore()
     {
@@ -99,7 +95,7 @@ public class Bug_4942_auto_assign_provisioning_repair : ShardedPartitionedContex
             .ExecuteNonQueryAsync();
     }
 
-    [Fact]
+    [Fact(DisplayName = "TenantPartitionedEventsTests.Sharded.Bug_4942_auto_assign_provisioning_repair.auto_assign_overload_repairs_half_provisioned_tenant_in_new_process")]
     public async Task auto_assign_overload_repairs_half_provisioned_tenant_in_new_process()
     {
         var tenantId = "t4942_kilo";
@@ -131,7 +127,7 @@ public class Bug_4942_auto_assign_provisioning_repair : ShardedPartitionedContex
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "TenantPartitionedEventsTests.Sharded.Bug_4942_auto_assign_provisioning_repair.lazy_tenant_resolution_repairs_on_first_sight")]
     public async Task lazy_tenant_resolution_repairs_on_first_sight()
     {
         var tenantId = "t4942_lima";
@@ -147,7 +143,7 @@ public class Bug_4942_auto_assign_provisioning_repair : ShardedPartitionedContex
         await assertSequenceState(dbId, tenantId, shouldExist: true, "first-sight tenant resolution must repair the sequence");
     }
 
-    [Fact]
+    [Fact(DisplayName = "TenantPartitionedEventsTests.Sharded.Bug_4942_auto_assign_provisioning_repair.repair_runs_at_most_once_per_process_per_tenant")]
     public async Task repair_runs_at_most_once_per_process_per_tenant()
     {
         var tenantId = "t4942_mike";
@@ -172,7 +168,7 @@ public class Bug_4942_auto_assign_provisioning_repair : ShardedPartitionedContex
         await assertSequenceState(dbId, tenantId, shouldExist: true, "a new process must repair on first sight");
     }
 
-    [Fact]
+    [Fact(DisplayName = "TenantPartitionedEventsTests.Sharded.Bug_4942_auto_assign_provisioning_repair.explicit_overload_repairs_even_when_tenant_is_cached")]
     public async Task explicit_overload_repairs_even_when_tenant_is_cached()
     {
         var tenantId = "t4942_nov";

@@ -8,9 +8,9 @@ using Vogen;
 
 namespace ValueTypeTests.Bugs;
 
-public class Bug_4288_value_type_with_nullable_factory : BugIntegrationContext
+public partial class value_type_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "ValueTypeTests.Bugs.Bug_4288_value_type_with_nullable_factory.can_generate_ddl_for_index_over_value_type_with_nullable_sibling_factory")]
     public void can_generate_ddl_for_index_over_value_type_with_nullable_sibling_factory()
     {
         // Adding a `static FromNullable(string?)` sibling to a Vogen value object used to make
@@ -27,7 +27,7 @@ public class Bug_4288_value_type_with_nullable_factory : BugIntegrationContext
         Should.NotThrow(() => theStore.Storage.ToDatabaseScript());
     }
 
-    [Fact]
+    [Fact(DisplayName = "ValueTypeTests.Bugs.Bug_4288_value_type_with_nullable_factory.can_round_trip_and_query_value_type_with_nullable_sibling_factory")]
     public async Task can_round_trip_and_query_value_type_with_nullable_sibling_factory()
     {
         StoreOptions(opts =>

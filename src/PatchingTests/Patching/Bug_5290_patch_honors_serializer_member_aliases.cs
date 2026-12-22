@@ -27,7 +27,7 @@ namespace PatchingTests.Patching;
 /// nothing at all catches a second node appearing beside the right one.
 /// </para>
 /// </summary>
-public class Bug_5290_patch_honors_serializer_member_aliases: OneOffConfigurationsContext
+public partial class patching_regressions: OneOffConfigurationsContext
 {
     public class AliasedDoc
     {
@@ -88,7 +88,7 @@ public class Bug_5290_patch_honors_serializer_member_aliases: OneOffConfiguratio
         return JsonDocument.Parse(json!).RootElement.Clone();
     }
 
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_5290_patch_honors_serializer_member_aliases.set_on_an_aliased_member_under_system_text_json")]
     public async Task set_on_an_aliased_member_under_system_text_json()
     {
         UseSystemTextJson();
@@ -111,7 +111,7 @@ public class Bug_5290_patch_honors_serializer_member_aliases: OneOffConfiguratio
         json.TryGetProperty("Name", out _).ShouldBeFalse("a phantom node was written beside the real one");
     }
 
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_5290_patch_honors_serializer_member_aliases.set_on_an_aliased_member_under_newtonsoft")]
     public async Task set_on_an_aliased_member_under_newtonsoft()
     {
         // Marten.Newtonsoft registers its own [JsonProperty] resolver, so this is a genuinely separate
@@ -135,7 +135,7 @@ public class Bug_5290_patch_honors_serializer_member_aliases: OneOffConfiguratio
         json.TryGetProperty("Name", out _).ShouldBeFalse("a phantom node was written beside the real one");
     }
 
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_5290_patch_honors_serializer_member_aliases.set_on_a_nested_aliased_member")]
     public async Task set_on_a_nested_aliased_member()
     {
         // The reporter's actual shape: a heartbeat writing data->'Job'->'Progress' while every reader
@@ -159,7 +159,7 @@ public class Bug_5290_patch_honors_serializer_member_aliases: OneOffConfiguratio
         json.TryGetProperty("Job", out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_5290_patch_honors_serializer_member_aliases.increment_and_append_also_resolve_the_alias")]
     public async Task increment_and_append_also_resolve_the_alias()
     {
         // Every patch operation goes through the same toPath, but Set is the only one the issue names.
@@ -186,7 +186,7 @@ public class Bug_5290_patch_honors_serializer_member_aliases: OneOffConfiguratio
         json.TryGetProperty("Tags", out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_5290_patch_honors_serializer_member_aliases.a_dictionary_key_is_still_used_verbatim")]
     public async Task a_dictionary_key_is_still_used_verbatim()
     {
         // Guard against the fix over-reaching. Dictionary keys reach toPath as IndexerKeyInfo, a
@@ -213,7 +213,7 @@ public class Bug_5290_patch_honors_serializer_member_aliases: OneOffConfiguratio
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_5290_patch_honors_serializer_member_aliases.remove_by_predicate_resolves_aliases_in_the_json_path")]
     public async Task remove_by_predicate_resolves_aliases_in_the_json_path()
     {
         // The other path builder in PatchExpression: the predicate overloads go through JsonPathCreator

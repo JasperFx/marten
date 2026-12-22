@@ -14,9 +14,9 @@ using Xunit;
 
 namespace ValueTypeTests.Bugs;
 
-public class Bug_4214_identity_map_strong_typed_ids : BugIntegrationContext
+public partial class value_type_regressions: OneOffConfigurationsContext
 {
-    [Theory]
+    [Theory(DisplayName = "ValueTypeTests.Bugs.Bug_4214_identity_map_strong_typed_ids.fetch_for_writing_with_identity_map_and_strong_typed_guid_id")]
     [InlineData(ProjectionLifecycle.Inline)]
     [InlineData(ProjectionLifecycle.Live)]
     public async Task fetch_for_writing_with_identity_map_and_strong_typed_guid_id(ProjectionLifecycle lifecycle)
@@ -44,7 +44,7 @@ public class Bug_4214_identity_map_strong_typed_ids : BugIntegrationContext
         stream.Aggregate.State.ShouldBe(Bug4214PaymentState.Verified);
     }
 
-    [Theory]
+    [Theory(DisplayName = "ValueTypeTests.Bugs.Bug_4214_identity_map_strong_typed_ids.fetch_for_writing_twice_with_identity_map_and_strong_typed_guid_id")]
     [InlineData(ProjectionLifecycle.Inline)]
     [InlineData(ProjectionLifecycle.Live)]
     public async Task fetch_for_writing_twice_with_identity_map_and_strong_typed_guid_id(

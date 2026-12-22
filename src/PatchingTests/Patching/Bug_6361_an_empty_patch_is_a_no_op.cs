@@ -21,13 +21,9 @@ public class EmptyPatchTarget
 /// it, and Npgsql refused the whole save with "CommandText property has not been initialized". An empty patch
 /// is a no-op, and the rest of the save goes ahead.
 /// </summary>
-/// <remarks>
-/// The empty patch by id, by filter and beside other work are the shared PatchingCompliance facts (jasperfx#1474);
-/// the paging case stays here because it needs Marten's <c>UpdateBatchSize</c>.
-/// </remarks>
-public class Bug_6361_an_empty_patch_is_a_no_op: BugIntegrationContext
+public partial class patching_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_6361_an_empty_patch_is_a_no_op.empty_patches_spanning_more_than_one_page")]
     public async Task empty_patches_spanning_more_than_one_page()
     {
         StoreOptions(opts => opts.UpdateBatchSize = 3);
