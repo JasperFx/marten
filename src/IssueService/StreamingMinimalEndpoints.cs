@@ -151,6 +151,17 @@ public static class StreamingMinimalEndpoints
             (string id, IQuerySession session)
                 => new StreamAggregate<NamedOrder>(session, id));
 
+        #region sample_stream_aggregate_by_natural_key
+        // GH-6322: the aggregate found by its natural key
+        app.MapGet("/minimal/keyed-order/{number}",
+            (string number, IQuerySession session)
+                => new StreamAggregate<KeyedOrder, OrderNumber>(session, new OrderNumber(number)));
+        #endregion
+
+        app.MapGet("/minimal/keyed-order/{number}/no-etag",
+            (string number, IDocumentSession session)
+                => new StreamAggregate<KeyedOrder, OrderNumber>(session, new OrderNumber(number)) { EmitETag = false });
+
         // --- StreamOne<TDoc, TOut> — compiled query ---
 
         app.MapGet("/minimal/compiled/issue/{id:guid}",
