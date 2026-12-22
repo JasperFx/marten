@@ -243,6 +243,11 @@ instance goes into the session's item map and the projection reuses that very in
 commit takes a session-state-free load path — deliberately, so the async daemon's parallel workers never
 touch session state — which has no item map to consult and always reads.
 
+That commit-side read runs on a connection of its own, except when the session is inside a transaction that
+outlives each `SaveChangesAsync()`: `SessionOptions.ForTransaction()` or an ambient `TransactionScope`. There it
+reads on the session's own connection, still without touching session state, so a second `SaveChangesAsync()`
+in the same transaction sees the snapshot the first one wrote ([#6411](https://github.com/JasperFx/marten/issues/6411)).
+
 So the cache is worth having either way, and it is worth roughly twice as much with the flag left at its
 `true` default. `RestoreV8Defaults()` sets it to `false`.
 
