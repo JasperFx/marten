@@ -1382,9 +1382,9 @@
     <!-- weasel#956: a LOCAL pack of Weasel 10.4.0 with the shared binary-document binder, ChangeTracker<T> comparing
          an IBinaryDocument's bytes and Weasel.Core's BinaryDocumentTypeInfoResolver. Moves to the real 10.4.0 once it
          is published. -->
-    <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.4.1" />
-    <PackageVersion Include="Weasel.Postgresql" Version="10.4.1" />
-    <PackageVersion Include="Weasel.Storage" Version="10.4.1" />
+    <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.5.0" />
+    <PackageVersion Include="Weasel.Postgresql" Version="10.5.0" />
+    <PackageVersion Include="Weasel.Storage" Version="10.5.0" />
     <PackageVersion Include="WolverineFx.Marten" Version="4.2.0" />
     <!-- The whole test suite is on xunit v3. VSTest stays the execution mode, so the
          Nuke targets and the GitHub workflows are unaffected. -->
