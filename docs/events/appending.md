@@ -135,11 +135,12 @@ The remedy is in the exception message: `StartStream` needs a _new_ id, so to ad
 
 ::: warning
 Under [per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning) (`opts.Events.UseTenantPartitionedEvents = true`), a duplicate `StartStream`
-surfaces as `EventStreamUnexpectedMaxEventIdException`, **not** `ExistingStreamIdCollisionException`. On that path `StartStream`
-is routed through the bulk `mt_quick_append_events` function with an expected version of 0 — "this is a new stream" — so an id
-that already exists fails the version assertion rather than the stream-insert uniqueness check. This is deliberate and pinned by
-test, but it means a `catch (ExistingStreamIdCollisionException)` written against a non-partitioned store does not fire once
-tenant partitioning is switched on.
+also throws `ExistingStreamIdCollisionException` <Badge type="tip" text="10.6" /> <Badge type="warning" text="behavior change" />.
+Before 10.6 it threw `EventStreamUnexpectedMaxEventIdException` there, because that path routes `StartStream` through the bulk
+`mt_quick_append_events` function with an expected version of 0, so an id that already exists failed the version assertion
+rather than the stream-insert uniqueness check. A `catch` for `EventStreamUnexpectedMaxEventIdException` (or `ConcurrencyException`)
+written for a duplicate start under tenant partitioning now has to catch `ExistingStreamIdCollisionException`, as it already did
+without partitioning ([#6394](https://github.com/JasperFx/marten/issues/6394)).
 
 Note also that the same stream id under two _different_ tenants is not a collision at all — it is two independent streams in two
 partitions.

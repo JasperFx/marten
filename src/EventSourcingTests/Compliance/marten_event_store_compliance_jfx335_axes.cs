@@ -132,20 +132,7 @@ public class partitioned_conjoined_event_tenancy_compliance
 }
 
 public class partitioned_fetch_for_writing_compliance
-    : FetchForWritingCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6394: under partitioning a colliding start throws EventStreamUnexpectedMaxEventIdException, not ExistingStreamIdCollisionException
-    private static readonly Dictionary<string, string> KnownGaps = new()
-    {
-        [nameof(starting_a_stream_a_write_handle_already_created_collides)] = "marten#6394"
-    };
-
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(KnownGaps);
-    }
-}
+    : FetchForWritingCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class partitioned_fetch_latest_compliance
     : FetchLatestCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
