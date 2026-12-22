@@ -1216,6 +1216,22 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
 
     public override bool SupportsReadYourWrites => true;
 
+    /// <summary>
+    ///     jasperfx#1482: Marten builds a projection batch again through its daemon batch pipeline
+    ///     (<see cref="MartenResiliencePipelineBuilderExtensions.AddMartenDaemonBatchDefaults" />) after a transient
+    ///     failure, under every error policy.
+    /// </summary>
+    public override bool SupportsTransientBatchRetry => true;
+
+    /// <summary>
+    ///     What Npgsql throws for an exhausted connection pool: a transient <c>NpgsqlException</c> over a
+    ///     <see cref="TimeoutException" />. Marten's projection bases rethrow an <c>NpgsqlException</c> unwrapped.
+    /// </summary>
+    public override Exception CreateTransientBatchBuildException()
+        => new NpgsqlException("The connection pool has been exhausted", new TimeoutException());
+
+    public override int DaemonBatchRetryAttempts => MartenResiliencePipelineBuilderExtensions.DaemonBatchRetryAttempts;
+
     public override async Task DeleteStreamEventRowsAsync(Guid streamId, CancellationToken token)
     {
         await using var conn = _store.Storage.Database.CreateConnection();

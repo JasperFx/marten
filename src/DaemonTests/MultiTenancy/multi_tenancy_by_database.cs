@@ -101,23 +101,8 @@ public class multi_tenancy_by_database: IAsyncLifetime
         return new ValueTask(_host.StopAsync());
     }
 
-    [Fact]
-    public async Task fail_when_trying_to_create_daemon_with_no_tenant()
-    {
-        await Should.ThrowAsync<DefaultTenantUsageDisabledException>(async () =>
-        {
-            await theStore.BuildProjectionDaemonAsync();
-        });
-    }
-
-    [Fact]
-    public void fail_when_trying_to_create_daemon_with_no_tenant_sync()
-    {
-        Should.Throw<DefaultTenantUsageDisabledException>(async () =>
-        {
-            await theStore.BuildProjectionDaemonAsync();
-        });
-    }
+    // jasperfx#1482: refusing a daemon with no tenant is MultiDatabaseDaemonCompliance's
+    // a_daemon_with_no_tenant_is_refused_when_the_default_tenant_is_disabled, enrolled in EventSourcingTests.
 
     [Fact]
     public async Task build_daemon_for_database()
