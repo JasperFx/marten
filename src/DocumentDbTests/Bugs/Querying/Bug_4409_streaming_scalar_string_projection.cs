@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -26,8 +27,17 @@ namespace DocumentDbTests.Bugs;
 //
 // The tests below stream both string and enum-as-string scalar projections
 // and assert the body parses as valid JSON via System.Text.Json.
-public class Bug_4409_streaming_scalar_string_projection: BugIntegrationContext
+public class json_streaming_regressions: IntegrationContext
 {
+    public json_streaming_regressions(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // Every test here needs string enums, and asserts on exactly the MoodDoc rows it wrote
+    protected override StorePermutation Permutation => StorePermutation.GuidStreamStringEnum;
+
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(MoodDoc)];
+
     public enum Mood
     {
         Happy,
@@ -43,27 +53,21 @@ public class Bug_4409_streaming_scalar_string_projection: BugIntegrationContext
         public int? SomeNumber { get; set; }
     }
 
-    private async Task<string> seed(EnumStorage enumStorage)
+    private async Task seed()
     {
-        var schemaName = "bug4409_" + Guid.NewGuid().ToString("N").Substring(0, 8);
-        StoreOptions(opts =>
-        {
-            opts.UseSystemTextJsonForSerialization(enumStorage: enumStorage);
-            opts.DatabaseSchemaName = schemaName;
-        });
+        theStore.Options.EnumStorage.ShouldBe(EnumStorage.AsString);
 
         await using var session = theStore.LightweightSession();
         session.Store(new MoodDoc { Name = "alice", SomeMood = Mood.Happy, SomeNumber = 1 });
         session.Store(new MoodDoc { Name = "bob", SomeMood = Mood.Sad, SomeNumber = 2 });
         session.Store(new MoodDoc { Name = "carol", SomeMood = Mood.Happy, SomeNumber = 3 });
         await session.SaveChangesAsync();
-        return schemaName;
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_4409_streaming_scalar_string_projection.stream_array_of_enum_as_string_projection_emits_valid_json")]
     public async Task stream_array_of_enum_as_string_projection_emits_valid_json()
     {
-        await seed(EnumStorage.AsString);
+        await seed();
 
         var stream = new MemoryStream();
         await using var query = theStore.QuerySession();
@@ -82,10 +86,10 @@ public class Bug_4409_streaming_scalar_string_projection: BugIntegrationContext
         moods!.OrderBy(x => x).ShouldBe(new[] { "Happy", "Sad" });
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_4409_streaming_scalar_string_projection.stream_array_of_string_projection_emits_valid_json")]
     public async Task stream_array_of_string_projection_emits_valid_json()
     {
-        await seed(EnumStorage.AsString);
+        await seed();
 
         var stream = new MemoryStream();
         await using var query = theStore.QuerySession();
@@ -101,19 +105,12 @@ public class Bug_4409_streaming_scalar_string_projection: BugIntegrationContext
         names!.OrderBy(x => x).ShouldBe(new[] { "alice", "bob", "carol" });
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_4409_streaming_scalar_string_projection.stream_array_of_string_projection_escapes_embedded_special_characters")]
     public async Task stream_array_of_string_projection_escapes_embedded_special_characters()
     {
         // Strings with quotes / backslashes / newlines must be JSON-escaped so the
         // streamed body is still parseable. Pre-fix the raw text-with-quotes would
         // also fail STJ parse even before #4409's missing-quotes issue.
-        var schemaName = "bug4409_" + Guid.NewGuid().ToString("N").Substring(0, 8);
-        StoreOptions(opts =>
-        {
-            opts.UseSystemTextJsonForSerialization();
-            opts.DatabaseSchemaName = schemaName;
-        });
-
         await using var session = theStore.LightweightSession();
         session.Store(new MoodDoc { Name = "alice \"in wonderland\"" });
         session.Store(new MoodDoc { Name = "bob\\backslash" });
@@ -137,13 +134,13 @@ public class Bug_4409_streaming_scalar_string_projection: BugIntegrationContext
         names.ShouldContain("newline\ninside");
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_4409_streaming_scalar_string_projection.stream_array_of_int_projection_still_emits_valid_json")]
     public async Task stream_array_of_int_projection_still_emits_valid_json()
     {
         // Numeric projection already produced valid JSON (postgres returns raw
         // digits, which happens to be a valid JSON literal). Pin it as a
         // regression guard — the #4409 fix must not break the numeric path.
-        await seed(EnumStorage.AsString);
+        await seed();
 
         var stream = new MemoryStream();
         await using var query = theStore.QuerySession();
@@ -160,13 +157,13 @@ public class Bug_4409_streaming_scalar_string_projection: BugIntegrationContext
         numbers!.ShouldBe(new[] { 1, 2, 3 });
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_4409_streaming_scalar_string_projection.stream_array_of_jsonb_documents_still_emits_valid_json")]
     public async Task stream_array_of_jsonb_documents_still_emits_valid_json()
     {
         // The whole-document streaming path (jsonb column) is the non-regression
         // case — make sure the per-value JSON encoding the fix introduces only
         // kicks in for non-jsonb projections.
-        await seed(EnumStorage.AsString);
+        await seed();
 
         var stream = new MemoryStream();
         await using var query = theStore.QuerySession();

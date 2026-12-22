@@ -6,15 +6,11 @@ using Xunit;
 
 namespace EventSourcingTests.Bugs;
 
-public class Bug_3851_should_use_document_mapping_from_store_options_for_id_member : IntegrationContext
+public partial class aggregation_shared_store_regressions: IntegrationContext
 {
-    public Bug_3851_should_use_document_mapping_from_store_options_for_id_member(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
-
     // The store options mapping, opts.Schema.For<EntityWithoutConventionalId>().Identity(x => x.OtherId),
     // is registered on the shared stores in DefaultStoreFixture.Registrations.cs
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_3851_should_use_document_mapping_from_store_options_for_id_member.aggregate_correctly")]
     public async Task aggregate_correctly()
     {
         theStore.Options.Storage.MappingFor(typeof(EntityWithoutConventionalId)).IdMember.Name

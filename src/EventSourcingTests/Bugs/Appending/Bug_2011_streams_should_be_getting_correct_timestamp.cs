@@ -7,13 +7,13 @@ using Xunit;
 
 namespace EventSourcingTests.Bugs;
 
-public class Bug_2011_streams_should_be_getting_correct_timestamp: IntegrationContext
+public partial class appending_events_shared_store_regressions: IntegrationContext
 {
-    public Bug_2011_streams_should_be_getting_correct_timestamp(DefaultStoreFixture fixture): base(fixture)
+    public appending_events_shared_store_regressions(DefaultStoreFixture fixture): base(fixture)
     {
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_2011_streams_should_be_getting_correct_timestamp.capture_multiple_streams_and_check_created")]
     public async Task capture_multiple_streams_and_check_created()
     {
         var stream1 = Guid.NewGuid();

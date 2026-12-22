@@ -7,7 +7,7 @@ using Marten.Testing.Harness;
 using Shouldly;
 using Xunit;
 
-namespace EventSourcingTests;
+namespace EventSourcingTests.Bugs;
 
 public record Bug4778Event(string Name);
 
@@ -24,13 +24,9 @@ public class Bug4778Projection
 /// OperationPage walk fires a spurious NextResultAsync() that consumes the upsert's result-set,
 /// leaving the upsert's reader exhausted.
 /// </summary>
-public class Bug_4778_overwrite_event_with_returning_upsert: IntegrationContext
+public partial class appending_events_shared_store_regressions: IntegrationContext
 {
-    public Bug_4778_overwrite_event_with_returning_upsert(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
-
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bug_4778_overwrite_event_with_returning_upsert.overwrite_events_then_occ_upsert_in_one_batch_does_not_throw")]
     public async Task overwrite_events_then_occ_upsert_in_one_batch_does_not_throw()
     {
         // opts.Schema.For<Bug4778Projection>().UseOptimisticConcurrency(true) is registered on the shared

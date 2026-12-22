@@ -7,13 +7,13 @@ using Xunit;
 
 namespace EventSourcingTests.Bugs;
 
-public class Bug_2528_projections_should_handle_each_event_once: IntegrationContext
+public partial class aggregation_shared_store_regressions: IntegrationContext
 {
-    public Bug_2528_projections_should_handle_each_event_once(DefaultStoreFixture fixture): base(fixture)
+    public aggregation_shared_store_regressions(DefaultStoreFixture fixture): base(fixture)
     {
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_2528_projections_should_handle_each_event_once.projection_with_create_method_should_use_create_not_apply")]
     public async Task projection_with_create_method_should_use_create_not_apply()
     {
         var streamId = Guid.NewGuid();
@@ -28,7 +28,7 @@ public class Bug_2528_projections_should_handle_each_event_once: IntegrationCont
         Assert.Equal(2, aggregate.ApplyCounter);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_2528_projections_should_handle_each_event_once.projection_with_default_ctor_should_use_apply")]
     public async Task projection_with_default_ctor_should_use_apply()
     {
         var streamId = Guid.NewGuid();
@@ -43,7 +43,7 @@ public class Bug_2528_projections_should_handle_each_event_once: IntegrationCont
         Assert.Equal(3, aggregate.ApplyCounter);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_2528_projections_should_handle_each_event_once.projection_with_create_and_ctor_should_use_create_on_event_match")]
     public async Task projection_with_create_and_ctor_should_use_create_on_event_match()
     {
         var streamId = Guid.NewGuid();
@@ -58,7 +58,7 @@ public class Bug_2528_projections_should_handle_each_event_once: IntegrationCont
         Assert.Equal(2, aggregate.ApplyCounter);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_2528_projections_should_handle_each_event_once.projection_with_create_and_ctor_should_use_default_ctor_on_no_event_match")]
     public async Task projection_with_create_and_ctor_should_use_default_ctor_on_no_event_match()
     {
         var streamId = Guid.NewGuid();

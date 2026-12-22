@@ -23,13 +23,9 @@ namespace EventSourcingTests.Bugs;
 /// dialect's function signature accepts it when this mode is on; the
 /// closed-shape operation calls the base <c>writeTimestamps</c> helper.
 /// </remarks>
-public class Bug_4415_closed_shape_quick_with_server_timestamps : IntegrationContext
+public partial class appending_events_shared_store_regressions: IntegrationContext
 {
-    public Bug_4415_closed_shape_quick_with_server_timestamps(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
-
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_4415_closed_shape_quick_with_server_timestamps.quick_with_server_timestamps_round_trip_guid_identity")]
     public async Task quick_with_server_timestamps_round_trip_guid_identity()
     {
         // AppendMode defaults to QuickWithServerTimestamps in v9, and the shared
@@ -73,7 +69,7 @@ public class Bug_4415_closed_shape_quick_with_server_timestamps : IntegrationCon
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_4415_closed_shape_quick_with_server_timestamps.quick_with_server_timestamps_default_v9_config_works")]
     public async Task quick_with_server_timestamps_default_v9_config_works()
     {
         // v9 default is QuickWithServerTimestamps; flip closed-shape on and

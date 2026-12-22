@@ -6,14 +6,10 @@ using Xunit;
 
 namespace EventSourcingTests.Bugs;
 
-public class Bug_2143_append_exclusive_then_append_throws_when_saving_changes: IntegrationContext
+public partial class appending_events_shared_store_regressions: IntegrationContext
 {
-    public Bug_2143_append_exclusive_then_append_throws_when_saving_changes(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
 
-
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_2143_append_exclusive_then_append_throws_when_saving_changes.stream_can_be_saved_when_combining_append_exclusive_and_append")]
     public async Task stream_can_be_saved_when_combining_append_exclusive_and_append()
     {
         var streamId = Guid.NewGuid();
