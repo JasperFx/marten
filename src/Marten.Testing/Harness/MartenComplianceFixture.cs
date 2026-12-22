@@ -255,6 +255,9 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
         // jasperfx#1472: EventSkippingCompliance
         options.Events.EnableEventSkippingInProjectionsOrSubscriptions = config.EnableEventSkipping;
 
+        // jasperfx#1467 / jasperfx#1468: the fixture axes, see MartenComplianceFixture.Axes.cs
+        applyAxisOptions(options, config);
+
         if (config.ConjoinedEventTenancy)
         {
             options.Events.TenancyStyle = JasperFx.MultiTenancy.TenancyStyle.Conjoined;
@@ -534,6 +537,10 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
     {
         await _store.Advanced.Clean.DeleteAllEventDataAsync().ConfigureAwait(false);
         await _store.Advanced.Clean.DeleteAllDocumentsAsync().ConfigureAwait(false);
+
+        // jasperfx#1468: DeleteAllDocumentsAsync truncates every mt_% table, the managed tenant registry
+        // (mt_tenant_partitions) included, so a partitioned store forgets every tenant ConfigureAsync registered
+        await reRegisterPartitionedTenantsAsync().ConfigureAwait(false);
     }
 
     /// <summary>
