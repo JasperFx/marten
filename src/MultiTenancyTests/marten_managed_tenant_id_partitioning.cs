@@ -160,7 +160,57 @@ public class marten_managed_tenant_id_partitioning: StoreContext<MartenManagedPa
         assertTableHasTenantPartitions(userTable, "a1", "a3");
     }
 
+    // GH-6396: cleaning documents leaves the tenant registry alone; the registrations are configuration
+    [Fact]
+    public async Task delete_all_documents_keeps_the_managed_tenants_registered()
+    {
+        await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        await theStore.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "a1", "a2");
 
+        await using (var session = theStore.LightweightSession("a1"))
+        {
+            session.Store(Target.Random());
+            await session.SaveChangesAsync();
+        }
+
+        await theStore.Advanced.Clean.DeleteAllDocumentsAsync(TestContext.Current.CancellationToken);
+
+        (await registeredTenantsAsync()).ShouldBe(["a1", "a2"]);
+
+        await using (var query = theStore.QuerySession("a1"))
+        {
+            (await query.Query<Target>().CountAsync(TestContext.Current.CancellationToken)).ShouldBe(0);
+        }
+
+        // The tenant can still take writes without being registered again
+        await using (var session = theStore.LightweightSession("a2"))
+        {
+            session.Store(Target.Random());
+            await session.SaveChangesAsync();
+        }
+
+        // Removing everything still removes the registry with the rest
+        await theStore.Advanced.Clean.CompletelyRemoveAllAsync(TestContext.Current.CancellationToken);
+
+        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
+        await conn.OpenAsync();
+        var exists = await conn.CreateCommand("select to_regclass('tenants.mt_tenant_partitions') is not null")
+            .ExecuteScalarAsync();
+        exists.ShouldBe(false);
+    }
+
+    private async Task<string[]> registeredTenantsAsync()
+    {
+        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
+        await conn.OpenAsync();
+        var tenants = new List<string>();
+        await using var reader = await conn
+            .CreateCommand("select partition_value from tenants.mt_tenant_partitions order by partition_value")
+            .ExecuteReaderAsync();
+        while (await reader.ReadAsync()) tenants.Add(reader.GetString(0));
+
+        return tenants.ToArray();
+    }
 
     [Fact]
     public async Task should_not_build_storage_for_live_aggregations()

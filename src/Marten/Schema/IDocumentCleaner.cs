@@ -8,7 +8,9 @@ namespace Marten.Schema;
 public interface IDocumentCleaner
 {
     /// <summary>
-    ///     Deletes all existing document data in the underlying Postgresql database
+    ///     Deletes all existing document data in the underlying Postgresql database. Configuration stays: the
+    ///     Marten-managed tenant registry (<c>mt_tenant_partitions</c>), projection start floors and event range
+    ///     marks are left alone. <see cref="CompletelyRemoveAllAsync" /> removes those too.
     /// </summary>
     Task DeleteAllDocumentsAsync(CancellationToken ct = default);
 
