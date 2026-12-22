@@ -217,6 +217,18 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     public override bool SupportsCrossTenantQueries => true;
 
     /// <summary>
+    /// #6367 (jasperfx#1202). Marten's sessions forward the contract's <c>ForTenant(string)</c> to their own.
+    /// </summary>
+    public override bool SupportsTenantScopedWrites => true;
+
+    /// <summary>
+    /// #6367. <c>Schema.For&lt;T&gt;().Metadata(m =&gt; m.Version.MapTo(...))</c> (or <c>m.Revision</c>) maps the
+    /// concurrency version onto a document member; BuildStoreAsync replays
+    /// <c>DocumentComplianceConfig.MappedVersionMembers</c> the same way.
+    /// </summary>
+    public override bool SupportsMappedConcurrencyMember => true;
+
+    /// <summary>
     /// jasperfx#1059 (#5740). Marten's <c>DocumentStore</c> restores a soft-deleted document through
     /// <c>UndoDeleteWhere</c> plus a re-store in one session, which is what gives the restored row a new version.
     /// </summary>
@@ -545,6 +557,35 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
         foreach (var type in config.ConjoinedDocuments)
         {
             options.Storage.MappingFor(type).TenancyStyle = TenancyStyle.Conjoined;
+        }
+
+        // #6367: what Metadata(m => m.Version.MapTo(x => x.Member)) / m.Revision.MapTo(...) set. The member's CLR type
+        // names the mode: a Guid is the optimistic guard, an int or a long a numeric revision.
+        foreach (var declaration in config.MappedVersionMembers)
+        {
+            var mapping = options.Storage.MappingFor(declaration.DocumentType);
+            var member = (System.Reflection.MemberInfo?)declaration.DocumentType.GetProperty(declaration.MemberName)
+                         ?? declaration.DocumentType.GetField(declaration.MemberName)
+                         ?? throw new ArgumentOutOfRangeException(nameof(config),
+                             $"{declaration.DocumentType.Name} has no member {declaration.MemberName}");
+            var memberType = member is System.Reflection.PropertyInfo property
+                ? property.PropertyType
+                : ((System.Reflection.FieldInfo)member).FieldType;
+
+            if (memberType == typeof(Guid))
+            {
+                mapping.UseOptimisticConcurrency = true;
+                mapping.Metadata.Version.Enabled = true;
+                mapping.Metadata.Version.Member = member;
+            }
+            else
+            {
+                mapping.UseNumericRevisions = true;
+                mapping.UseOptimisticConcurrency = false;
+                mapping.Metadata.Revision.Enabled = true;
+                mapping.Metadata.Revision.Member = member;
+                mapping.Metadata.Version.Enabled = false;
+            }
         }
 
         // #5543 / jasperfx#870. What Schema.For<T>().SoftDeleted() sets, reached through the mapping because

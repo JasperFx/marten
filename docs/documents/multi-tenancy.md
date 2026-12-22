@@ -44,6 +44,9 @@ using (var query = store.QuerySession("tenant1"))
 <!-- endSnippet -->
 
 To write to a different tenant from the same session, use `session.ForTenant("tenant2").Store(doc)`. `IDocumentStore.BulkInsertAsync()` has an overload that takes a tenant id.
+Code written against JasperFx's store-agnostic `IDocumentWriteOperations` can call its `ForTenant(tenantId)` on a Marten
+session too, and gets the same tenant scope <Badge type="tip" text="10.7" />. Before, that call threw `NotSupportedException`
+([#6367](https://github.com/JasperFx/marten/issues/6367)).
 
 ## Default Tenancy
 
