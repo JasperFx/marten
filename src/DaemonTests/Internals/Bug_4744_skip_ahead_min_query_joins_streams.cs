@@ -13,7 +13,7 @@ using Xunit;
 
 namespace DaemonTests.Internals;
 
-public class Bug_4744_skip_ahead_min_query_joins_streams: OneOffConfigurationsContext
+public partial class skip_ahead_regressions: OneOffConfigurationsContext
 {
     // #4744: a projection that filters incoming events on stream type contributes an
     // AggregateTypeFilter, which emits "s.type = ?". When the normal fetch times out on a
@@ -22,7 +22,7 @@ public class Bug_4744_skip_ahead_min_query_joins_streams: OneOffConfigurationsCo
     // predicate referenced a missing FROM-clause entry and Postgres threw 42P01
     // ("missing FROM-clause entry for table s"). Drive the probe directly (no need to provoke a
     // real timeout) and prove it both runs and returns the matching events.
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_4744_skip_ahead_min_query_joins_streams.skip_ahead_probe_joins_streams_when_filtering_on_aggregate_type")]
     public async Task skip_ahead_probe_joins_streams_when_filtering_on_aggregate_type()
     {
         await theStore.Advanced.Clean.DeleteAllEventDataAsync(TestContext.Current.CancellationToken);

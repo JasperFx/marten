@@ -124,9 +124,9 @@ public partial class OrderSummaryProjection: MultiStreamProjection<OrderSummary,
     }
 }
 
-public class Bug_4329_fan_out_and_cache_limit: BugIntegrationContext
+public partial class composite_projection_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Composites.Bug_4329_fan_out_and_cache_limit.fan_out_one_event_to_many_upstream_references")]
     public async Task fan_out_one_event_to_many_upstream_references()
     {
         StoreOptions(opts =>
@@ -165,7 +165,7 @@ public class Bug_4329_fan_out_and_cache_limit: BugIntegrationContext
         summary.Total.ShouldBe(skus.Select((_, i) => 10m + i).Sum());
     }
 
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Composites.Bug_4329_fan_out_and_cache_limit.cache_limit_one_does_not_break_downstream_lookups")]
     public async Task cache_limit_one_does_not_break_downstream_lookups()
     {
         // Regression for the second symptom from #4329: with CacheLimitPerTenant=1 on the

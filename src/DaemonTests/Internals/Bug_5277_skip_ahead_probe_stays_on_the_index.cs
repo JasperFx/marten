@@ -31,7 +31,7 @@ namespace DaemonTests.Internals;
 /// and nothing else.
 /// </para>
 /// </summary>
-public class Bug_5277_skip_ahead_probe_sql_shape
+public partial class event_loader_regressions
 {
     private static string UniqueSchema() =>
         $"bug5277_{Guid.NewGuid().ToString("N")[..16]}_{Environment.ProcessId}";
@@ -52,7 +52,7 @@ public class Bug_5277_skip_ahead_probe_sql_shape
         return new EventLoader(store, db, new AsyncOptions(), filters, includeArchivedEvents);
     }
 
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5277_skip_ahead_probe_sql_shape.probe_takes_the_first_row_in_seq_id_order_rather_than_aggregating")]
     public void probe_takes_the_first_row_in_seq_id_order_rather_than_aggregating()
     {
         var loader = BuildLoader(Array.Empty<ISqlFragment>());
@@ -62,7 +62,7 @@ public class Bug_5277_skip_ahead_probe_sql_shape
         loader.SkipAheadCommandText.ShouldContain("order by d.seq_id limit 1", Case.Insensitive);
     }
 
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5277_skip_ahead_probe_sql_shape.probe_does_not_join_streams_when_no_filter_references_them")]
     public void probe_does_not_join_streams_when_no_filter_references_them()
     {
         var store = DocumentStore.For(o =>
@@ -79,7 +79,7 @@ public class Bug_5277_skip_ahead_probe_sql_shape
             "mt_events.stream_id is a foreign key into mt_streams, so the join matches every row and only costs work");
     }
 
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5277_skip_ahead_probe_sql_shape.probe_still_joins_streams_when_a_filter_references_them")]
     public void probe_still_joins_streams_when_a_filter_references_them()
     {
         var store = DocumentStore.For(o =>
@@ -96,7 +96,7 @@ public class Bug_5277_skip_ahead_probe_sql_shape
         loader.SkipAheadCommandText.ShouldContain("order by d.seq_id limit 1", Case.Insensitive);
     }
 
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5277_skip_ahead_probe_sql_shape.probe_prunes_the_archived_stream_partition_when_it_joins")]
     public void probe_prunes_the_archived_stream_partition_when_it_joins()
     {
         var store = DocumentStore.For(o =>
@@ -114,7 +114,7 @@ public class Bug_5277_skip_ahead_probe_sql_shape
         loader.SkipAheadCommandText.ShouldContain("s.is_archived = FALSE", Case.Insensitive);
     }
 
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5277_skip_ahead_probe_sql_shape.probe_does_not_prune_streams_when_it_does_not_join")]
     public void probe_does_not_prune_streams_when_it_does_not_join()
     {
         var loader = BuildLoader(Array.Empty<ISqlFragment>(), usePartitioning: true);
@@ -122,7 +122,7 @@ public class Bug_5277_skip_ahead_probe_sql_shape
         loader.SkipAheadCommandText.ShouldNotContain("s.is_archived", Case.Insensitive);
     }
 
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5277_skip_ahead_probe_sql_shape.probe_does_not_prune_streams_when_including_archived_events")]
     public void probe_does_not_prune_streams_when_including_archived_events()
     {
         var store = DocumentStore.For(o =>
@@ -139,10 +139,10 @@ public class Bug_5277_skip_ahead_probe_sql_shape
     }
 }
 
-public class Bug_5277_skip_ahead_probe_behaviour: OneOffConfigurationsContext
+public partial class skip_ahead_regressions: OneOffConfigurationsContext
 {
     // The join-free probe has to find the same events the joined one did.
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5277_skip_ahead_probe_behaviour.skip_ahead_probe_finds_events_without_the_streams_join")]
     public async Task skip_ahead_probe_finds_events_without_the_streams_join()
     {
         await theStore.Advanced.Clean.DeleteAllEventDataAsync(TestContext.Current.CancellationToken);
@@ -168,7 +168,7 @@ public class Bug_5277_skip_ahead_probe_behaviour: OneOffConfigurationsContext
     }
 
     // No matching event at all: MIN() answered with one NULL row, LIMIT 1 answers with no row.
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5277_skip_ahead_probe_behaviour.skip_ahead_probe_returns_an_empty_page_when_nothing_matches")]
     public async Task skip_ahead_probe_returns_an_empty_page_when_nothing_matches()
     {
         await theStore.Advanced.Clean.DeleteAllEventDataAsync(TestContext.Current.CancellationToken);
