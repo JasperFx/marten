@@ -105,6 +105,26 @@ pool exhaustion is no longer retried there either, which is a deliberate trade o
 in 50-350 ms against the four-timeouts-instead-of-one behavior that ambiguity was buying.
 :::
 
+### A transaction the caller owns is never retried <Badge type="tip" text="10.5.1" /> <Badge type="warning" text="behavior change" /> {#a-transaction-the-caller-owns-is-never-retried}
+
+A replay needs a fresh transaction. When the session runs inside a transaction that belongs to you, through
+`SessionOptions.ForTransaction(transaction)` or an ambient `TransactionScope`
+(`SessionOptions.ForCurrentTransaction()` / `EnlistInAmbientTransactionScope()`), Marten cannot begin one: by the
+time a commit fails, PostgreSQL has aborted your transaction, and every replay would run into that same aborted
+transaction. So in those sessions `SaveChangesAsync()` skips the write policy entirely, whatever the isolation level
+and whatever policy you configured with `ConfigureWritePolly()`. It is attempted once, and you get the original
+failure, a `deadlock_detected` (40P01) for example, so your own retry can replay **your** unit of work, which is the
+only thing that can succeed.
+
+Before 10.5.1 Marten replayed the batch inside the aborted transaction, waited through the back-off, and then threw
+the replay's `in_failed_sql_transaction` (25P02) failure instead of the deadlock that actually happened
+([#6360](https://github.com/JasperFx/marten/issues/6360)). The same applies to `ForTransaction(transaction,
+shouldAutoCommit: true)`: Marten commits that transaction for you, but it is still yours, and Marten cannot start
+another in its place.
+
+The default write policy also never retries a `SessionTransactionUnusableException`, whatever failure made the
+transaction unusable.
+
 ## Handle a timeout outside Marten
 
 Neither pipeline retries a timeout, so one reaches your code on the first attempt. That is not a gap waiting to be

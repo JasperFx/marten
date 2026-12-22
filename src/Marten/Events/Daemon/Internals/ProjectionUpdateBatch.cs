@@ -387,7 +387,13 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
 
         _operationFailure?.Throw();
 
-        foreach (var patch in _patches) applyOperation(patch);
+        foreach (var patch in _patches)
+        {
+            // #6361: a Patch<T>() the projection never gave an action writes nothing; leave it out of the page
+            if (PatchOperation.WritesNothing(patch)) continue;
+
+            applyOperation(patch);
+        }
 
         if (_streams.Any())
         {

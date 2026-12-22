@@ -15,6 +15,7 @@ using Marten.Events.CodeGeneration;
 using Marten.Events.Projections;
 using Marten.Exceptions;
 using Marten.Schema.Identity;
+using Marten.Services;
 using Marten.Testing.Documents;
 using Marten.Testing.Harness;
 using Shouldly;
@@ -320,10 +321,13 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
         await using var otherSession = theStore.LightweightSession();
         var otherStream = await otherSession.Events.FetchForExclusiveWriting<SimpleAggregate>(streamId);
 
+        // The second fetch can only end by timing out on the row lock, so give it a one-second command
+        // timeout rather than the harness's five (#6364).
+        await using var blocked = theStore.LightweightSession(new SessionOptions { Timeout = 1 });
         await Should.ThrowAsync<StreamLockedException>(async () =>
         {
             // Try to load it again, but it's locked
-            var stream = await theSession.Events.FetchForExclusiveWriting<SimpleAggregate>(streamId);
+            var stream = await blocked.Events.FetchForExclusiveWriting<SimpleAggregate>(streamId);
         });
     }
 
@@ -364,10 +368,13 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
         await using var otherSession = theStore.LightweightSession();
         var otherStream = await otherSession.Events.FetchForExclusiveWriting<SimpleAggregateAsString>(streamId);
 
+        // The second fetch can only end by timing out on the row lock, so give it a one-second command
+        // timeout rather than the harness's five (#6364).
+        await using var blocked = theStore.LightweightSession(new SessionOptions { Timeout = 1 });
         await Should.ThrowAsync<StreamLockedException>(async () =>
         {
             // Try to load it again, but it's locked
-            var stream = await theSession.Events.FetchForExclusiveWriting<SimpleAggregateAsString>(streamId);
+            var stream = await blocked.Events.FetchForExclusiveWriting<SimpleAggregateAsString>(streamId);
         });
     }
 

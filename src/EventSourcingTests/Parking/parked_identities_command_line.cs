@@ -44,6 +44,11 @@ public class parked_identities_command_line: OneOffConfigurationsContext
         opts.Projections.Errors.ApplyErrors = ProjectionErrorAction.Park;
         opts.Projections.Snapshot<GuidLedger>(SnapshotLifecycle.Async);
 
+        // #6364: poll the high water mark every 100ms, not every second, so each wait for non-stale data does
+        // not sit out the daemon's idle poll. It changes when the daemon looks, never what it does.
+        opts.Projections.SlowPollingTime = 100.Milliseconds();
+        opts.Projections.FastPollingTime = 50.Milliseconds();
+
         if (_withNaturalKeys)
         {
             opts.Projections.Snapshot<NaturalKeyLedger>(SnapshotLifecycle.Async);

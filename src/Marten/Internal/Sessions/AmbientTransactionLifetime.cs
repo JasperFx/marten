@@ -65,6 +65,12 @@ internal class AmbientTransactionLifetime: ConnectionLifetimeBase, IAlwaysConnec
     /// </summary>
     protected internal override bool HasSurvivingTransaction => true;
 
+    /// <summary>
+    ///     #6360: the ambient scope's transaction is the only one this lifetime can enlist in, so a replay of a
+    ///     failed commit would run in the transaction PostgreSQL has already aborted.
+    /// </summary>
+    protected internal override bool CanReplayInAFreshTransaction => false;
+
     /// <remarks>
     ///     #5881: as <see cref="TransactionalConnection.DisposeAsync" />, the connection is disposed whatever happens
     ///     before it.

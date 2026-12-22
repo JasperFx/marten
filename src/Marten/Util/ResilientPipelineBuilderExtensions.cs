@@ -240,6 +240,12 @@ internal static class WriteRetryClassifier
         {
             switch (node)
             {
+                // #6360: a session whose transaction is already refusing every command cannot be fixed by a
+                // replay, whatever made it unusable. Decided here, before the walk reaches the original cause it
+                // wraps, which may well be on the retryable list (a 40P01 deadlock, say).
+                case SessionTransactionUnusableException:
+                    return Outcome.Deterministic;
+
                 // Must precede NpgsqlException -- PostgresException derives from it.
                 case PostgresException pg:
                     sawPostgresError = true;
