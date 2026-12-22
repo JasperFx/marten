@@ -116,9 +116,9 @@ public partial class OrderShippingNotificationProjection: MultiStreamProjection<
     }
 }
 
-public class Bug_4329_try_find_upstream_cache: BugIntegrationContext
+public partial class composite_projection_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Composites.Bug_4329_try_find_upstream_cache.downstream_stage_can_read_upstream_in_flight_order_via_upstream_cache")]
     public async Task downstream_stage_can_read_upstream_in_flight_order_via_upstream_cache()
     {
         StoreOptions(opts =>

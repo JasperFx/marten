@@ -14,7 +14,7 @@ using Xunit;
 
 namespace DaemonTests.Internals;
 
-public class Bug_5239_window_step_reports_unscanned_ceiling: OneOffConfigurationsContext
+public partial class skip_ahead_regressions: OneOffConfigurationsContext
 {
     private const long WindowSize = 10_000;
 
@@ -30,7 +30,7 @@ public class Bug_5239_window_step_reports_unscanned_ceiling: OneOffConfiguration
     /// events are sparse, so "returned fewer than BatchSize events" — the branch that took
     /// highWaterMark — is the expected outcome.
     /// </summary>
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5239_window_step_reports_unscanned_ceiling.window_step_ceiling_never_exceeds_the_window_it_scanned")]
     public async Task window_step_ceiling_never_exceeds_the_window_it_scanned()
     {
         var (highWater, loader) = await arrangeSparseEventsAcrossTwoWindowsAsync();
@@ -52,7 +52,7 @@ public class Bug_5239_window_step_reports_unscanned_ceiling: OneOffConfiguration
     /// comes back for the rest. Feeding the reported ceiling back as the next floor — which is what
     /// the daemon does — must surface the events above the first window.
     /// </summary>
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5239_window_step_reports_unscanned_ceiling.the_next_pass_picks_up_the_events_above_the_first_window")]
     public async Task the_next_pass_picks_up_the_events_above_the_first_window()
     {
         var (highWater, loader) = await arrangeSparseEventsAcrossTwoWindowsAsync();
@@ -73,7 +73,7 @@ public class Bug_5239_window_step_reports_unscanned_ceiling: OneOffConfiguration
     /// still report highWater — that branch was correct and must stay that way, or the shard stalls
     /// re-reading empty windows forever.
     /// </summary>
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5239_window_step_reports_unscanned_ceiling.exhausting_the_whole_range_still_reports_the_high_water_mark")]
     public async Task exhausting_the_whole_range_still_reports_the_high_water_mark()
     {
         await resetEventsAsync();
