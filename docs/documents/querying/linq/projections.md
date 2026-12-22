@@ -484,6 +484,40 @@ A `Select()` of the flattened rows into an anonymous type or a DTO works on its 
 `Skip()`. Followed by `Where()`, `OrderBy()`, `Distinct()` or an aggregate, it throws `BadLinqExpressionException`, and
 so does a `GroupBy()` after a projection of the flattened rows. Apply those operators before the `Select()`.
 
+### SelectMany() with a Result Selector <Badge type="tip" text="10.7" /> {#selectmany-with-a-result-selector}
+
+The `SelectMany()` overload with a result selector pairs each document with each element of one of its collections,
+so the projection can read both. Query syntax with two `from` clauses compiles to the same thing. The collection can
+hold child documents or values:
+
+<!-- snippet: sample_select_many_with_a_result_selector -->
+<a id='snippet-sample_select_many_with_a_result_selector'></a>
+```cs
+public async Task select_many_with_a_result_selector(IQuerySession session)
+{
+    // Each child beside a member of the document that holds it
+    var children = await session.Query<FlatParent>()
+        .OrderBy(x => x.Number)
+        .SelectMany(x => x.Children, (x, c) => new { Parent = x.Number, c.Name })
+        .ToListAsync();
+
+    // The same in query syntax
+    var names = await (
+        from x in session.Query<FlatParent>()
+        from n in x.Names
+        select new { x.Id, Name = n }).ToListAsync();
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Bugs/SelectMany/Bug_6390_select_many_with_a_result_selector.cs#L105-L119' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_select_many_with_a_result_selector' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The result selector is translated like a [`Select()` after `SelectMany()`](#operators-after-selectmany), with the
+document's members read from its JSON. A `Where()` or `OrderBy()` before the `SelectMany()` applies to the documents,
+and `Take()`/`Skip()` before it page the documents. After a result selector that builds an object, `Take()`, `Skip()`,
+`CountAsync()`, `AnyAsync()`, `FirstAsync()` and `SingleAsync()` work; a `Where()` or `OrderBy()` there is refused,
+so filter the documents before the `SelectMany()` instead. After a scalar result selector, every operator applies to
+the computed value.
+
 ### Paging and SelectMany() {#paging-and-selectmany}
 
 `Take()` and `Skip()` before a `SelectMany()` page the documents, so the result is every child of the documents on

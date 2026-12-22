@@ -298,7 +298,6 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     //   SupportsDistinctByOnDocuments -- DistinctBy over whole documents is refused; Select first (#4565)
     //   LinqFollowsCSharpNullSemantics -- != and negated comparisons on nullable numbers and strings drop the null
     //                                    rows (SQL semantics); only a nullable bool keeps them (marten#6391, a design decision)
-    //   SupportsSelectManyResultSelectors -- SelectMany(collection, resultSelector) is refused (marten#6390)
     public override bool SupportsLinqTerminators => true;
 
     public override ComplianceLinqTerminators LinqTerminators { get; } = new MartenLinqTerminators();
@@ -328,6 +327,12 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     /// and TimeOnly members translate to extract().
     /// </summary>
     public override bool SupportsDatePartMembers => true;
+
+    /// <summary>
+    /// marten#6390: SelectMany(collection, (x, c) =&gt; ...) explodes rows of the parent beside each element and
+    /// projects them through the rewritten result selector.
+    /// </summary>
+    public override bool SupportsSelectManyResultSelectors => true;
 
     /// <summary>marten#6386: a Where, OrderBy, Distinct or predicate terminator after Take/Skip applies to the page.</summary>
     public override bool SupportsOperatorsAfterPaging => true;

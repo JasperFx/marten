@@ -785,6 +785,10 @@ public partial class CollectionUsage
                 {
                     return sumCollectionLengths<long>(selection, session, collectionMember);
                 }
+                else if (SelectManyResultSelector != null)
+                {
+                    return compileSelectManyWithResultSelector(session, selection, collectionMember, statistics);
+                }
                 else
                 {
                     var next = new CollectionUsage(_options, collectionMember.MemberType);
@@ -798,6 +802,10 @@ public partial class CollectionUsage
 
                     return next.CompileSelectMany(session, selection, collectionMember, statistics);
                 }
+            }
+            else if (SelectManyResultSelector != null)
+            {
+                return compileSelectManyWithResultSelector(session, selection, collectionMember, statistics);
             }
             else
             {
@@ -1563,6 +1571,58 @@ public partial class CollectionUsage
         }
 
         return compileNext(session, collectionMember as IQueryableMemberCollection, childSelector, statistics);
+    }
+
+    /// <summary>
+    /// marten#6390: <c>SelectMany(x =&gt; x.Children, (x, c) =&gt; ...)</c>. The parents are exploded the way a plain
+    /// <c>SelectMany()</c> explodes them, except that each flattened row carries the parent's JSON beside the element
+    /// (a <see cref="SelectManyRow{TParent,TElement}" />). The result selector is then a <c>Select()</c> of those
+    /// rows, with <c>x</c> read as <c>row.Parent</c> and <c>c</c> as <c>row.Element</c>, so it is translated, and
+    /// the operators after it are applied, exactly as for <c>SelectMany(x =&gt; x.Children).Select(c =&gt; ...)</c>
+    /// (#5933).
+    /// </summary>
+    private Statement compileSelectManyWithResultSelector(IStorageSession session, SelectorStatement parentStatement,
+        ICollectionMember collectionMember, QueryStatistics? statistics)
+    {
+        if (collectionMember is not (ChildCollectionMember or ValueCollectionMember))
+        {
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
+                $"Marten can translate SelectMany() with a result selector over a collection of child documents or " +
+                $"values held in the document's JSON, but not over '{SelectMany}'. Use SelectMany() without the " +
+                "result selector, or materialize the documents and flatten them in memory.");
+        }
+
+        var rows = new SelectManyRowMembers(ElementType, collectionMember.ElementType, _options);
+
+        // #5928: a page before the SelectMany() pages the parents
+        parentStatement = pageParentsBeforeExploding(session, parentStatement);
+        parentStatement.Mode = StatementMode.CommonTableExpression;
+        parentStatement.ExportName = session.NextTempTableName() + "CTE";
+        parentStatement.SelectClause = SelectClauseResolvers.Data(rows.ElementType,
+            parentStatement.SelectClause.FromObject, rows.BuildRowSelector(collectionMember));
+
+        // The usage is built afresh on every compilation, because a compiled query compiles its usages twice
+        var projection = new CollectionUsage(_options, rows.ElementType)
+        {
+            SelectExpression = rows.RewriteResultSelector(SelectManyResultSelector!)
+        };
+
+        if (Inner != null)
+        {
+            projection.Inner = Inner;
+        }
+        else if (SingleValueMode is Marten.Linq.Parsing.SingleValueMode.First
+                 or Marten.Linq.Parsing.SingleValueMode.FirstOrDefault
+                 or Marten.Linq.Parsing.SingleValueMode.Single
+                 or Marten.Linq.Parsing.SingleValueMode.SingleOrDefault)
+        {
+            // #5921: First()/Single() pick from the projected rows
+            projection.SingleValueMode = SingleValueMode;
+        }
+
+        var selectClause = SelectClauseResolvers.Data(rows.ElementType, parentStatement.ExportName);
+        return projection.BuildSelectManyStatement(session, rows, selectClause, statistics, parentStatement)
+            .SelectorStatement();
     }
 
     /// <summary>
