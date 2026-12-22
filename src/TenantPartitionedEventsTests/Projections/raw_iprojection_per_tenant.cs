@@ -38,24 +38,21 @@ namespace TenantPartitionedEventsTests.Projections;
 /// </para>
 ///
 /// <para>
-/// Own-store because the raw projection is registered store-wide; using the
-/// shared fixture would force every sibling test to carry the extra
-/// projection registration.
+/// The raw projection is registered store-wide, so it lives on the
+/// <see cref="SharedPartitionedFixture"/> store, not on the Guid/string
+/// partitioned fixtures. It writes only for <see cref="TenantTouchEvent"/>,
+/// and its static capture is reset before each test, while tests run one at
+/// a time.
 /// </para>
 /// </summary>
-public class raw_iprojection_per_tenant : PartitionedStoreContext
+public class raw_iprojection_per_tenant: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_rawproj";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public raw_iprojection_per_tenant(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Events.AddEventType<TenantTouchEvent>();
-
-        // Inline so the projection runs in the same session that's writing
-        // the events — the tightest pin we can make for "the IDocumentOperations
-        // passed in is tenant-scoped".
-        opts.Projections.Add(new TenantTouchProjection(), ProjectionLifecycle.Inline);
     }
+
+    private readonly string _alpha = NewTenant("alpha");
+    private readonly string _beta = NewTenant("beta");
 
     public override async ValueTask InitializeAsync()
     {
@@ -75,10 +72,10 @@ public class raw_iprojection_per_tenant : PartitionedStoreContext
         // must be readable from that tenant's QuerySession and INVISIBLE from
         // the sibling tenant's session — proves IDocumentOperations.Store is
         // tenant-scoped under partitioning.
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var alphaStream = Guid.NewGuid();
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream(alphaStream,
                 new TenantTouchEvent("alpha-1"), new TenantTouchEvent("alpha-2"));
@@ -86,20 +83,20 @@ public class raw_iprojection_per_tenant : PartitionedStoreContext
         }
 
         var betaStream = Guid.NewGuid();
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             session.Events.StartStream(betaStream, new TenantTouchEvent("beta-1"));
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
         // Each tenant's doc IS visible from its own session.
-        await using (var alphaQuery = Store.QuerySession("alpha"))
+        await using (var alphaQuery = Store.QuerySession(_alpha))
         {
             var alphaDoc = await alphaQuery.LoadAsync<TenantTouchDoc>(alphaStream, TestContext.Current.CancellationToken);
             alphaDoc.ShouldNotBeNull();
             alphaDoc!.TouchCount.ShouldBe(2);
         }
-        await using (var betaQuery = Store.QuerySession("beta"))
+        await using (var betaQuery = Store.QuerySession(_beta))
         {
             var betaDoc = await betaQuery.LoadAsync<TenantTouchDoc>(betaStream, TestContext.Current.CancellationToken);
             betaDoc.ShouldNotBeNull();
@@ -108,12 +105,12 @@ public class raw_iprojection_per_tenant : PartitionedStoreContext
 
         // Cross-tenant load returns null — proves the doc is in the writing
         // tenant's slot, not bleeding into the other.
-        await using (var alphaQuery = Store.QuerySession("alpha"))
+        await using (var alphaQuery = Store.QuerySession(_alpha))
         {
             (await alphaQuery.LoadAsync<TenantTouchDoc>(betaStream, TestContext.Current.CancellationToken))
                 .ShouldBeNull("beta's doc must not be visible to alpha");
         }
-        await using (var betaQuery = Store.QuerySession("beta"))
+        await using (var betaQuery = Store.QuerySession(_beta))
         {
             (await betaQuery.LoadAsync<TenantTouchDoc>(alphaStream, TestContext.Current.CancellationToken))
                 .ShouldBeNull("alpha's doc must not be visible to beta");
@@ -127,14 +124,14 @@ public class raw_iprojection_per_tenant : PartitionedStoreContext
         // is called inline, every event in the batch carries the SAME TenantId
         // (the writing session's tenant). Cross-tenant fan-in does not happen
         // at the inline call site — that's an async-daemon-only concern.
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream(Guid.NewGuid(), new TenantTouchEvent("alpha-call"));
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             session.Events.StartStream(Guid.NewGuid(), new TenantTouchEvent("beta-call"));
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -152,7 +149,7 @@ public class raw_iprojection_per_tenant : PartitionedStoreContext
                 "received: " + string.Join(",", tenantsInBatch));
         }
 
-        TenantTouchProjection.TenantIdsSeen.ShouldBe(new[] { "alpha", "beta" }, ignoreOrder: true);
+        TenantTouchProjection.TenantIdsSeen.ShouldBe(new[] { _alpha, _beta }, ignoreOrder: true);
     }
 }
 

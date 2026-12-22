@@ -16,16 +16,22 @@ namespace TenantPartitionedEventsTests.Admin;
 /// projections skip every event below it, so removing a tenant has to take its floors along. Other tenants'
 /// floors and the store-global one stay.
 /// </summary>
-public class removing_a_tenant_clears_its_projection_floors: PartitionedStoreContext
+public class removing_a_tenant_clears_its_projection_floors: SharedPartitionedContext
 {
-    private const string Projection = "DelCountProjection";
-
-    protected override string SchemaPrefix => "tp_floor";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public removing_a_tenant_clears_its_projection_floors(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Events.AddEventType<DelEvent>();
     }
+
+    private readonly string _floorDel = NewTenant("fl_del");
+    private readonly string _floorDelKept = NewTenant("fl_delk");
+    private readonly string _floorRem = NewTenant("fl_rem");
+    private readonly string _floorRemKept = NewTenant("fl_remk");
+    private readonly string _skipRem = NewTenant("sk_rem");
+    private readonly string _skipRemKept = NewTenant("sk_remk");
+    private readonly string _markRem = NewTenant("mk_rem");
+    private readonly string _markRemKept = NewTenant("mk_remk");
+
+    private const string Projection = "DelCountProjection";
 
     private IEventDatabase Database => (IEventDatabase)Store.Storage.Database;
 
@@ -52,21 +58,21 @@ public class removing_a_tenant_clears_its_projection_floors: PartitionedStoreCon
     [Fact]
     public async Task DeleteAllTenantDataAsync_removes_the_tenants_floors()
     {
-        await SeedFloorsAsync("floor_del", "floor_del_kept");
+        await SeedFloorsAsync(_floorDel, _floorDelKept);
 
-        await Store.Advanced.DeleteAllTenantDataAsync("floor_del", CancellationToken.None);
+        await Store.Advanced.DeleteAllTenantDataAsync(_floorDel, CancellationToken.None);
 
-        await ShouldHaveOnlyTheSurvivorsAsync("floor_del", "floor_del_kept");
+        await ShouldHaveOnlyTheSurvivorsAsync(_floorDel, _floorDelKept);
     }
 
     [Fact]
     public async Task RemoveMartenManagedTenantsAsync_removes_the_tenants_floors()
     {
-        await SeedFloorsAsync("floor_rem", "floor_rem_kept");
+        await SeedFloorsAsync(_floorRem, _floorRemKept);
 
-        await Store.Advanced.RemoveMartenManagedTenantsAsync(["floor_rem"], CancellationToken.None);
+        await Store.Advanced.RemoveMartenManagedTenantsAsync([_floorRem], CancellationToken.None);
 
-        await ShouldHaveOnlyTheSurvivorsAsync("floor_rem", "floor_rem_kept");
+        await ShouldHaveOnlyTheSurvivorsAsync(_floorRem, _floorRemKept);
     }
 
     [Fact]
@@ -89,7 +95,7 @@ public class removing_a_tenant_clears_its_projection_floors: PartitionedStoreCon
     [Fact]
     public async Task RemoveMartenManagedTenantsAsync_removes_the_tenants_high_water_skips_and_late_events()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "skip_rem", "skip_rem_kept");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _skipRem, _skipRemKept);
 
         var schema = Store.Options.Events.DatabaseSchemaName;
         await using (var conn = new Npgsql.NpgsqlConnection(Marten.Testing.Harness.ConnectionSource.ConnectionString))
@@ -97,22 +103,22 @@ public class removing_a_tenant_clears_its_projection_floors: PartitionedStoreCon
             await conn.OpenAsync();
             await conn.CreateCommand($@"
 insert into {schema}.mt_high_water_skips (ending_sequence, tenant_id, starting_sequence, gaps) values
-  (10, 'skip_rem', 5, '{{6,6}}'), (10, 'skip_rem_kept', 5, '{{6,6}}');
+  (10, '{_skipRem}', 5, '{{6,6}}'), (10, '{_skipRemKept}', 5, '{{6,6}}');
 insert into {schema}.mt_high_water_late_events (seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip_ending_sequence) values
-  (6, 'skip_rem', 'a', 'x', 5, 10), (6, 'skip_rem_kept', 'b', 'x', 5, 10);").ExecuteNonQueryAsync();
+  (6, '{_skipRem}', 'a', 'x', 5, 10), (6, '{_skipRemKept}', 'b', 'x', 5, 10);").ExecuteNonQueryAsync();
         }
 
-        await Store.Advanced.RemoveMartenManagedTenantsAsync(["skip_rem"], CancellationToken.None);
+        await Store.Advanced.RemoveMartenManagedTenantsAsync([_skipRem], CancellationToken.None);
 
         await using (var conn = new Npgsql.NpgsqlConnection(Marten.Testing.Harness.ConnectionSource.ConnectionString))
         {
             await conn.OpenAsync();
             (await conn.CreateCommand(
                     $"select string_agg(tenant_id, ',') from {schema}.mt_high_water_skips").ExecuteScalarAsync())
-                .ShouldBe("skip_rem_kept");
+                .ShouldBe(_skipRemKept);
             (await conn.CreateCommand(
                     $"select string_agg(tenant_id, ',') from {schema}.mt_high_water_late_events").ExecuteScalarAsync())
-                .ShouldBe("skip_rem_kept");
+                .ShouldBe(_skipRemKept);
         }
     }
 
@@ -121,16 +127,16 @@ insert into {schema}.mt_high_water_late_events (seq_id, tenant_id, stream_id, ev
     [Fact]
     public async Task RemoveMartenManagedTenantsAsync_removes_the_tenants_event_range_marks()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "mark_rem", "mark_rem_kept");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _markRem, _markRemKept);
         const string key = "rewrite:tenant-removal:cursor";
-        await Database.SetEventRangeMarkAsync(key, "mark_rem", 100);
-        await Database.SetEventRangeMarkAsync(key, "mark_rem_kept", 200);
+        await Database.SetEventRangeMarkAsync(key, _markRem, 100);
+        await Database.SetEventRangeMarkAsync(key, _markRemKept, 200);
         await Database.SetEventRangeMarkAsync(key, null, 300);
 
-        await Store.Advanced.RemoveMartenManagedTenantsAsync(["mark_rem"], CancellationToken.None);
+        await Store.Advanced.RemoveMartenManagedTenantsAsync([_markRem], CancellationToken.None);
 
-        (await Database.FetchEventRangeMarkAsync(key, "mark_rem")).ShouldBeNull();
-        (await Database.FetchEventRangeMarkAsync(key, "mark_rem_kept")).ShouldBe(200);
+        (await Database.FetchEventRangeMarkAsync(key, _markRem)).ShouldBeNull();
+        (await Database.FetchEventRangeMarkAsync(key, _markRemKept)).ShouldBe(200);
         (await Database.FetchEventRangeMarkAsync(key, null)).ShouldBe(300);
     }
 }

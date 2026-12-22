@@ -12,8 +12,14 @@ using Marten;
 
 namespace LinqTests.Bugs;
 
-public class Bug_605_unary_expressions_in_where_clause_of_compiled_query: BugIntegrationContext
+public class Bug_605_unary_expressions_in_where_clause_of_compiled_query: IntegrationContext
 {
+    public Bug_605_unary_expressions_in_where_clause_of_compiled_query(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Target)];
+
     [Fact]
     public async Task with_flag_as_true()
     {
@@ -49,7 +55,7 @@ public class Bug_605_unary_expressions_in_where_clause_of_compiled_query: BugInt
     [Fact]
     public async Task with_flag_as_true_with_enum_as_string()
     {
-        StoreOptions(_ => _.UseSystemTextJsonForSerialization(EnumStorage.AsString));
+        await UsePermutation(StorePermutation.GuidStreamStringEnum);
 
         Target.ResetRandomSeed();
         var targets = Target.GenerateRandomData(1000).ToArray();

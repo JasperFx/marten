@@ -23,17 +23,18 @@ namespace EventSourcingTests.Bugs;
 /// dialect's function signature accepts it when this mode is on; the
 /// closed-shape operation calls the base <c>writeTimestamps</c> helper.
 /// </remarks>
-public class Bug_4415_closed_shape_quick_with_server_timestamps : OneOffConfigurationsContext
+public class Bug_4415_closed_shape_quick_with_server_timestamps : IntegrationContext
 {
+    public Bug_4415_closed_shape_quick_with_server_timestamps(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task quick_with_server_timestamps_round_trip_guid_identity()
     {
-        StoreOptions(opts =>
-        {
-            // AppendMode defaults to QuickWithServerTimestamps in v9, but
-            // be explicit here to pin the test against the right path.
-            opts.Events.AppendMode = EventAppendMode.QuickWithServerTimestamps;
-        });
+        // AppendMode defaults to QuickWithServerTimestamps in v9, and the shared
+        // store keeps the default. Be explicit here to pin the test against the right path.
+        theStore.Options.Events.AppendMode.ShouldBe(EventAppendMode.QuickWithServerTimestamps);
 
         var streamId = Guid.NewGuid();
 
@@ -77,9 +78,6 @@ public class Bug_4415_closed_shape_quick_with_server_timestamps : OneOffConfigur
     {
         // v9 default is QuickWithServerTimestamps; flip closed-shape on and
         // make no other config tweaks. This is the headline "drop-in" path.
-        StoreOptions(opts =>
-        {
-        });
 
         var streamId = Guid.NewGuid();
         await using (var session = theStore.LightweightSession())

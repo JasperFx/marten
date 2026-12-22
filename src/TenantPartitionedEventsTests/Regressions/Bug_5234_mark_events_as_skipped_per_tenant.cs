@@ -19,15 +19,14 @@ namespace TenantPartitionedEventsTests.Regressions;
 /// skipping one tenant's event silently skipped the same-numbered event of every other tenant: it
 /// vanished from their <c>FetchStreamAsync</c>, live aggregation, rebuilds and subscription replays.
 /// </summary>
-public class Bug_5234_mark_events_as_skipped_per_tenant: PartitionedStoreContext
+public class Bug_5234_mark_events_as_skipped_per_tenant: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_5234s";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public Bug_5234_mark_events_as_skipped_per_tenant(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Events.AddEventType<SkipProbeEvent>();
-        opts.Events.EnableEventSkippingInProjectionsOrSubscriptions = true;
     }
+
+    private readonly string _alpha = NewTenant("alpha");
+    private readonly string _beta = NewTenant("beta");
 
     [Fact]
     public async Task the_tenantless_overload_must_not_skip_another_tenants_event()
@@ -39,9 +38,9 @@ public class Bug_5234_mark_events_as_skipped_per_tenant: PartitionedStoreContext
         var thrown = await Record.ExceptionAsync(() =>
             Store.Storage.Database.MarkEventsAsSkipped([sequence], TestContext.Current.CancellationToken));
 
-        (await isSkipped("beta", sequence)).ShouldBeFalse(
+        (await isSkipped(_beta, sequence)).ShouldBeFalse(
             "skipping tenant alpha's event must not skip tenant beta's same-numbered event");
-        (await eventCountOf(betaStream, "beta")).ShouldBe(1);
+        (await eventCountOf(betaStream, _beta)).ShouldBe(1);
 
         thrown.ShouldBeOfType<InvalidOperationException>()
             .Message.ShouldContain("MarkEventsAsSkipped(string tenantId, long[] sequences");
@@ -52,31 +51,34 @@ public class Bug_5234_mark_events_as_skipped_per_tenant: PartitionedStoreContext
     {
         var (alphaStream, betaStream, sequence) = await appendOneEventPerTenant();
 
-        await Store.Storage.Database.MarkEventsAsSkipped("alpha", [sequence],
+        await Store.Storage.Database.MarkEventsAsSkipped(_alpha, [sequence],
             TestContext.Current.CancellationToken);
 
-        (await isSkipped("alpha", sequence)).ShouldBeTrue();
-        (await eventCountOf(alphaStream, "alpha")).ShouldBe(0, "alpha's event is skipped, so its stream reads empty");
+        (await isSkipped(_alpha, sequence)).ShouldBeTrue();
+        (await eventCountOf(alphaStream, _alpha)).ShouldBe(0, "alpha's event is skipped, so its stream reads empty");
 
-        (await isSkipped("beta", sequence)).ShouldBeFalse(
+        (await isSkipped(_beta, sequence)).ShouldBeFalse(
             "skipping tenant alpha's event must not skip tenant beta's same-numbered event");
-        (await eventCountOf(betaStream, "beta")).ShouldBe(1);
+        (await eventCountOf(betaStream, _beta)).ShouldBe(1);
     }
 
     private async Task<(Guid alphaStream, Guid betaStream, long sequence)> appendOneEventPerTenant()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        // The shared store has event skipping on, which is the Marten default this class used to set
+        Store.Options.Events.EnableEventSkippingInProjectionsOrSubscriptions.ShouldBeTrue();
+
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var alphaStream = Guid.NewGuid();
         var betaStream = Guid.NewGuid();
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream(alphaStream, new SkipProbeEvent());
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             session.Events.StartStream(betaStream, new SkipProbeEvent());
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -84,8 +86,8 @@ public class Bug_5234_mark_events_as_skipped_per_tenant: PartitionedStoreContext
 
         // The collision this bug depends on: each tenant has its own sequence, so both events are
         // seq_id 1. If this ever stops being true the tests above stop proving anything.
-        var alphaSequence = await sequenceOf(alphaStream, "alpha");
-        alphaSequence.ShouldBe(await sequenceOf(betaStream, "beta"));
+        var alphaSequence = await sequenceOf(alphaStream, _alpha);
+        alphaSequence.ShouldBe(await sequenceOf(betaStream, _beta));
 
         return (alphaStream, betaStream, alphaSequence);
     }

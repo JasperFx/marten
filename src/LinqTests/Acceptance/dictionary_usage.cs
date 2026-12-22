@@ -153,8 +153,13 @@ as d where d.data = 'value2' order by d.data;
     }
 }
 
-public class dictionary_bugs : OneOffConfigurationsContext
+public class dictionary_bugs : IntegrationContext
 {
+    public dictionary_bugs(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(EnumOrder)];
 
     [Fact]
     public async Task query_by_contains_key_using_enum_as_key_with_enum_as_integer()
@@ -177,7 +182,7 @@ public class dictionary_bugs : OneOffConfigurationsContext
     public async Task filter_on_enum_of_dictionary_with_string_storage()
     {
         // GH-2951
-        StoreOptions(opts => opts.UseSystemTextJsonForSerialization(EnumStorage.AsString));
+        await UsePermutation(StorePermutation.GuidStreamStringEnum);
 
         var desiredValue = ItemStatus.Available;
         await theSession.Query<Order>().Where(x => x.StringEnumMap["1"] == desiredValue).ToListAsync();

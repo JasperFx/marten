@@ -40,23 +40,20 @@ namespace TenantPartitionedEventsTests.Projections;
 /// </list>
 ///
 /// <para>
-/// Own-store because <see cref="FlatTableProjection"/> registration shapes the
-/// schema; the shared fixture intentionally registers a minimal projection
+/// <see cref="FlatTableProjection"/> registration shapes the schema, so it is
+/// registered on the <see cref="SharedPartitionedFixture"/> store rather than
+/// on the Guid/string partitioned fixtures, which keep a minimal projection
 /// set.
 /// </para>
 /// </summary>
-public class flat_table_projection_per_tenant : PartitionedStoreContext
+public class flat_table_projection_per_tenant: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_flat";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public flat_table_projection_per_tenant(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Events.AddEventType<FtCounterIncremented>();
-
-        // Inline so writes from a tenant session land synchronously in
-        // the flat table — keeps the assertions deterministic.
-        opts.Projections.Add(new FtCounterProjection(), ProjectionLifecycle.Inline);
     }
+
+    private readonly string _alpha = NewTenant("alpha");
+    private readonly string _beta = NewTenant("beta");
 
     [Fact]
     public async Task ddl_applies_cleanly_under_partitioning()
@@ -84,18 +81,18 @@ public class flat_table_projection_per_tenant : PartitionedStoreContext
         // Each tenant uses a DIFFERENT counterId — proves the inline write path
         // works end-to-end under partitioning. (Same-PK across tenants is the
         // collision pin below.)
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var alphaCounter = Guid.NewGuid();
         var betaCounter = Guid.NewGuid();
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream(alphaCounter, new FtCounterIncremented(alphaCounter, 10));
             session.Events.Append(alphaCounter, new FtCounterIncremented(alphaCounter, 5));
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             session.Events.StartStream(betaCounter, new FtCounterIncremented(betaCounter, 100));
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -124,12 +121,12 @@ public class flat_table_projection_per_tenant : PartitionedStoreContext
         //
         // Pinned so a future change that auto-tenants flat tables flips
         // this assertion intentionally.
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var sharedCounterId = Guid.NewGuid();
 
         // alpha writes first.
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream(sharedCounterId, new FtCounterIncremented(sharedCounterId, 10));
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -139,7 +136,7 @@ public class flat_table_projection_per_tenant : PartitionedStoreContext
 
         // beta increments the SAME row (silent overwrite of the row owner —
         // the framework happily applies beta's session writes to the same PK).
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             session.Events.StartStream(sharedCounterId, new FtCounterIncremented(sharedCounterId, 100));
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);

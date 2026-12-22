@@ -49,20 +49,14 @@ namespace TenantPartitionedEventsTests.Dcb;
 /// <c>TagTables</c> to keep the pin focused on the path that was broken.
 /// </para>
 /// </summary>
-public class dcb_cross_tenant_query_isolation_pin : PartitionedStoreContext
+public class dcb_cross_tenant_query_isolation_pin: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_dcbx";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public dcb_cross_tenant_query_isolation_pin(SharedPartitionedFixture fixture): base(fixture)
     {
-        // TagTables is the broken-JOIN path. HStore stores the tag on the
-        // event row itself so the cross-tenant query is intrinsically
-        // safe; this pin is specifically about the JOIN under TagTables.
-        opts.Events.DcbStorageMode = DcbStorageMode.TagTables;
-
-        opts.Events.AddEventType<DcbXtPayment>();
-        opts.Events.RegisterTagType<DcbXtCustomerId>("dcbxt_customer");
     }
+
+    private readonly string _alpha = NewTenant("alpha");
+    private readonly string _beta = NewTenant("beta");
 
     [Fact]
     public async Task tag_query_under_partitioning_returns_only_own_tenant_event()
@@ -75,11 +69,15 @@ public class dcb_cross_tenant_query_isolation_pin : PartitionedStoreContext
         // event — the #4645 fix tightened the JOIN to also match on tenant_id
         // so the per-tenant-seq-id collision no longer produces a duplicate
         // (or — if the WHERE clause hadn't held — a cross-tenant leak).
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        //
+        // TagTables is the broken-JOIN path, and the Marten default the shared store keeps.
+        Store.Options.EventGraph.DcbStorageMode.ShouldBe(DcbStorageMode.TagTables);
+
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var sharedCustomer = new DcbXtCustomerId(Guid.NewGuid());
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             var evt = session.Events.BuildEvent(new DcbXtPayment("ALPHA-PAYMENT"));
             evt.WithTag(sharedCustomer);
@@ -87,7 +85,7 @@ public class dcb_cross_tenant_query_isolation_pin : PartitionedStoreContext
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             var evt = session.Events.BuildEvent(new DcbXtPayment("BETA-PAYMENT"));
             evt.WithTag(sharedCustomer);
@@ -97,7 +95,7 @@ public class dcb_cross_tenant_query_isolation_pin : PartitionedStoreContext
 
         var query = new EventTagQuery().Or<DcbXtCustomerId>(sharedCustomer);
 
-        await using var alphaQuery = Store.LightweightSession("alpha");
+        await using var alphaQuery = Store.LightweightSession(_alpha);
         var events = await alphaQuery.Events.QueryByTagsAsync(query, TestContext.Current.CancellationToken);
 
         // Exactly one row — alpha's own event. The fix to EventStore.Dcb.cs:
@@ -107,7 +105,7 @@ public class dcb_cross_tenant_query_isolation_pin : PartitionedStoreContext
             "alpha's tag query must return ONLY alpha's own matching event under partitioning — " +
             "duplication via cross-tenant seq_id collision was fixed in #4645 by tightening the JOIN");
 
-        events[0].TenantId.ShouldBe("alpha");
+        events[0].TenantId.ShouldBe(_alpha);
         events[0].Data.ShouldBeOfType<DcbXtPayment>().Reference.ShouldBe("ALPHA-PAYMENT");
     }
 }

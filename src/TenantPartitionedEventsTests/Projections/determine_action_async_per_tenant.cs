@@ -38,23 +38,20 @@ namespace TenantPartitionedEventsTests.Projections;
 /// </list>
 ///
 /// <para>
-/// Own-store because <see cref="DetermineCounter"/>'s projection registration
-/// is store-wide; the shared fixture intentionally registers a different
-/// projection set.
+/// <see cref="DetermineCounter"/>'s projection registration is store-wide, so
+/// it lives on the <see cref="SharedPartitionedFixture"/> store, not on the
+/// Guid/string partitioned fixtures, which register a different projection
+/// set.
 /// </para>
 /// </summary>
-public class determine_action_async_per_tenant : PartitionedStoreContext
+public class determine_action_async_per_tenant: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_da";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public determine_action_async_per_tenant(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Events.AddEventType<DetermineIncrementEvent>();
-        opts.Events.AddEventType<DetermineResetEvent>();
-
-        // Inline so the projection runs in the writing session.
-        opts.Projections.Add<DetermineCounterProjection>(ProjectionLifecycle.Inline);
     }
+
+    private readonly string _alpha = NewTenant("alpha");
+    private readonly string _beta = NewTenant("beta");
 
     public override async ValueTask InitializeAsync()
     {
@@ -71,15 +68,15 @@ public class determine_action_async_per_tenant : PartitionedStoreContext
         // captures session.TenantId on every call. Pin: the set of observed
         // tenant ids matches the writing tenants exactly — no *DEFAULT*, no
         // cross-tenant leak.
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream(Guid.NewGuid(),
                 new DetermineIncrementEvent(), new DetermineIncrementEvent());
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             session.Events.StartStream(Guid.NewGuid(),
                 new DetermineIncrementEvent());
@@ -93,13 +90,13 @@ public class determine_action_async_per_tenant : PartitionedStoreContext
 
         foreach (var tid in DetermineCounterProjection.ObservedTenants)
         {
-            (tid == "alpha" || tid == "beta").ShouldBeTrue(
+            (tid == _alpha || tid == _beta).ShouldBeTrue(
                 "observed an unexpected tenant id in DetermineActionAsync: " + tid);
         }
 
         // Both writing tenants appear in the capture set.
-        DetermineCounterProjection.ObservedTenants.ShouldContain("alpha");
-        DetermineCounterProjection.ObservedTenants.ShouldContain("beta");
+        DetermineCounterProjection.ObservedTenants.ShouldContain(_alpha);
+        DetermineCounterProjection.ObservedTenants.ShouldContain(_beta);
     }
 
     [Fact]
@@ -109,18 +106,18 @@ public class determine_action_async_per_tenant : PartitionedStoreContext
         // each tenant's slot has its own stream). alpha sends one
         // DetermineResetEvent which returns ActionType.Delete. beta's doc
         // for the same stream id must NOT be deleted.
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var sharedStream = Guid.NewGuid();
 
         // alpha: start + increment once → doc with Count = 1.
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream(sharedStream, new DetermineIncrementEvent());
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
         // beta: start + increment twice → doc with Count = 2.
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             session.Events.StartStream(sharedStream,
                 new DetermineIncrementEvent(), new DetermineIncrementEvent());
@@ -128,30 +125,30 @@ public class determine_action_async_per_tenant : PartitionedStoreContext
         }
 
         // Confirm both docs exist with their counts.
-        await using (var alphaQuery = Store.QuerySession("alpha"))
+        await using (var alphaQuery = Store.QuerySession(_alpha))
         {
             (await alphaQuery.LoadAsync<DetermineCounter>(sharedStream, TestContext.Current.CancellationToken))!.Count.ShouldBe(1);
         }
-        await using (var betaQuery = Store.QuerySession("beta"))
+        await using (var betaQuery = Store.QuerySession(_beta))
         {
             (await betaQuery.LoadAsync<DetermineCounter>(sharedStream, TestContext.Current.CancellationToken))!.Count.ShouldBe(2);
         }
 
         // alpha sends a DetermineResetEvent → projection returns Delete →
         // alpha's doc is removed.
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.Append(sharedStream, new DetermineResetEvent());
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
         // Pin: alpha's doc is gone, beta's is untouched (Count still 2).
-        await using (var alphaQuery = Store.QuerySession("alpha"))
+        await using (var alphaQuery = Store.QuerySession(_alpha))
         {
             (await alphaQuery.LoadAsync<DetermineCounter>(sharedStream, TestContext.Current.CancellationToken))
                 .ShouldBeNull("alpha's reset → Delete should have removed alpha's doc");
         }
-        await using (var betaQuery = Store.QuerySession("beta"))
+        await using (var betaQuery = Store.QuerySession(_beta))
         {
             var betaDoc = await betaQuery.LoadAsync<DetermineCounter>(sharedStream, TestContext.Current.CancellationToken);
             betaDoc.ShouldNotBeNull("beta's doc must NOT be deleted by alpha's reset (tenant isolation)");

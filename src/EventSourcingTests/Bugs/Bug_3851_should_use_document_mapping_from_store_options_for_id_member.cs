@@ -6,16 +6,19 @@ using Xunit;
 
 namespace EventSourcingTests.Bugs;
 
-public class Bug_3851_should_use_document_mapping_from_store_options_for_id_member : BugIntegrationContext
+public class Bug_3851_should_use_document_mapping_from_store_options_for_id_member : IntegrationContext
 {
+    public Bug_3851_should_use_document_mapping_from_store_options_for_id_member(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // The store options mapping, opts.Schema.For<EntityWithoutConventionalId>().Identity(x => x.OtherId),
+    // is registered on the shared stores in DefaultStoreFixture.Registrations.cs
     [Fact]
     public async Task aggregate_correctly()
     {
-        StoreOptions(opts =>
-        {
-            opts.Schema.For<EntityWithoutConventionalId>().Identity(x => x.OtherId);
-
-        });
+        theStore.Options.Storage.MappingFor(typeof(EntityWithoutConventionalId)).IdMember.Name
+            .ShouldBe(nameof(EntityWithoutConventionalId.OtherId));
 
         var streamId = Guid.NewGuid();
 

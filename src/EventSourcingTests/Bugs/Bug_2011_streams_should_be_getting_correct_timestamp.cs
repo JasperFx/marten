@@ -7,8 +7,12 @@ using Xunit;
 
 namespace EventSourcingTests.Bugs;
 
-public class Bug_2011_streams_should_be_getting_correct_timestamp : BugIntegrationContext
+public class Bug_2011_streams_should_be_getting_correct_timestamp: IntegrationContext
 {
+    public Bug_2011_streams_should_be_getting_correct_timestamp(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task capture_multiple_streams_and_check_created()
     {

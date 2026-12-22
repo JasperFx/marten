@@ -6,8 +6,12 @@ using Xunit;
 
 namespace EventSourcingTests.Bugs;
 
-public class Bug_2143_append_exclusive_then_append_throws_when_saving_changes : BugIntegrationContext
+public class Bug_2143_append_exclusive_then_append_throws_when_saving_changes: IntegrationContext
 {
+    public Bug_2143_append_exclusive_then_append_throws_when_saving_changes(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
 
     [Fact]
     public async Task stream_can_be_saved_when_combining_append_exclusive_and_append()

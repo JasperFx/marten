@@ -31,35 +31,30 @@ namespace TenantPartitionedEventsTests.Regressions;
 ///
 /// Nothing threw in any of the three: all are <c>NoDataReturnedCall</c>.
 /// </summary>
-public class Bug_5234_cross_tenant_event_rewrites: PartitionedStoreContext
+public class Bug_5234_cross_tenant_event_rewrites: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_5234";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public Bug_5234_cross_tenant_event_rewrites(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Events.AddEventType<MaskProbeEvent>();
-        opts.Events.AddEventType<CompactProbeEvent>();
-
-        opts.Events.AddMaskingRuleForProtectedInformation<MaskProbeEvent>(x => x.Secret = "***");
-
-        opts.Projections.Snapshot<CompactProbeAggregate>(SnapshotLifecycle.Inline);
     }
+
+    private readonly string _alpha = NewTenant("alpha");
+    private readonly string _beta = NewTenant("beta");
 
     [Fact]
     public async Task masking_one_tenant_must_not_rewrite_another_tenants_events()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var alphaStream = Guid.NewGuid();
         var betaStream = Guid.NewGuid();
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream(alphaStream, new MaskProbeEvent { Secret = "alpha-secret" });
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             session.Events.StartStream(betaStream, new MaskProbeEvent { Secret = "beta-secret" });
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -67,15 +62,15 @@ public class Bug_5234_cross_tenant_event_rewrites: PartitionedStoreContext
 
         // The collision this bug depends on: each tenant has its own sequence, so both events are
         // seq_id 1. If this ever stops being true the test below stops proving anything.
-        (await sequenceOf(alphaStream, "alpha")).ShouldBe(await sequenceOf(betaStream, "beta"));
+        (await sequenceOf(alphaStream, _alpha)).ShouldBe(await sequenceOf(betaStream, _beta));
 
         await Store.Advanced.ApplyEventDataMasking(x =>
         {
-            x.ForTenant("alpha");
+            x.ForTenant(_alpha);
             x.IncludeStream(alphaStream);
         }, CancellationToken.None);
 
-        await using var query = Store.QuerySession("beta");
+        await using var query = Store.QuerySession(_beta);
         var betaEvent = (await query.Events.FetchStreamAsync(betaStream, token: TestContext.Current.CancellationToken)).Single();
 
         betaEvent.Data.ShouldBeOfType<MaskProbeEvent>().Secret.ShouldBe("beta-secret",
@@ -86,11 +81,11 @@ public class Bug_5234_cross_tenant_event_rewrites: PartitionedStoreContext
     public async Task masking_still_masks_the_tenant_it_was_asked_to()
     {
         // The guard must not be so tight that the feature stops working.
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var alphaStream = Guid.NewGuid();
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream(alphaStream, new MaskProbeEvent { Secret = "alpha-secret" });
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -98,11 +93,11 @@ public class Bug_5234_cross_tenant_event_rewrites: PartitionedStoreContext
 
         await Store.Advanced.ApplyEventDataMasking(x =>
         {
-            x.ForTenant("alpha");
+            x.ForTenant(_alpha);
             x.IncludeStream(alphaStream);
         }, CancellationToken.None);
 
-        await using var query = Store.QuerySession("alpha");
+        await using var query = Store.QuerySession(_alpha);
         var alphaEvent = (await query.Events.FetchStreamAsync(alphaStream, token: TestContext.Current.CancellationToken)).Single();
 
         alphaEvent.Data.ShouldBeOfType<MaskProbeEvent>().Secret.ShouldBe("***");
@@ -111,32 +106,32 @@ public class Bug_5234_cross_tenant_event_rewrites: PartitionedStoreContext
     [Fact]
     public async Task compacting_one_tenants_stream_must_not_delete_another_tenants_events()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var alphaStream = Guid.NewGuid();
         var betaStream = Guid.NewGuid();
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream<CompactProbeAggregate>(alphaStream,
                 new CompactProbeEvent(), new CompactProbeEvent(), new CompactProbeEvent());
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        await using (var session = Store.LightweightSession("beta"))
+        await using (var session = Store.LightweightSession(_beta))
         {
             session.Events.StartStream<CompactProbeAggregate>(betaStream,
                 new CompactProbeEvent(), new CompactProbeEvent(), new CompactProbeEvent());
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             await session.Events.CompactStreamAsync<CompactProbeAggregate>(alphaStream);
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var query = Store.QuerySession("beta");
+        await using var query = Store.QuerySession(_beta);
         var betaEvents = await query.Events.FetchStreamAsync(betaStream, token: TestContext.Current.CancellationToken);
 
         // Pre-fix this was 1 -- beta's three events deleted, and the survivor was alpha's
@@ -148,24 +143,24 @@ public class Bug_5234_cross_tenant_event_rewrites: PartitionedStoreContext
     [Fact]
     public async Task compaction_still_compacts_the_stream_it_was_asked_to()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var alphaStream = Guid.NewGuid();
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             session.Events.StartStream<CompactProbeAggregate>(alphaStream,
                 new CompactProbeEvent(), new CompactProbeEvent(), new CompactProbeEvent());
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             await session.Events.CompactStreamAsync<CompactProbeAggregate>(alphaStream);
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var query = Store.QuerySession("alpha");
+        await using var query = Store.QuerySession(_alpha);
         var alphaEvents = await query.Events.FetchStreamAsync(alphaStream, token: TestContext.Current.CancellationToken);
 
         alphaEvents.Single().Data.ShouldBeOfType<Compacted<CompactProbeAggregate>>();
