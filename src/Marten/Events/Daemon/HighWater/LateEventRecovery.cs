@@ -434,7 +434,11 @@ limit {PendingRepairBatchSize};";
         {
             await conn.OpenAsync(token).ConfigureAwait(false);
 
-            await using var cmd = conn.CreateCommand(sql);
+            // #6408: the probe runs with JIT off, in a transaction of its own so the setting ends with it
+            await using var tx = await conn.BeginTransactionAsync(token).ConfigureAwait(false);
+
+            await using var cmd = conn.CreateCommand($"{ProbeSettingsSql};\n{sql}");
+            cmd.Transaction = tx;
             cmd.Parameters.Add(new NpgsqlParameter("repairs", NpgsqlDbType.Array | NpgsqlDbType.Varchar)
             {
                 Value = repairable
@@ -481,6 +485,9 @@ limit {PendingRepairBatchSize};";
                         ? []
                         : await reader.GetFieldValueAsync<string[]>(4, token).ConfigureAwait(false)));
             }
+
+            await reader.CloseAsync().ConfigureAwait(false);
+            await tx.CommitAsync(token).ConfigureAwait(false);
         }
 
         // What this store still owes each event
@@ -499,6 +506,13 @@ limit {PendingRepairBatchSize};";
             startRepairs(pending, token);
         }
     }
+
+    /// <summary>
+    ///     #6408: what the probe sets for its own transaction before it runs. The planner cannot know the gaps'
+    ///     bounds, so it estimates the recording statement far past <c>jit_above_cost</c> even when it reads
+    ///     nothing, and PostgreSQL spent ~150 ms compiling it on every probe for well under a millisecond of work.
+    /// </summary>
+    internal const string ProbeSettingsSql = "set local jit = off";
 
     /// <summary>
     ///     Closes the open skips that are past the window or have no gaps to check. Parameter: <c>window</c>.
