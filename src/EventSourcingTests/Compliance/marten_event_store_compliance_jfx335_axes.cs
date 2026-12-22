@@ -1,0 +1,199 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using JasperFx.Events.ComplianceTests;
+using Marten;
+using Marten.Testing.Harness;
+
+namespace EventSourcingTests.Compliance;
+
+// jasperfx#1468: what only a tenant-partitioned store has. Replaces the store-agnostic half of
+// TenantPartitionedEventsTests: per_tenant_sequence_independence, distributes_agents_per_tenant_gating,
+// event_store_statistics_under_partitioning, daemon_in_depth_under_partitioning, per_tenant_rebuild_isolation,
+// admin_api_tenant_overloads (the delete), read_your_writes_under_partitioning and Bug_4717_per_tenant_progression.
+public class tenant_partitioned_events_compliance
+    : TenantPartitionedEventsCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
+
+#region QuickAppend axis (jasperfx#1467)
+
+// Replaces Bug_3310_inline_projections_with_quick_append, Bug_6230_quick_append_inline_snapshot_version,
+// dcb_quick_append_tests, fetch_latest_append_mode_matrix and Bug_3802_projection_rebuild_skips_document_in_quick_mode,
+// each of which re-ran shared facts with Events.AppendMode = Quick.
+public class quick_append_snapshot_lifecycle_compliance
+    : SnapshotLifecycleCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class quick_append_dcb_tag_query_and_consistency_compliance
+    : DcbTagQueryAndConsistencyCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class quick_append_fetch_latest_compliance
+    : FetchLatestCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class quick_append_live_fetch_latest_compliance
+    : LiveFetchLatestCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class quick_append_async_fetch_latest_compliance
+    : AsyncFetchLatestCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class quick_append_fetch_for_writing_compliance
+    : FetchForWritingCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class quick_append_rebuild_and_catch_up_compliance
+    : RebuildAndCatchUpCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class quick_append_binary_event_serialization_compliance
+    : BinaryEventSerializationCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class quick_append_event_append_compliance
+    : EventAppendCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class quick_append_event_metadata_compliance
+    : EventMetadataCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
+
+#endregion
+
+#region HStore tag storage axis (jasperfx#1467)
+
+// Replaces the hand-written hstore copies of the shared DCB suites: hstore_dcb_tag_tests,
+// hstore_assign_tag_where_tests, hstore_conjoined_tenancy_dcb_tag_tests, hstore_tag_value_types_tests,
+// hstore_auto_discover_tag_types_from_projections, event_query_tag_conditions_hstore_tests and
+// hstore_dcb_quick_append_tests (the last over the HStore + QuickAppend fixture).
+public class hstore_dcb_tag_query_and_consistency_compliance
+    : DcbTagQueryAndConsistencyCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_quick_append_dcb_tag_query_and_consistency_compliance
+    : DcbTagQueryAndConsistencyCompliance<MartenHStoreQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_dcb_append_condition_compliance
+    : DcbAppendConditionCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_assign_tag_where_compliance
+    : AssignTagWhereCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_dcb_tag_rule_compliance
+    : DcbTagRuleCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_dcb_tag_attribute_compliance
+    : DcbTagAttributeCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_dcb_has_tag_linq_compliance
+    : DcbHasTagLinqCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_dcb_identity_from_tag_compliance
+    : DcbIdentityFromTagCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_dcb_stream_identity_tag_compliance
+    : DcbStreamIdentityTagCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_dcb_date_only_tag_compliance
+    : DcbDateOnlyTagCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_event_tag_read_compliance
+    : EventTagReadCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_tag_value_listing_compliance
+    : TagValueListingCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_single_tag_projection_compliance
+    : SingleTagProjectionCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_dcb_tag_lifecycle_compliance
+    : DcbTagLifecycleCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>
+{
+    // marten#6393: after Append and TombstoneStream of one stream in one save, its DCB tag stays queryable
+    private static readonly Dictionary<string, string> KnownGaps = new()
+    {
+        [nameof(an_append_to_the_tombstoned_stream_in_the_same_save_does_not_keep_the_tag)] = "marten#6393"
+    };
+
+    public override async ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(KnownGaps);
+    }
+}
+
+public class hstore_dcb_conjoined_tenancy_compliance
+    : DcbConjoinedTenancyCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
+
+#endregion
+
+#region Tenant-partitioned axis (jasperfx#1468)
+
+// Replaces the "(partitioned fixture variant)" classes of TenantPartitionedEventsTests: start_and_append_basics_*,
+// read_query_aggregation_*, append_return_shapes_under_partitioning, Optimistic_concurrency_under_partitioned_events_*,
+// dcb_tag_append_under_partitioning, dcb_concurrency_replay_under_partitioning, dcb_diagnostics_under_partitioning,
+// archive/unarchive_stream_under_partitioning, event_range_counts_under_partitioning,
+// pending_event_ages_under_partitioning, per_tenant_subscription_starting_position,
+// event_metadata_propagation_under_partitioning and same_projection_lifecycle_equivalence.
+//
+// EventRewriteCompliance is not enrolled here: its facts pin a store-wide ceiling and cursor (tenant null), and under
+// partitioning a rewrite runs per tenant against each tenant's own sequence, so rewriting_stored_events_per_tenant
+// stays until a per-tenant rewrite suite exists.
+public class partitioned_conjoined_event_tenancy_compliance
+    : ConjoinedEventTenancyCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>
+{
+    // marten#6395: under partitioning a projection side effect's appended event never arrives
+    private static readonly Dictionary<string, string> KnownGaps = new()
+    {
+        [nameof(projection_side_effect_messages_carry_the_event_tenant)] = "marten#6395"
+    };
+
+    public override async ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(KnownGaps);
+    }
+}
+
+public class partitioned_fetch_for_writing_compliance
+    : FetchForWritingCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>
+{
+    // marten#6394: under partitioning a colliding start throws EventStreamUnexpectedMaxEventIdException, not ExistingStreamIdCollisionException
+    private static readonly Dictionary<string, string> KnownGaps = new()
+    {
+        [nameof(starting_a_stream_a_write_handle_already_created_collides)] = "marten#6394"
+    };
+
+    public override async ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(KnownGaps);
+    }
+}
+
+public class partitioned_fetch_latest_compliance
+    : FetchLatestCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class partitioned_subscription_compliance
+    : SubscriptionCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class partitioned_dcb_tag_query_and_consistency_compliance
+    : DcbTagQueryAndConsistencyCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class partitioned_dcb_append_condition_compliance
+    : DcbAppendConditionCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class partitioned_dcb_conjoined_tenancy_compliance
+    : DcbConjoinedTenancyCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class partitioned_event_tag_read_compliance
+    : EventTagReadCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class partitioned_tag_value_listing_compliance
+    : TagValueListingCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class partitioned_stream_archiving_compliance
+    : StreamArchivingCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class partitioned_event_range_count_compliance
+    : EventRangeCountCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class partitioned_pending_event_age_compliance
+    : PendingEventAgeCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class partitioned_event_metadata_compliance
+    : EventMetadataCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class partitioned_snapshot_lifecycle_compliance
+    : SnapshotLifecycleCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+
+#endregion

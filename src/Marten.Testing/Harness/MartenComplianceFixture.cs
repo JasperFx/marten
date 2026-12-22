@@ -12,6 +12,7 @@ using JasperFx.Events.Projections;
 using JasperFx.Events.Tags;
 using Marten.Events;
 using Marten.Events.Daemon;
+using Marten.Events.Daemon.Internals;
 using Marten.Services;
 using Marten.Services.BatchQuerying;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,7 +30,7 @@ namespace Marten.Testing.Harness;
 /// Marten's implementation of the cross-store event sourcing compliance seam, closing it over
 /// Marten's <c>IEventStore&lt;IDocumentOperations, IQuerySession&gt;</c> session pair.
 /// </summary>
-public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOperations, IQuerySession>
+public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOperations, IQuerySession>
 {
     private readonly List<object> _disposables = new();
     private DocumentStore _store = null!;
@@ -259,6 +260,12 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
         options.Events.MetadataConfig.UserNameEnabled = config.EnableUserNameTracking;
         options.Events.MetadataConfig.HeadersEnabled = config.EnableHeaders;
 
+        // jasperfx#1472: EventSkippingCompliance
+        options.Events.EnableEventSkippingInProjectionsOrSubscriptions = config.EnableEventSkipping;
+
+        // jasperfx#1467 / jasperfx#1468: the fixture axes, see MartenComplianceFixture.Axes.cs
+        applyAxisOptions(options, config);
+
         if (config.ConjoinedEventTenancy)
         {
             options.Events.TenancyStyle = JasperFx.MultiTenancy.TenancyStyle.Conjoined;
@@ -302,6 +309,16 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
         {
             options.ConfigureWritePolly(_ => { });
         }
+
+        // jasperfx#1470. On by default since Marten 10 (#5763), so this only ever turns it on, and a suite that
+        // leaves the flag false runs on Marten's own default.
+        if (config.EnableExtendedProgressionTracking)
+        {
+            options.Events.EnableExtendedProgressionTracking = true;
+        }
+
+        // jasperfx#1478: the shared fast daemon -- a half-second shard heartbeat, 100 ms / 50 ms high-water polls
+        UseComplianceDaemonTimings(options.Projections);
 
         config.ApplyTo(new MartenComplianceRegistrar(options));
 
@@ -652,12 +669,20 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     public override IComplianceBatch CreateBatch(IQuerySession session)
         => new MartenComplianceBatch(session.CreateBatchQuery());
 
+    /// <summary>jasperfx#1466: <see cref="MartenComplianceBatch" /> implements the batched aggregate fetches.</summary>
+    public override bool SupportsBatchedAggregateFetching => true;
+
     public override IEventRegistry Registry => _store.Options.EventGraph;
 
     public override async Task CleanEventDataAsync()
     {
         await _store.Advanced.Clean.DeleteAllEventDataAsync().ConfigureAwait(false);
         await _store.Advanced.Clean.DeleteAllDocumentsAsync().ConfigureAwait(false);
+
+        // jasperfx#1468: DeleteAllDocumentsAsync truncates every mt_% table, the managed tenant registry
+        // (mt_tenant_partitions) included, so a partitioned store forgets every tenant ConfigureAsync registered.
+        // marten#6396 tracks whether cleaning documents should leave the registry alone; drop this once it does.
+        await reRegisterPartitionedTenantsAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -992,6 +1017,8 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
                     options.Events.StreamIdentity = config.StreamIdentity.Value;
                 }
 
+                ComplianceDaemonTimings.Apply(options.Projections);
+
                 config.ApplyTo(new MartenComplianceRegistrar(options));
             })
             .AddAsyncDaemon(DaemonMode.Solo);
@@ -1168,6 +1195,101 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     }
 
     /// <summary>
+    ///     jasperfx#1470: extended progression is on by default since Marten 10, and the progression reads hydrate
+    ///     the telemetry and failure columns.
+    /// </summary>
+    public override bool SupportsExtendedProgression => true;
+
+    /// <summary>
+    ///     The operation a projection batch queues for its progression: an insert for a first commit, from 0, and an
+    ///     update guarded by the floor otherwise.
+    /// </summary>
+    public override async Task CommitProjectionProgressAsync(ShardName shard, long floor, long ceiling,
+        CancellationToken token)
+    {
+        await using var session = _store.LightweightSession();
+        session.QueueOperation(new EventRange(shard, floor, ceiling, null!).BuildProgressionOperation(_store.Events));
+        await session.SaveChangesAsync(token).ConfigureAwait(false);
+    }
+
+    public override bool SupportsHighWaterAdvance => true;
+
+    public override bool SupportsReadYourWrites => true;
+
+    public override async Task DeleteStreamEventRowsAsync(Guid streamId, CancellationToken token)
+    {
+        await using var conn = _store.Storage.Database.CreateConnection();
+        await conn.OpenAsync(token).ConfigureAwait(false);
+        try
+        {
+            await using var command = conn.CreateCommand();
+            command.CommandText =
+                $"delete from {_store.Options.Events.DatabaseSchemaName}.mt_events where stream_id = :id";
+            command.Parameters.AddWithValue("id", streamId);
+            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    public override async Task WriteHighWaterMarkAsync(long mark, CancellationToken token)
+    {
+        await using var conn = _store.Storage.Database.CreateConnection();
+        await conn.OpenAsync(token).ConfigureAwait(false);
+        try
+        {
+            await using var command = conn.CreateCommand();
+            command.CommandText = $"""
+                insert into {_store.Options.Events.DatabaseSchemaName}.mt_event_progression (name, last_seq_id, last_updated)
+                values ('{ShardState.HighWaterMark}', :mark, transaction_timestamp())
+                on conflict (name) do update set last_seq_id = :mark, last_updated = transaction_timestamp()
+                """;
+            command.Parameters.AddWithValue("mark", mark);
+            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    ///     jasperfx#1469: Bug_1019's rewrite. Both the alias and the CLR type name go, so neither lookup can resolve
+    ///     the row.
+    /// </summary>
+    public override bool SupportsUnknownEventTypes => true;
+
+    public override async Task MakeEventTypeUnknownAsync(long sequence)
+    {
+        await using var conn = _store.Storage.Database.CreateConnection();
+        await conn.OpenAsync().ConfigureAwait(false);
+        try
+        {
+            await using var command = conn.CreateCommand();
+            command.CommandText =
+                $"update {_store.Options.Events.DatabaseSchemaName}.mt_events set type = 'compliance_unknown', mt_dotnet_type = 'Compliance.Unknown, Compliance.Nowhere' where seq_id = :seq";
+            command.Parameters.AddWithValue("seq", sequence);
+            await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    ///     jasperfx#1469: FetchForExclusiveWriting and AppendExclusive take a row lock with <c>for update</c>, and a
+    ///     second session waiting on it reports <c>StreamLockedException</c> when its command times out, so a
+    ///     one-second timeout is what append_events_with_optimistic_or_exclusive_locks uses too.
+    /// </summary>
+    public override bool SupportsStreamLocking => true;
+
+    public override IDocumentOperations OpenSessionThatGivesUpOnLocksQuickly()
+        => _store.LightweightSession(new SessionOptions { Timeout = 1 });
+
+    /// <summary>
     ///     marten#5847 (Marten 10): Marten throws the exception types lifted into JasperFx.Events
     ///     directly, so the base nominations hold for every kind but one. DefaultTenantUsageDisabled is
     ///     still Marten's own type.
@@ -1208,6 +1330,19 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
         }
 
         public void AddEventType(Type eventType) => _options.Events.AddEventType(eventType);
+
+        /// <summary>
+        ///     jasperfx#1472: <c>Events.MapEventType</c>, for <c>EventTypeMappingCompliance</c>'s alias facts.
+        /// </summary>
+        public void MapEventType(Type eventType, string eventTypeName)
+            => _options.EventGraph.MapEventType(eventType, eventTypeName);
+
+        /// <summary>
+        ///     jasperfx#1472: the explicit, trim and AOT safe registration.
+        /// </summary>
+        public ITagTypeRegistration RegisterTagType<TTag, TInner>(Func<TTag, TInner> unwrapper, string tableSuffix)
+            where TTag : notnull where TInner : notnull
+            => _options.Events.RegisterTagType(unwrapper, tableSuffix);
 
         /// <summary>
         ///     jasperfx#1215: named transforms live on the shared <c>EventRegistry</c>.
@@ -1386,6 +1521,35 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
 
         public Task<IEventBoundary<T>> FetchForWritingByTags<T>(EventTagQuery query) where T : class
             => _batch.Events.FetchForWritingByTags<T>(query);
+
+        // jasperfx#1466: the batched rows of the fetch matrix
+        public Task<IEventStream<T>> FetchForWriting<T>(Guid id) where T : class
+            => _batch.Events.FetchForWriting<T>(id);
+
+        public Task<IEventStream<T>> FetchForWriting<T>(Guid id, long expectedVersion) where T : class
+            => _batch.Events.FetchForWriting<T>(id, expectedVersion);
+
+        public Task<IEventStream<T>> FetchForExclusiveWriting<T>(Guid id) where T : class
+            => _batch.Events.FetchForExclusiveWriting<T>(id);
+
+        public Task<T?> FetchLatest<T>(Guid id) where T : class => _batch.Events.FetchLatest<T>(id);
+
+        public Task<IEventStream<T>> FetchForWriting<T>(string key) where T : class
+            => _batch.Events.FetchForWriting<T>(key);
+
+        public Task<IEventStream<T>> FetchForWriting<T>(string key, long expectedVersion) where T : class
+            => _batch.Events.FetchForWriting<T>(key, expectedVersion);
+
+        public Task<IEventStream<T>> FetchForExclusiveWriting<T>(string key) where T : class
+            => _batch.Events.FetchForExclusiveWriting<T>(key);
+
+        public Task<T?> FetchLatest<T>(string key) where T : class => _batch.Events.FetchLatest<T>(key);
+
+        // jasperfx#1472: the batched tag reads, under the same names on Marten's IBatchEvents
+        public Task<IReadOnlyList<IEvent>> QueryByTags(EventTagQuery query) => _batch.Events.QueryByTags(query);
+
+        public Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class
+            => _batch.Events.AggregateByTags<T>(query);
 
         public Task Execute(CancellationToken token = default) => _batch.Execute(token);
     }

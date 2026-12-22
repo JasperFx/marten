@@ -68,59 +68,6 @@ public class grouped_projection_ordering: OneOffConfigurationsContext
     // ----------------------------------------------------------------- scalar projections
 
     [Fact]
-    public async Task scalar_string_key_ordered_ascending()
-    {
-        await seed();
-
-        var results = await query().GroupBy(x => x.Category).Select(g => g.Key).OrderBy(x => x).ToListAsync();
-
-        results.ShouldBe(["apples", "bananas", "cherries"]);
-    }
-
-    [Fact]
-    public async Task scalar_string_key_ordered_descending()
-    {
-        await seed();
-
-        var results = await query().GroupBy(x => x.Category).Select(g => g.Key).OrderByDescending(x => x)
-            .ToListAsync();
-
-        results.ShouldBe(["cherries", "bananas", "apples"]);
-    }
-
-    [Fact]
-    public async Task scalar_count_ordered_ascending()
-    {
-        await seed();
-
-        var results = await query().GroupBy(x => x.Category).Select(g => g.Count()).OrderBy(x => x).ToListAsync();
-
-        results.ShouldBe([1, 2, 3]);
-    }
-
-    [Fact]
-    public async Task scalar_count_ordered_descending()
-    {
-        await seed();
-
-        var results = await query().GroupBy(x => x.Category).Select(g => g.Count()).OrderByDescending(x => x)
-            .ToListAsync();
-
-        results.ShouldBe([3, 2, 1]);
-    }
-
-    [Fact]
-    public async Task scalar_sum_ordered_descending()
-    {
-        await seed();
-
-        var results = await query().GroupBy(x => x.Category).Select(g => g.Sum(x => x.Number))
-            .OrderByDescending(x => x).ToListAsync();
-
-        results.ShouldBe([60, 30, 5]);
-    }
-
-    [Fact]
     public async Task scalar_max_ordered_ascending()
     {
         await seed();

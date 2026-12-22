@@ -71,21 +71,10 @@ public class append_events_optimistic_or_exclusive_with_guid_identity: IClassFix
         return AppendLocksFixture.ProfilesFor(StreamIdentity.AsGuid);
     }
 
-    [Theory]
-    [MemberData(nameof(Profiles))]
-    public async Task append_optimistic_sad_path_because_the_stream_does_not_already_exist(string profile)
-    {
-        var store = _fixture.StoreFor(profile);
-        await using var session = store.LightweightSession();
-
-        var streamId = Guid.NewGuid();
-        var ex = await Should.ThrowAsync<NonExistentStreamException>(async () =>
-        {
-            await session.Events.AppendOptimistic(streamId, new AEvent(), new BEvent());
-        });
-
-        ex.Id.ShouldBe(streamId);
-    }
+    // The missing-stream sad paths and AppendExclusive against a stream another session holds moved to the shared
+    // EventFailureCategoryCompliance (jasperfx#1469). Marten reads (and locks) the stream's version the same way in
+    // every append mode, so the shared default-mode facts cover them. The optimistic race stays: it is detected at
+    // commit, differently per append mode, and the shared copies run Rich and Quick only.
 
     [Theory]
     [MemberData(nameof(Profiles))]
@@ -135,22 +124,6 @@ public class append_events_optimistic_or_exclusive_with_guid_identity: IClassFix
 
     [Theory]
     [MemberData(nameof(Profiles))]
-    public async Task append_exclusive_sad_path_because_the_stream_does_not_already_exist(string profile)
-    {
-        var store = _fixture.StoreFor(profile);
-        await using var session = store.LightweightSession();
-
-        var streamId = Guid.NewGuid();
-        var ex = await Should.ThrowAsync<NonExistentStreamException>(async () =>
-        {
-            await session.Events.AppendExclusive(streamId, new AEvent(), new BEvent());
-        });
-
-        ex.Id.ShouldBe(streamId);
-    }
-
-    [Theory]
-    [MemberData(nameof(Profiles))]
     public async Task append_exclusive_happy_path(string profile)
     {
         var store = _fixture.StoreFor(profile);
@@ -192,29 +165,6 @@ public class append_events_optimistic_or_exclusive_with_guid_identity: IClassFix
             ex.Message.ShouldContain(MartenCommandException.MaybeLockedRowsMessage);
         }
     }
-
-    [Theory]
-    [MemberData(nameof(Profiles))]
-    public async Task append_exclusive_sad_path_with_concurrency_issue_2(string profile)
-    {
-        var store = _fixture.StoreFor(profile);
-        await using var lockingSession = store.LightweightSession();
-
-        var streamId = Guid.NewGuid();
-        lockingSession.Events.StartStream(streamId, new AEvent(), new BEvent());
-        await lockingSession.SaveChangesAsync();
-
-        // Fetch the expected version
-        await lockingSession.Events.AppendExclusive(streamId, new CEvent(), new BEvent());
-
-        await using (var session = store.LightweightSession(new SessionOptions { Timeout = 1 }))
-        {
-            await Should.ThrowAsync<StreamLockedException>(async () =>
-            {
-                await session.Events.AppendExclusive(streamId, new DEvent());
-            });
-        }
-    }
 }
 
 public class append_events_optimistic_or_exclusive_with_string_identity: IClassFixture<AppendLocksFixture>
@@ -231,21 +181,7 @@ public class append_events_optimistic_or_exclusive_with_string_identity: IClassF
         return AppendLocksFixture.ProfilesFor(StreamIdentity.AsString);
     }
 
-    [Theory]
-    [MemberData(nameof(Profiles))]
-    public async Task append_optimistic_sad_path_because_the_stream_does_not_already_exist(string profile)
-    {
-        var store = _fixture.StoreFor(profile);
-        await using var session = store.LightweightSession();
-
-        var streamId = Guid.NewGuid().ToString();
-        var ex = await Should.ThrowAsync<NonExistentStreamException>(async () =>
-        {
-            await session.Events.AppendOptimistic(streamId, new AEvent(), new BEvent());
-        });
-
-        ex.Id.ShouldBe(streamId);
-    }
+    // The missing-stream sad paths moved to the shared EventAppendCompliance (jasperfx#1472).
 
     [Theory]
     [MemberData(nameof(Profiles))]
@@ -290,22 +226,6 @@ public class append_events_optimistic_or_exclusive_with_string_identity: IClassF
         {
             await session1.SaveChangesAsync();
         });
-    }
-
-    [Theory]
-    [MemberData(nameof(Profiles))]
-    public async Task append_exclusive_sad_path_because_the_stream_does_not_already_exist(string profile)
-    {
-        var store = _fixture.StoreFor(profile);
-        await using var session = store.LightweightSession();
-
-        var streamId = Guid.NewGuid().ToString();
-        var ex = await Should.ThrowAsync<NonExistentStreamException>(async () =>
-        {
-            await session.Events.AppendExclusive(streamId, new AEvent(), new BEvent());
-        });
-
-        ex.Id.ShouldBe(streamId);
     }
 
     [Theory]

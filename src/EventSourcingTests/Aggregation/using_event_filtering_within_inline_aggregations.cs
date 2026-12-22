@@ -58,20 +58,9 @@ public class using_event_filtering_within_inline_aggregations : OneOffConfigurat
         (await theSession.LoadAsync<MyAggregate>(stream2)).ShouldBeNull();
     }
 
-    [Fact]
-    public async Task completely_ignore_event_that_does_not_apply_with_conventional_apply()
-    {
-        var stream1 = Guid.NewGuid();
-        var stream2 = Guid.NewGuid();
-        var action1 = theSession.Events.StartStream(stream1, new QuestStarted(), new MembersJoined(1, "Emond's Field", "Mat", "Perrin", "Egwene"), new RandomNotUsedEvent());
-        await theSession.SaveChangesAsync();
-
-        theSession.Events.StartStream(stream2, new RandomNotUsedEvent(), new QuestStarted(), new MembersJoined(1, "Emond's Field", "Mat", "Perrin", "Egwene"));
-        await theSession.SaveChangesAsync();
-
-        (await theSession.LoadAsync<QuestParty>(stream1)).ShouldNotBeNull();
-        (await theSession.LoadAsync<QuestParty>(stream2)).ShouldNotBeNull();
-    }
+    // completely_ignore_event_that_does_not_apply_with_conventional_apply moved to the shared
+    // AggregationConventionCompliance (events_the_aggregate_does_not_handle_are_ignored_wherever_they_fall,
+    // jasperfx#1472), which runs it live, inline and async.
 }
 
 public record RandomNotUsedEvent;

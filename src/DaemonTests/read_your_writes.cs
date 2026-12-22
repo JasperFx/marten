@@ -58,17 +58,10 @@ public class read_your_writes: OneOffConfigurationsContext
         return Convert.ToInt64(await cmd.ExecuteScalarAsync(TestContext.Current.CancellationToken));
     }
 
-    private async Task executeAsync(string sql)
-    {
-        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
-        await conn.OpenAsync(TestContext.Current.CancellationToken);
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-    }
-
-    private Task markProgressAsync(string name, long sequence)
-        => executeAsync(
-            $"insert into {SchemaName}.mt_event_progression (name, last_seq_id, last_updated) values ('{name}', {sequence}, transaction_timestamp()) on conflict (name) do update set last_seq_id = {sequence}");
+    // Reached from the progression row, a busy store, a sequence gap, a timeout, a rebuilding shard and a refused type
+    // moved to the shared ReadYourWritesCompliance (jasperfx#1470). What stays: the append-mode theory, waiting by the
+    // projection class (and the doc sample), a pause seen by a node that runs no daemon (the shared copy can also see
+    // it through its own running daemon), and the position's text round trip.
 
     [Theory]
     [InlineData(EventAppendMode.Rich)]
@@ -106,28 +99,6 @@ public class read_your_writes: OneOffConfigurationsContext
         session.Store(new RywNote { Id = Guid.NewGuid() });
         await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         session.LastAppendedPosition.ShouldBe(second);
-    }
-
-    [Fact]
-    public async Task reached_once_the_projection_passes_the_position_seen_from_another_node()
-    {
-        configure();
-        var position = await appendAsync(3);
-
-        using var daemon = await theStore.BuildProjectionDaemonAsync();
-        await daemon.StartAllAsync();
-
-        // A second store over the same schema runs no daemon, which is what any other node looks like
-        var otherNode = SeparateStore(opts => opts.Projections.Add<RywTallyProjection>(ProjectionLifecycle.Async));
-
-        var result = await otherNode.WaitForProjectionsAsync(position, [typeof(RywTally)], Generous,
-            TestContext.Current.CancellationToken);
-
-        result.Reached.ShouldBeTrue(result.ToString());
-        result.Shards.Single().Sequence!.Value.ShouldBeGreaterThanOrEqualTo(position.Sequence);
-
-        await using var query = otherNode.QuerySession();
-        (await query.LoadAsync<RywTally>("tally", TestContext.Current.CancellationToken))!.Count.ShouldBe(3);
     }
 
     [Fact]
@@ -172,76 +143,6 @@ public class read_your_writes: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task a_busy_store_does_not_hold_the_caller()
-    {
-        configure();
-        var position = await appendAsync(2);
-
-        // Another writer commits after the caller, and the projection has only got as far as the caller
-        await appendAsync(50);
-        await markProgressAsync($"{RywTallyProjection.ProjectionName}:All", position.Sequence);
-
-        (await highestSequenceAsync()).ShouldBeGreaterThan(position.Sequence);
-
-        var result = await theStore.WaitForProjectionsAsync(position, [typeof(RywTally)], 5.Seconds(),
-            TestContext.Current.CancellationToken);
-
-        result.Reached.ShouldBeTrue(result.ToString());
-        result.Elapsed.ShouldBeLessThan(5.Seconds());
-
-        // The store-wide wait would still be waiting for the other writer's events
-        await Should.ThrowAsync<TimeoutException>(() =>
-            theStore.Storage.Database.WaitForNonStaleProjectionDataAsync(typeof(RywTally), 500.Milliseconds(),
-                TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task a_sequence_gap_below_the_callers_events_holds_the_wait_until_gap_detection_clears_it()
-    {
-        configure(more: opts => opts.Projections.StaleSequenceThreshold = 1.Seconds());
-        theStore.EnsureStorageExists(typeof(IEvent));
-
-        await appendAsync(2);
-
-        // A sequence taken and never used, as a rolled back append leaves behind
-        await scalarAsync($"select nextval('{SchemaName}.mt_events_sequence')");
-
-        var position = await appendAsync(2);
-
-        using var daemon = await theStore.BuildProjectionDaemonAsync();
-        await daemon.StartAllAsync();
-
-        var result = await theStore.WaitForProjectionsAsync(position, [typeof(RywTally)], Generous,
-            TestContext.Current.CancellationToken);
-
-        result.Reached.ShouldBeTrue(result.ToString());
-    }
-
-    [Fact]
-    public async Task a_timeout_is_a_result_with_how_far_each_shard_got()
-    {
-        configure();
-        var position = await appendAsync(5);
-
-        // No daemon is running, so nothing has a row yet
-        var nothing = await theStore.WaitForProjectionsAsync(position, [typeof(RywTally)], 300.Milliseconds(),
-            TestContext.Current.CancellationToken);
-
-        nothing.TimedOut.ShouldBeTrue();
-        nothing.Reached.ShouldBeFalse();
-        nothing.Shards.Single().Sequence.ShouldBeNull();
-
-        await markProgressAsync($"{RywTallyProjection.ProjectionName}:All", position.Sequence - 2);
-
-        var behind = await theStore.WaitForProjectionsAsync(position, [typeof(RywTally)], 300.Milliseconds(),
-            TestContext.Current.CancellationToken);
-
-        behind.TimedOut.ShouldBeTrue();
-        behind.Shards.Single().Sequence.ShouldBe(position.Sequence - 2);
-        behind.Shards.Single().Shard.Identity.ShouldBe($"{RywTallyProjection.ProjectionName}:All");
-    }
-
-    [Fact]
     public async Task a_paused_projection_returns_at_once_on_any_node()
     {
         configure(more: opts =>
@@ -274,37 +175,6 @@ public class read_your_writes: OneOffConfigurationsContext
         result.Status.ShouldBe(ProjectionWaitStatus.Paused, result.ToString());
         result.Shards.Single().Paused.ShouldBeTrue();
         result.Elapsed.ShouldBeLessThan(Generous);
-    }
-
-    [Fact]
-    public async Task a_projection_this_node_is_rebuilding_returns_at_once()
-    {
-        configure();
-        var position = await appendAsync(3);
-        await markProgressAsync($"{RywTallyProjection.ProjectionName}:All", 1);
-
-        // What a rebuilding agent publishes to its database's tracker (jasperfx#681). Marten does not persist the
-        // mode, so only the node running the rebuild can see it.
-        var tracker = ((IEventDatabase)theStore.Storage.Database).Tracker;
-        ((IObserver<ShardState>)tracker).OnNext(
-            new ShardState($"{RywTallyProjection.ProjectionName}:All", 1) { Mode = ShardMode.rebuilding });
-
-        var result = await theStore.WaitForProjectionsAsync(position, [typeof(RywTally)], Generous,
-            TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(ProjectionWaitStatus.Rebuilding, result.ToString());
-        result.Elapsed.ShouldBeLessThan(5.Seconds());
-    }
-
-    [Fact]
-    public async Task a_type_no_asynchronous_projection_writes_is_refused()
-    {
-        configure();
-        var position = await appendAsync(1);
-
-        await Should.ThrowAsync<ArgumentException>(() =>
-            theStore.WaitForProjectionsAsync(position, [typeof(RywNote)], Generous,
-                TestContext.Current.CancellationToken));
     }
 
     [Fact]

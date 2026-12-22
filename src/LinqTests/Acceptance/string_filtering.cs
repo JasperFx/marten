@@ -121,46 +121,6 @@ public class string_filtering: IntegrationContext
         Assert.True(fromDb.All(x => !x.FirstName.EndsWith(search, comparison)));
     }
 
-    [Fact]
-    public async Task CanQueryByIsNullOrEmpty()
-    {
-        using var s = theStore.QuerySession();
-        var fromDb = (await s.Query<User>().Where(x => string.IsNullOrEmpty(x.Nickname)).ToListAsync());
-
-        Assert.Equal(2, fromDb.Count);
-        Assert.True(fromDb.All(x => string.IsNullOrEmpty(x.Nickname)));
-    }
-
-    [Fact]
-    public async Task CanQueryByNotIsNullOrEmpty()
-    {
-        using var s = theStore.QuerySession();
-        var fromDb = (await s.Query<User>().Where(x => !string.IsNullOrEmpty(x.Nickname)).ToListAsync());
-
-        Assert.Equal(2, fromDb.Count);
-        Assert.True(fromDb.All(x => !string.IsNullOrEmpty(x.Nickname)));
-    }
-
-    [Fact]
-    public async Task CanQueryByIsNullOrWhiteSpace()
-    {
-        using var s = theStore.QuerySession();
-        var fromDb = (await s.Query<User>().Where(x => string.IsNullOrWhiteSpace(x.Nickname)).ToListAsync());
-
-        Assert.Equal(3, fromDb.Count);
-        Assert.True(fromDb.All(x => string.IsNullOrWhiteSpace(x.Nickname)));
-    }
-
-    [Fact]
-    public async Task CanQueryByNotIsNullOrWhiteSpace()
-    {
-        using var s = theStore.QuerySession();
-        var fromDb = (await s.Query<User>().Where(x => !string.IsNullOrWhiteSpace(x.Nickname)).ToListAsync());
-
-        Assert.Single(fromDb);
-        Assert.True(fromDb.All(x => !string.IsNullOrWhiteSpace(x.Nickname)));
-    }
-
     [Theory]
     [InlineData("zap", "hod", StringComparison.OrdinalIgnoreCase, 1)]
     [InlineData("zap", "hod", StringComparison.CurrentCulture, 0)]

@@ -120,23 +120,6 @@ public class Bug_5949_indexing_document_arrays: IntegrationContext
         (await session.Query<IndexedArrayDoc>().Select(x => x.Grid[1][7]).ToListAsync()).ShouldAllBe(x => x == 0);
     }
 
-    [Fact]
-    public async Task a_negative_index_is_refused()
-    {
-        // PostgreSQL would read -1 as the last element, which is not what C# means by it
-        await using var session = theStore.QuerySession();
-        var index = -1;
-
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            session.Query<IndexedArrayDoc>().Where(x => x.Values[index] == 3).ToListAsync());
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            session.Query<IndexedArrayDoc>().Where(x => x.Grid[0][index] == 3).ToListAsync());
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            session.Query<IndexedArrayDoc>().OrderBy(x => x.Values[index]).ToListAsync());
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            session.Query<IndexedArrayDoc>().Select(x => x.List[index]).ToListAsync());
-    }
-
     #endregion
 
     #region OrderBy
@@ -159,21 +142,11 @@ public class Bug_5949_indexing_document_arrays: IntegrationContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task order_by_value_array_index(bool descending) => orderingMatches(x => x.Values[1], descending);
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
     public Task order_by_value_array_index_from_a_local(bool descending)
     {
         var index = 2;
         return orderingMatches(x => x.Values[index], descending);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task order_by_list_indexer(bool descending) => orderingMatches(x => x.List[1], descending);
 
     [Theory]
     [InlineData(false)]
@@ -194,11 +167,6 @@ public class Bug_5949_indexing_document_arrays: IntegrationContext
     [InlineData(false)]
     [InlineData(true)]
     public Task order_by_double_array_index(bool descending) => orderingMatches(x => x.Ratios[1], descending);
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task order_by_jagged_array_index(bool descending) => orderingMatches(x => x.Grid[1][0], descending);
 
     [Theory]
     [InlineData(false)]
@@ -281,9 +249,6 @@ public class Bug_5949_indexing_document_arrays: IntegrationContext
     }
 
     [Fact]
-    public Task select_value_array_index() => selectMatches(x => x.Values[1]);
-
-    [Fact]
     public Task select_value_array_index_from_a_local()
     {
         var index = 2;
@@ -291,13 +256,7 @@ public class Bug_5949_indexing_document_arrays: IntegrationContext
     }
 
     [Fact]
-    public Task select_list_indexer() => selectMatches(x => x.List[2]);
-
-    [Fact]
     public Task select_element_at() => selectMatches(x => x.List.ElementAt(1));
-
-    [Fact]
-    public Task select_string_array_index() => selectMatches(x => x.Names[0]);
 
     [Fact]
     public Task select_string_list_indexer() => selectMatches(x => x.NameList[1]);
@@ -307,9 +266,6 @@ public class Bug_5949_indexing_document_arrays: IntegrationContext
 
     [Fact]
     public Task select_double_array_index() => selectMatches(x => x.Ratios[0]);
-
-    [Fact]
-    public Task select_jagged_array_index() => selectMatches(x => x.Grid[1][0]);
 
     [Fact]
     public Task select_jagged_array_index_from_locals()
@@ -327,9 +283,6 @@ public class Bug_5949_indexing_document_arrays: IntegrationContext
 
     [Fact]
     public Task select_three_deep_index() => selectMatches(x => x.Cube[1][0][0]);
-
-    [Fact]
-    public Task select_member_of_indexed_child() => selectMatches(x => x.Children[1].Name);
 
     [Fact]
     public Task select_member_of_list_indexed_child() => selectMatches(x => x.ChildList[0].Score);

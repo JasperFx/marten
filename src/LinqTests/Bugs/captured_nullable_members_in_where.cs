@@ -77,22 +77,6 @@ public class captured_nullable_members_in_where: IntegrationContext
         results.Select(x => x.Id).ShouldContain(first.Id);
         results.Select(x => x.Id).ShouldContain(second.Id);
     }
-
-    [Fact]
-    public async Task query_with_a_populated_captured_nullable()
-    {
-        var first = new CapturedNullableDoc { Id = Guid.NewGuid() };
-        var second = new CapturedNullableDoc { Id = Guid.NewGuid() };
-        theSession.Store(first, second);
-        await theSession.SaveChangesAsync();
-
-        Guid? excluded = first.Id;
-        var results = await theSession.Query<CapturedNullableDoc>()
-            .Where(x => (x.Id == first.Id || x.Id == second.Id) && (!excluded.HasValue || x.Id != excluded.Value))
-            .ToListAsync();
-
-        results.Select(x => x.Id).ShouldBe([second.Id]);
-    }
 }
 
 public class CapturedNullableDoc

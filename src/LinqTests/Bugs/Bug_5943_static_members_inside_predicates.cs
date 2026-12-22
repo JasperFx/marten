@@ -112,28 +112,6 @@ public class Bug_5943_static_members_inside_predicates: IntegrationContext
     }
 
     [Fact]
-    public async Task the_static_value_is_read_on_every_execution()
-    {
-        await using var session = theStore.QuerySession();
-        var original = StaticProbe.Jagged[1][0];
-
-        try
-        {
-            (await session.Query<StaticProbeDoc>().Where(x => x.Number == StaticProbe.Jagged[1][0])
-                .Select(x => x.Number).ToListAsync()).ShouldBe([3]);
-
-            StaticProbe.Jagged[1][0] = 5;
-
-            (await session.Query<StaticProbeDoc>().Where(x => x.Number == StaticProbe.Jagged[1][0])
-                .Select(x => x.Number).ToListAsync()).ShouldBe([5]);
-        }
-        finally
-        {
-            StaticProbe.Jagged[1][0] = original;
-        }
-    }
-
-    [Fact]
     public async Task order_by_document_dictionary_by_static_key()
     {
         await using var session = theStore.QuerySession();

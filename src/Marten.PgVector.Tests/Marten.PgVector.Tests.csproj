@@ -19,6 +19,7 @@
              ProjectReference to Marten does not carry the analyzer the NuGet package bundles, so it
              is referenced explicitly here exactly as EventSourcingTests does. -->
         <PackageReference Include="JasperFx.Events.SourceGenerator" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+        <PackageReference Include="JasperFx.Events.ComplianceTests.DotNet" />
         <PackageReference Include="Microsoft.NET.Test.Sdk" />
         <PackageReference Include="Shouldly" />
         <PackageReference Include="xunit.v3" />

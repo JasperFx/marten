@@ -178,20 +178,6 @@ public class Bug_5223_count_with_predicate_in_select: IntegrationContext
     }
 
     [Fact]
-    public async Task the_bare_boolean_predicate_from_the_issue_now_works_in_a_where_clause_too()
-    {
-        await seedAsync();
-
-        // Same rewrite, reached through Where(). Before #5223 a bare boolean inside Count() was not
-        // collection-aware, so this threw BadLinqExpressionException.
-        var matches = await theSession.Query<Order5223>()
-            .Where(x => x.Lines.Count(line => line.IsActive) == 3)
-            .ToListAsync(TestContext.Current.CancellationToken);
-
-        matches.ShouldHaveSingleItem().Name.ShouldBe("big");
-    }
-
-    [Fact]
     public async Task count_over_something_that_is_not_a_stored_collection_falls_back()
     {
         var id = await seedAsync();

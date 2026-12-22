@@ -98,28 +98,6 @@ public class first_and_single_after_select_many: IntegrationContext
     }
 
     [Fact]
-    public async Task first_or_default_with_predicate_over_child_documents_miss()
-    {
-        await seed();
-
-        var item = await theSession.Query<SelectManyHolder>().SelectMany(x => x.Items)
-            .FirstOrDefaultAsync(x => x.Number == 100);
-
-        item.ShouldBe(Holders.SelectMany(x => x.Items).FirstOrDefault(x => x.Number == 100));
-        item.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task first_over_child_documents_when_nothing_flattens()
-    {
-        await seed();
-
-        await shouldThrowLikeLinqToObjects(
-            () => theSession.Query<SelectManyHolder>().Where(x => x.Name == "empty").SelectMany(x => x.Items).FirstAsync(),
-            () => Holders.Where(x => x.Name == "empty").SelectMany(x => x.Items).First());
-    }
-
-    [Fact]
     public async Task first_or_default_over_child_documents_when_nothing_flattens()
     {
         await seed();
@@ -128,26 +106,6 @@ public class first_and_single_after_select_many: IntegrationContext
             .FirstOrDefaultAsync();
 
         item.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task single_with_predicate_over_child_documents()
-    {
-        await seed();
-
-        var item = await theSession.Query<SelectManyHolder>().SelectMany(x => x.Items).SingleAsync(x => x.Name == "d");
-
-        item.ShouldBe(Holders.SelectMany(x => x.Items).Single(x => x.Name == "d"));
-    }
-
-    [Fact]
-    public async Task single_over_child_documents_with_many_rows()
-    {
-        await seed();
-
-        await shouldThrowLikeLinqToObjects(
-            () => theSession.Query<SelectManyHolder>().SelectMany(x => x.Items).SingleAsync(),
-            () => Holders.SelectMany(x => x.Items).Single());
     }
 
     [Fact]
@@ -204,17 +162,6 @@ public class first_and_single_after_select_many: IntegrationContext
             .FirstAsync();
 
         item.ShouldBe(Holders.SelectMany(x => x.Items).Where(x => x.Number > 8).First());
-    }
-
-    [Fact]
-    public async Task where_then_single_over_child_documents()
-    {
-        await seed();
-
-        var item = await theSession.Query<SelectManyHolder>().SelectMany(x => x.Items).Where(x => x.Name == "a")
-            .SingleAsync();
-
-        item.ShouldBe(Holders.SelectMany(x => x.Items).Where(x => x.Name == "a").Single());
     }
 
     [Fact]

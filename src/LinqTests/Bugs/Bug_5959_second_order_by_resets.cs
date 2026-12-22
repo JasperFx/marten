@@ -99,18 +99,6 @@ public class Bug_5959_second_order_by_resets: IntegrationContext
     }
 
     [Fact]
-    public async Task first_after_a_second_order_by()
-    {
-        await using var session = theStore.QuerySession();
-
-        var expected = Docs.OrderBy(x => x.Number).OrderByDescending(x => x.Score).First();
-        var actual = await session.Query<ReorderedDoc>().OrderBy(x => x.Number).OrderByDescending(x => x.Score)
-            .FirstAsync();
-
-        actual.Number.ShouldBe(expected.Number);
-    }
-
-    [Fact]
     public async Task order_by_sql_starts_an_ordering_too()
     {
         await using var session = theStore.QuerySession();

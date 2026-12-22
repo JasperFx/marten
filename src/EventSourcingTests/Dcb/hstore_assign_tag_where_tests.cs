@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using System.Linq;
 using System.Threading.Tasks;
 using JasperFx.Events.Tags;
 using Marten.Events;
@@ -11,13 +10,12 @@ using Xunit;
 namespace EventSourcingTests.Dcb;
 
 /// <summary>
-/// The HStore counterpart of the shared
+/// What only <see cref="DcbStorageMode.HStore"/> does with a retroactive tag. The shared
 /// <see cref="JasperFx.Events.ComplianceTests.AssignTagWhereCompliance{TFixture,TOperations,TQuerySession}"/>
-/// suite, for <see cref="DcbStorageMode.HStore"/>.
+/// suite runs over the HStore fixture (<c>hstore_assign_tag_where_compliance</c>) for everything both storages share.
 /// The retroactive-tag path uses <see cref="Marten.Events.Operations.AssignTagWhereHstoreOperation"/>
 /// which emits <c>UPDATE mt_events SET tags = COALESCE(tags, ''::hstore) || hstore(...)</c>
-/// against rows matching the user-supplied WHERE clause. The merge is naturally
-/// idempotent (re-applying the same key-value yields the same hstore).
+/// against rows matching the user-supplied WHERE clause.
 /// Reuses <see cref="RegionId"/>, <see cref="OrderPlaced"/>, <see cref="OrderShipped"/>,
 /// <see cref="OrderCancelled"/> from <c>OrderTagTypes.cs</c>.
 /// </summary>
@@ -47,146 +45,6 @@ public class hstore_assign_tag_where_tests: OneOffConfigurationsContext, IAsyncL
     }
 
     public override ValueTask DisposeAsync() => base.DisposeAsync();
-
-    [Fact]
-    public async Task assign_tag_where_by_event_type_name()
-    {
-        var stream1 = Guid.NewGuid();
-        theSession.Events.Append(stream1,
-            new OrderPlaced("ORD-1", 100m),
-            new OrderShipped("ORD-1"));
-        await theSession.SaveChangesAsync();
-
-        await using var session2 = theStore.LightweightSession();
-        var orderPlacedTypeName = theStore.Options.EventGraph.EventMappingFor<OrderPlaced>().EventTypeName;
-        session2.Events.AssignTagWhere(
-            e => e.EventTypeName == orderPlacedTypeName,
-            _eastRegion);
-        await session2.SaveChangesAsync();
-
-        await using var session3 = theStore.LightweightSession();
-        var query = new EventTagQuery().Or<RegionId>(_eastRegion);
-        var events = await session3.Events.QueryByTagsAsync(query);
-
-        events.Count.ShouldBe(1);
-        events[0].Data.ShouldBeOfType<OrderPlaced>().OrderNumber.ShouldBe("ORD-1");
-    }
-
-    [Fact]
-    public async Task assign_tag_where_by_stream_id()
-    {
-        var stream1 = Guid.NewGuid();
-        var stream2 = Guid.NewGuid();
-
-        theSession.Events.Append(stream1,
-            new OrderPlaced("ORD-1", 100m),
-            new OrderShipped("ORD-1"));
-        theSession.Events.Append(stream2,
-            new OrderPlaced("ORD-2", 200m));
-        await theSession.SaveChangesAsync();
-
-        await using var session2 = theStore.LightweightSession();
-        session2.Events.AssignTagWhere(
-            e => e.StreamId == stream1,
-            _eastRegion);
-        await session2.SaveChangesAsync();
-
-        await using var session3 = theStore.LightweightSession();
-        var query = new EventTagQuery().Or<RegionId>(_eastRegion);
-        var events = await session3.Events.QueryByTagsAsync(query);
-
-        events.Count.ShouldBe(2);
-        events.ShouldAllBe(e => e.StreamId == stream1);
-    }
-
-    [Fact]
-    public async Task assign_tag_where_with_compound_predicate()
-    {
-        var stream1 = Guid.NewGuid();
-
-        theSession.Events.Append(stream1,
-            new OrderPlaced("ORD-1", 100m),
-            new OrderShipped("ORD-1"),
-            new OrderCancelled("ORD-1", "changed mind"));
-        await theSession.SaveChangesAsync();
-
-        await using var session2 = theStore.LightweightSession();
-        var placedType = theStore.Options.EventGraph.EventMappingFor<OrderPlaced>().EventTypeName;
-        var cancelledType = theStore.Options.EventGraph.EventMappingFor<OrderCancelled>().EventTypeName;
-
-        session2.Events.AssignTagWhere(
-            e => e.EventTypeName == placedType || e.EventTypeName == cancelledType,
-            _eastRegion);
-        await session2.SaveChangesAsync();
-
-        await using var session3 = theStore.LightweightSession();
-        var query = new EventTagQuery().Or<RegionId>(_eastRegion);
-        var events = await session3.Events.QueryByTagsAsync(query);
-
-        events.Count.ShouldBe(2);
-        events.Select(e => e.Data.GetType()).ShouldContain(typeof(OrderPlaced));
-        events.Select(e => e.Data.GetType()).ShouldContain(typeof(OrderCancelled));
-        events.Select(e => e.Data.GetType()).ShouldNotContain(typeof(OrderShipped));
-    }
-
-    [Fact]
-    public async Task assign_tag_where_is_idempotent()
-    {
-        // In HStore mode idempotency comes from `tags = coalesce(tags, ''::hstore) || hstore(k,v)` —
-        // re-applying the same kv yields the same hstore, no duplicate tag rows can exist by construction.
-        var stream1 = Guid.NewGuid();
-        theSession.Events.Append(stream1, new OrderPlaced("ORD-1", 100m));
-        await theSession.SaveChangesAsync();
-
-        var placedType = theStore.Options.EventGraph.EventMappingFor<OrderPlaced>().EventTypeName;
-
-        await using var session2 = theStore.LightweightSession();
-        session2.Events.AssignTagWhere(
-            e => e.EventTypeName == placedType, _eastRegion);
-        await session2.SaveChangesAsync();
-
-        await using var session3 = theStore.LightweightSession();
-        session3.Events.AssignTagWhere(
-            e => e.EventTypeName == placedType, _eastRegion);
-        await session3.SaveChangesAsync();
-
-        await using var session4 = theStore.LightweightSession();
-        var query = new EventTagQuery().Or<RegionId>(_eastRegion);
-        var events = await session4.Events.QueryByTagsAsync(query);
-        events.Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task assign_tag_where_does_not_affect_unmatched_events()
-    {
-        var stream1 = Guid.NewGuid();
-        var stream2 = Guid.NewGuid();
-
-        theSession.Events.Append(stream1, new OrderPlaced("ORD-1", 100m));
-        theSession.Events.Append(stream2, new OrderPlaced("ORD-2", 200m));
-        await theSession.SaveChangesAsync();
-
-        await using var session2 = theStore.LightweightSession();
-        session2.Events.AssignTagWhere(
-            e => e.StreamId == stream1, _eastRegion);
-        await session2.SaveChangesAsync();
-
-        await using var session3 = theStore.LightweightSession();
-        session3.Events.AssignTagWhere(
-            e => e.StreamId == stream2, _westRegion);
-        await session3.SaveChangesAsync();
-
-        await using var session4 = theStore.LightweightSession();
-        var eastEvents = await session4.Events.QueryByTagsAsync(
-            new EventTagQuery().Or<RegionId>(_eastRegion));
-        eastEvents.Count.ShouldBe(1);
-        eastEvents[0].StreamId.ShouldBe(stream1);
-
-        var westEvents = await session4.Events.QueryByTagsAsync(
-            new EventTagQuery().Or<RegionId>(_westRegion));
-        westEvents.Count.ShouldBe(1);
-        westEvents[0].StreamId.ShouldBe(stream2);
-    }
 
     [Fact]
     public async Task assign_tag_where_merges_across_different_tag_types_on_same_event()
@@ -252,18 +110,5 @@ public class hstore_assign_tag_where_tests: OneOffConfigurationsContext, IAsyncL
             new EventTagQuery().Or<RegionId>(_eastRegion))).Count.ShouldBe(0);
         (await session4.Events.QueryByTagsAsync(
             new EventTagQuery().Or<RegionId>(_westRegion))).Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public void assign_tag_where_throws_for_unregistered_tag_type()
-    {
-        // CourseId is intentionally NOT registered on this fixture — only RegionId
-        // and StudentId are — so passing one through AssignTagWhere must throw.
-        var unregisteredTag = new CourseId(Guid.NewGuid());
-
-        Should.Throw<InvalidOperationException>(() =>
-        {
-            theSession.Events.AssignTagWhere(e => e.Sequence > 0, unregisteredTag);
-        });
     }
 }

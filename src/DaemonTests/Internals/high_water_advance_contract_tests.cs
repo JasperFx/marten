@@ -44,74 +44,9 @@ public class high_water_advance_contract_tests: OneOffConfigurationsContext
         return (floor, await maxSeqIdAsync());
     }
 
-    [Fact]
-    public async Task the_preview_reports_the_mark_the_ceiling_and_the_hole_and_writes_nothing()
-    {
-        var (floor, max) = await appendWithAHoleAsync();
-
-        var preview = (await eventStore.PreviewHighWaterAdvanceAsync(await databaseAsync(), null, Token)).Single();
-
-        preview.DatabaseIdentifier.ShouldBe(theStore.Storage.Database.Identifier);
-        preview.TenantId.ShouldBeNull();
-        preview.CurrentMark.ShouldBe(floor);
-        preview.CommittedCeiling.ShouldBe(max);
-        preview.MissingSequenceCount.ShouldBe(1);
-        preview.WouldAdvance.ShouldBeTrue();
-
-        (await readMarkAsync("HighWaterMark")).ShouldBe(floor);
-    }
-
-    [Fact]
-    public async Task an_advance_against_the_previewed_mark_moves_it_and_counts_what_it_skipped()
-    {
-        var (floor, max) = await appendWithAHoleAsync();
-        var database = await databaseAsync();
-        var preview = (await eventStore.PreviewHighWaterAdvanceAsync(database, null, Token)).Single();
-
-        var advance = (await eventStore.AdvanceHighWaterMarkToLatestAsync(database, null, preview.CurrentMark, Token))
-            .Single();
-
-        advance.DatabaseIdentifier.ShouldBe(theStore.Storage.Database.Identifier);
-        advance.Outcome.ShouldBe(HighWaterAdvanceOutcome.Advanced);
-        advance.PreviousMark.ShouldBe(floor);
-        advance.NewMark.ShouldBe(max);
-        advance.SkippedSequenceCount.ShouldBe(1);
-        (await readMarkAsync("HighWaterMark")).ShouldBe(max);
-    }
-
-    [Fact]
-    public async Task a_stale_expectation_is_refused_and_writes_nothing()
-    {
-        var (floor, max) = await appendWithAHoleAsync();
-
-        // The operator looked at an older mark; the daemon has since moved it on by itself
-        var advance = (await eventStore.AdvanceHighWaterMarkToLatestAsync(await databaseAsync(), null, floor - 1,
-            Token)).Single();
-
-        advance.Outcome.ShouldBe(HighWaterAdvanceOutcome.RefusedStaleExpectation);
-        advance.PreviousMark.ShouldBe(floor);
-        advance.NewMark.ShouldBe(floor);
-        advance.SkippedSequenceCount.ShouldBe(0);
-        (await readMarkAsync("HighWaterMark")).ShouldBe(floor);
-        max.ShouldBeGreaterThan(floor);
-    }
-
-    [Fact]
-    public async Task a_mark_at_the_ceiling_is_left_alone_and_never_moves_backwards()
-    {
-        var (_, max) = await appendWithAHoleAsync();
-        await executeAsync(
-            $"update {SchemaName}.mt_event_progression set last_seq_id = {max + 10} where name = 'HighWaterMark'");
-
-        var advance = (await eventStore.AdvanceHighWaterMarkToLatestAsync(await databaseAsync(), null, null, Token))
-            .Single();
-
-        advance.Outcome.ShouldBe(HighWaterAdvanceOutcome.AlreadyAtCeiling);
-        advance.PreviousMark.ShouldBe(max + 10);
-        advance.NewMark.ShouldBe(max + 10);
-        (await readMarkAsync("HighWaterMark")).ShouldBe(max + 10);
-    }
-
+    // The preview, the advance, a stale expectation, a mark at the ceiling, no events and a named tenant moved to the
+    // shared HighWaterAdvanceCompliance (jasperfx#1470). This fact stays because it also pins the missing and skipped
+    // counts from zero on a fresh store, which the shared copy leaves out.
     [Fact]
     public async Task a_mark_never_stored_counts_as_zero_and_the_advance_writes_its_first_row()
     {
@@ -131,31 +66,6 @@ public class high_water_advance_contract_tests: OneOffConfigurationsContext
         advance.NewMark.ShouldBe(await maxSeqIdAsync());
         advance.SkippedSequenceCount.ShouldBe(0);
         (await readMarkAsync("HighWaterMark")).ShouldBe(await maxSeqIdAsync());
-    }
-
-    [Fact]
-    public async Task no_events_is_already_at_the_ceiling_and_writes_nothing()
-    {
-        var advance = (await eventStore.AdvanceHighWaterMarkToLatestAsync(await databaseAsync(), null, null, Token))
-            .Single();
-
-        advance.Outcome.ShouldBe(HighWaterAdvanceOutcome.AlreadyAtCeiling);
-        advance.NewMark.ShouldBe(0);
-        (await readMarkAsync("HighWaterMark")).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task a_named_tenant_is_refused_where_the_database_keeps_one_mark()
-    {
-        var (floor, _) = await appendWithAHoleAsync();
-        var database = await databaseAsync();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => eventStore.PreviewHighWaterAdvanceAsync(database, "red", Token));
-        await Should.ThrowAsync<ArgumentException>(
-            () => eventStore.AdvanceHighWaterMarkToLatestAsync(database, "red", null, Token));
-
-        (await readMarkAsync("HighWaterMark")).ShouldBe(floor);
     }
 
     [Fact]

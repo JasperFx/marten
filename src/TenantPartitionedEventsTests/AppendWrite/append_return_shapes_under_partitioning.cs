@@ -30,31 +30,6 @@ public class append_return_shapes_under_partitioning
     }
 
     [Fact]
-    public async Task append_via_params_object_array_lands_in_tenants_partition()
-    {
-        var tenant = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, tenant);
-
-        var streamId = Guid.NewGuid();
-        await using (var s = _fixture.Store.LightweightSession(tenant))
-        {
-            // Both StartStream + Append using `params object[]` — the canonical
-            // shape.
-            s.Events.StartStream<TripSnapshot>(streamId, new TripStarted(streamId), new TripLeg(1));
-            await s.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-        await using (var s = _fixture.Store.LightweightSession(tenant))
-        {
-            s.Events.Append(streamId, new TripLeg(2), new TripLeg(3));
-            await s.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using var q = _fixture.Store.QuerySession(tenant);
-        var events = await q.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
-        events.Count.ShouldBe(4);
-    }
-
-    [Fact]
     public async Task append_via_IEnumerable_lands_in_tenants_partition()
     {
         var tenant = PartitionedFixtureBase.NewTenant();
@@ -83,32 +58,5 @@ public class append_return_shapes_under_partitioning
         await using var q = _fixture.Store.QuerySession(tenant);
         var events = await q.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
         events.Count.ShouldBe(4);
-    }
-
-    [Fact]
-    public async Task append_single_event_via_params_array_of_one_lands_in_tenants_partition()
-    {
-        // Single-event boundary case — the params array has length 1. Validates
-        // the loop bound at array_length(event_ids, 1) inside the function.
-        var tenant = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, tenant);
-
-        var streamId = Guid.NewGuid();
-        await using (var s = _fixture.Store.LightweightSession(tenant))
-        {
-            s.Events.StartStream<TripSnapshot>(streamId, new TripStarted(streamId));
-            await s.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using (var s = _fixture.Store.LightweightSession(tenant))
-        {
-            s.Events.Append(streamId, new TripLeg(42));
-            await s.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using var q = _fixture.Store.QuerySession(tenant);
-        var events = await q.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
-        events.Count.ShouldBe(2);
-        events[1].Version.ShouldBe(2L);
     }
 }

@@ -46,20 +46,10 @@ public class hstore_auto_discover_tag_types_from_projections: OneOffConfiguratio
     public override ValueTask InitializeAsync() => default;
     public override ValueTask DisposeAsync() => base.DisposeAsync();
 
-    [Fact]
-    public void tag_type_is_auto_registered_from_single_stream_projection_in_hstore_mode()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Events.DcbStorageMode = DcbStorageMode.HStore;
-            opts.Projections.Add<HsTicketSummaryProjection>(ProjectionLifecycle.Inline);
-        });
-
-        var registration = theStore.Events.FindTagType(typeof(HsTicketId));
-        registration.ShouldNotBeNull();
-        registration.TagType.ShouldBe(typeof(HsTicketId));
-        registration.AggregateType.ShouldBe(typeof(HsTicketSummary));
-    }
+    // The auto-registration itself and querying through a discovered tag type under HStore are the shared
+    // DcbTagQueryAndConsistencyCompliance.a_discovered_tag_type_bounds_the_projected_aggregate and
+    // a_projection_identity_can_be_queried_as_a_tag_without_registering_it, run over the HStore fixture
+    // (hstore_dcb_tag_query_and_consistency_compliance).
 
     [Fact]
     public void explicit_registration_takes_precedence_over_auto_discovery_in_hstore_mode()
@@ -75,31 +65,6 @@ public class hstore_auto_discover_tag_types_from_projections: OneOffConfiguratio
         var registration = theStore.Events.FindTagType(typeof(HsTicketId));
         registration.ShouldNotBeNull();
         registration.TableSuffix.ShouldBe("custom_hs_ticket");
-    }
-
-    [Fact(Skip = "Pre-existing master failure (codegen + closed-shape) — inline-projection save raises ConcurrencyException for HsTicketSummary. Hstore tag-based aggregation interacts badly with revision tracking on the projection target. Unrelated to #4444's UseVersionFromMatchingStream gap; needs separate triage.")]
-    public async Task auto_discovered_tag_type_works_for_querying_in_hstore_mode()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Events.DcbStorageMode = DcbStorageMode.HStore;
-            opts.Projections.Add<HsTicketSummaryProjection>(ProjectionLifecycle.Inline);
-            opts.Events.AddEventType<HsTicketOpened>();
-            opts.Events.AddEventType<HsTicketResolved>();
-        });
-
-        var ticketId = new HsTicketId(Guid.NewGuid());
-        var streamId = Guid.NewGuid();
-
-        var opened = theSession.Events.BuildEvent(new HsTicketOpened("Fix bug"));
-        opened.WithTag(ticketId);
-        theSession.Events.Append(streamId, opened);
-        await theSession.SaveChangesAsync();
-
-        var query = new EventTagQuery().Or<HsTicketId>(ticketId);
-        var events = await theSession.Events.QueryByTagsAsync(query);
-        events.Count.ShouldBe(1);
-        events[0].Data.ShouldBeOfType<HsTicketOpened>();
     }
 
     [Fact(Skip = "Pre-existing master failure (codegen + closed-shape) — inline-projection save raises ConcurrencyException for HsTicketSummary. Hstore tag-based aggregation interacts badly with revision tracking on the projection target. Unrelated to #4444's UseVersionFromMatchingStream gap; needs separate triage.")]

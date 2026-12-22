@@ -13,21 +13,6 @@ public class number_filtering : IntegrationContext
     {
     }
 
-    [Fact]
-    public async Task can_query_by_float()
-    {
-        var target1 = new Target {Float = 123.45F};
-        var target2 = new Target {Float = 456.45F};
-
-        theSession.Store(target1, target2);
-        theSession.Store(Target.GenerateRandomData(5).ToArray());
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Query<Target>().Where(x => x.Float > 400).ToListAsync()).Select(x => x.Id)
-            .ShouldContain(x => x == target2.Id);
-    }
-
     private static readonly BigInteger SmallNumber = BigInteger.Parse("1000000");
     private static readonly BigInteger MediumNumber = BigInteger.Parse(long.MaxValue.ToString());
     private static readonly BigInteger LargeNumber = BigInteger.Parse("123456789012345678901234567890123456789012345678901234567890");

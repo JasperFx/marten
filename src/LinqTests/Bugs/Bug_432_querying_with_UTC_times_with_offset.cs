@@ -150,40 +150,6 @@ public class Bug_432_querying_with_UTC_times_with_offset: BugIntegrationContext
     }
 
     [Fact]
-    public async Task can_issue_queries_against_the_datetime_offset()
-    {
-        using (var session = theStore.LightweightSession())
-        {
-            var now = GenerateTestDateTimeOffset();
-
-            var testClass = new DateOffsetClass
-            {
-                Id = Guid.NewGuid(),
-                DateTimeOffsetField = now
-            };
-
-            session.Store(testClass);
-
-            session.Store(new DateOffsetClass
-            {
-                DateTimeOffsetField = now.Add(5.Minutes())
-            });
-
-            session.Store(new DateOffsetClass
-            {
-                DateTimeOffsetField = now.Add(-5.Minutes())
-            });
-
-            await session.SaveChangesAsync();
-
-
-
-            (await session.Query<DateOffsetClass>()
-                .CountAsync(x => now >= x.DateTimeOffsetField)).ShouldBe(2);
-        }
-    }
-
-    [Fact]
     public async Task can_issue_queries_against_the_datetime_offset_as_duplicate_field()
     {
         StoreOptions(_ => _.Schema.For<DateOffsetClass>().Duplicate(x => x.DateTimeOffsetField));

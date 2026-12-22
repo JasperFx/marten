@@ -86,20 +86,6 @@ public class querying_through_n_deep_sub_collections : IntegrationContext
     }
 
     [Fact]
-    public async Task can_query_by_any()
-    {
-
-        var results = await theSession.Query<Top>()
-            // This is trying to filter on a child collection of a child collection
-            .Where(x => x.Middles.Any(b => b.Bottoms.Any()))
-            .ToListAsync();
-
-        results.Any(x => x.Equals(blueBill)).ShouldBeTrue();
-        results.Any(x => x.Equals(topNoBottoms)).ShouldBeFalse();
-
-    }
-
-    [Fact]
     public async Task query_inside_of_child_collections_collection()
     {
 
@@ -123,18 +109,6 @@ public class querying_through_n_deep_sub_collections : IntegrationContext
 
     // #5549 -- the reporter's own repro. Bug_5549_nested_any_containment_locator carries the
     // rest of the shapes that fell out of the same defect.
-
-    [Fact]
-    public async Task nested_any_with_equality_and_no_sibling_predicate()
-    {
-        var results = await theSession.Query<Top>()
-            .Where(x => x.Middles.Any(m => m.Bottoms.Any(b => b.Name == "Bill")))
-            .ToListAsync();
-
-        results.Count.ShouldBe(2);
-        results.Any(x => x.Equals(blueBill)).ShouldBeTrue();
-        results.Any(x => x.Equals(greenBill)).ShouldBeTrue();
-    }
 
     [Fact]
     public async Task nested_any_with_equality_and_a_sibling_predicate()

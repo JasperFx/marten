@@ -57,36 +57,6 @@ public class Bug_dateonly_timeonly_scalar_projection: BugIntegrationContext
     }
 
     [Fact]
-    public async Task select_dateonly_scalar_directly()
-    {
-        ConfigureStore();
-        await seedAsync();
-
-        await using var query = theStore.QuerySession();
-        var dates = await query.Query<DocWithDateOnly>()
-            .OrderByDescending(x => x.Date)
-            .Select(x => x.Date)
-            .ToListAsync();
-
-        dates.ShouldBe(new[] { new DateOnly(2026, 5, 1), new DateOnly(2026, 4, 29) });
-    }
-
-    [Fact]
-    public async Task select_timeonly_scalar_directly()
-    {
-        ConfigureStore();
-        await seedAsync();
-
-        await using var query = theStore.QuerySession();
-        var times = await query.Query<DocWithDateOnly>()
-            .OrderBy(x => x.Date)
-            .Select(x => x.Time)
-            .ToListAsync();
-
-        times.ShouldBe(new[] { new TimeOnly(9, 30, 0), new TimeOnly(14, 0, 0) });
-    }
-
-    [Fact]
     public async Task select_nullable_dateonly_scalar_directly()
     {
         ConfigureStore();
@@ -118,21 +88,6 @@ public class Bug_dateonly_timeonly_scalar_projection: BugIntegrationContext
         times.Count.ShouldBe(2);
         times[0].ShouldBe(new TimeOnly(9, 30, 0));
         times[1].ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task select_dateonly_with_where()
-    {
-        ConfigureStore();
-        await seedAsync();
-
-        await using var query = theStore.QuerySession();
-        var dates = await query.Query<DocWithDateOnly>()
-            .Where(x => x.Date >= new DateOnly(2026, 5, 1))
-            .Select(x => x.Date)
-            .ToListAsync();
-
-        dates.ShouldBe(new[] { new DateOnly(2026, 5, 1) });
     }
 
     [Fact]

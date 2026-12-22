@@ -131,14 +131,6 @@ public class Bug_5549_nested_any_containment_locator: IntegrationContext
     }
 
     [Fact]
-    public async Task nested_any_with_no_sibling_predicate()
-    {
-        var names = await namesFor(q => q.Where(x => x.Twos.Any(t => t.Threes.Any(h => h.Name == "Bill"))));
-
-        names.ShouldBe(["blue-bill-B", "red-bill-A", "split", "split-threes"]);
-    }
-
-    [Fact]
     public async Task nested_any_with_a_sibling_predicate()
     {
         var names = await namesFor(q =>

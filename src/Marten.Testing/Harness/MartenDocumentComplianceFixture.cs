@@ -10,6 +10,7 @@ using JasperFx.Events;
 using JasperFx.Events.ComplianceTests;
 using JasperFx.Events.Documents;
 using Marten.Linq.SoftDeletes;
+using Marten.Patching;
 using Marten.Schema;
 using Marten.Storage;
 
@@ -40,6 +41,12 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     private DocumentStore _store = null!;
 
     public override IDocumentSessionFactory Sessions => _store;
+
+    /// <summary>
+    /// jasperfx#1469: Marten's own type for an Update of a missing document, as the shared
+    /// DocumentWriteContractCompliance update facts assert.
+    /// </summary>
+    public override Type NonExistentDocumentExceptionType => typeof(Marten.Exceptions.NonExistentDocumentException);
 
     /// <summary>
     /// jasperfx#819 (#5393). Marten implements Guid optimistic concurrency through the IVersioned
@@ -81,6 +88,42 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     /// #6351. IBinaryDocument: the payload in the mt_binary bytea column, out of the JSON, back on every load.
     /// </summary>
     public override bool SupportsBinaryDocuments => true;
+
+    /// <summary>
+    /// jasperfx#1474. Marten's <c>Patch&lt;T&gt;</c> extensions hand back the shared <c>IPatchExpression&lt;T&gt;</c>,
+    /// including the element-predicate overloads.
+    /// </summary>
+    public override bool SupportsPatching => true;
+
+    public override bool SupportsPatchingByElementPredicate => true;
+
+    public override IPatchExpression<T> Patch<T>(IDocumentSessionOperations session, object id)
+    {
+        var operations = (IDocumentOperations)session;
+        return id switch
+        {
+            Guid guid => operations.Patch<T>(guid),
+            string text => operations.Patch<T>(text),
+            int number => operations.Patch<T>(number),
+            long number => operations.Patch<T>(number),
+            _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Marten patches by Guid, string, int or long")
+        };
+    }
+
+    public override IPatchExpression<T> PatchWhere<T>(IDocumentSessionOperations session,
+        Expression<Func<T, bool>> filter)
+        => ((IDocumentOperations)session).Patch(filter);
+
+    /// <summary>jasperfx#1471. int, long and string strong-typed ids, the numeric ones assigned through HiLo.</summary>
+    public override bool SupportsStrongTypedNumericAndStringIds => true;
+
+    public override bool SupportsNumericIdentityAssignment => true;
+
+    /// <summary>
+    /// jasperfx#1471. Loading by an identity of the wrong type (the wrapped primitive instead of the strong-typed id)
+    /// raises Marten's own <c>DocumentIdTypeMismatchException</c>, which derives from <c>MartenException</c>.
+    /// </summary>
+    public override Type? DocumentIdTypeMismatchExceptionType => typeof(Marten.Exceptions.DocumentIdTypeMismatchException);
 
     public override bool SupportsConjoinedDocuments => true;
 
@@ -202,6 +245,80 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     /// and <c>pg_stat_database.stats_reset</c>.
     /// </summary>
     public override bool SupportsDocumentIndexUsage => true;
+
+    // jasperfx#1473: the shared LINQ suites. Flags left false, with what Marten does instead:
+    //   SupportsLinqLast              -- Last()/LastOrDefault() throw NotSupportedException (last_operator.cs)
+    //   ComposesRepeatedPaging        -- Take(4).Take(8) returns 8 rows, the later operator wins (Bug_261, marten#6386)
+    //   SupportsDistinctByOnDocuments -- DistinctBy over whole documents is refused; Select first (#4565)
+    //   LinqFollowsCSharpNullSemantics -- != and negated comparisons on nullable numbers and strings drop the null
+    //                                    rows (SQL semantics); only a nullable bool keeps them (marten#6391, a design decision)
+    //   SupportsDatePartMembers       -- DateTime.Year and friends are not translated (marten#6390)
+    //   SupportsOperatorsAfterPaging  -- Where/OrderBy/Distinct after Take/Skip apply before the paging (marten#6386)
+    //   SupportsAggregatesOverOrderedOrPagedQueries -- SumAsync over an ordered or paged query fails (42803) (marten#6387)
+    //   SupportsSelectManyResultSelectors -- SelectMany(collection, resultSelector) is refused (marten#6390)
+    //   SupportsOrderingGroupsBeforeTheSelect -- GroupBy(..).OrderBy(g => g.Key).Select(..) ignores the ordering (marten#6388)
+    //   SupportsCountPredicatesInHaving -- .Where(g => g.Count(pred) >= 1) after GroupBy filters nothing (marten#6388)
+    public override bool SupportsLinqTerminators => true;
+
+    public override ComplianceLinqTerminators LinqTerminators { get; } = new MartenLinqTerminators();
+
+    public override bool RefusesUntranslatableLinqExpressions => true;
+
+    public override bool SupportsCaseSensitiveStringComparison => true;
+
+    public override bool SupportsStringComparisonOverloads => true;
+
+    public override bool SupportsChildCollectionOperators => true;
+
+    public override bool SupportsLinqGroupBy => true;
+
+    public override bool SupportsLinqJoins => true;
+
+    public override bool SupportsWhereAfterSelect => true;
+
+    public override bool SupportsDistinctByAfterSelect => true;
+
+    public override bool SupportsComputedAggregateSelectors => true;
+
+    public override bool SupportsAggregatesOverJoins => true;
+
+    /// <summary>
+    /// Marten's own asynchronous terminators, called through <see cref="QueryableExtensions" /> by name so the shared
+    /// contract's same-named terminators cannot be picked instead.
+    /// </summary>
+#pragma warning disable CS8714 // the shared seam leaves the member type unconstrained; Marten's AverageAsync asks notnull
+    private sealed class MartenLinqTerminators: ComplianceLinqTerminators
+    {
+        public override Task<T> FirstAsync<T>(IQueryable<T> queryable, CancellationToken token)
+            => QueryableExtensions.FirstAsync(queryable, token);
+
+        public override Task<T> SingleAsync<T>(IQueryable<T> queryable, CancellationToken token)
+            => QueryableExtensions.SingleAsync(queryable, token);
+
+        public override Task<T?> SingleOrDefaultAsync<T>(IQueryable<T> queryable, CancellationToken token)
+            where T : default
+            => QueryableExtensions.SingleOrDefaultAsync(queryable, token);
+
+        public override Task<long> LongCountAsync<T>(IQueryable<T> queryable, CancellationToken token)
+            => QueryableExtensions.LongCountAsync(queryable, token);
+
+        public override Task<TResult> SumAsync<T, TResult>(IQueryable<T> queryable,
+            Expression<Func<T, TResult>> selector, CancellationToken token)
+            => QueryableExtensions.SumAsync(queryable, selector, token);
+
+        public override Task<TResult> MinAsync<T, TResult>(IQueryable<T> queryable,
+            Expression<Func<T, TResult>> selector, CancellationToken token)
+            => QueryableExtensions.MinAsync(queryable, selector, token);
+
+        public override Task<TResult> MaxAsync<T, TResult>(IQueryable<T> queryable,
+            Expression<Func<T, TResult>> selector, CancellationToken token)
+            => QueryableExtensions.MaxAsync(queryable, selector, token);
+
+        public override Task<double> AverageAsync<T, TMember>(IQueryable<T> queryable,
+            Expression<Func<T, TMember>> selector, CancellationToken token)
+            => QueryableExtensions.AverageAsync(queryable, selector, token);
+    }
+#pragma warning restore CS8714
 
     /// <summary>
     /// One <c>Where()</c>, through Marten's own marker methods, and no filtering of our own: the parser is the

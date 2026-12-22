@@ -91,16 +91,6 @@ public class stream_event_result_types_tests: IntegrationContext
         result.Context.Response.ContentLength.HasValue.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task stream_event_state_returns_404_for_a_missing_stream()
-    {
-        await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/order/{Guid.NewGuid()}/state");
-            s.StatusCodeShouldBe(404);
-        });
-    }
-
     // ───────────────────────── StreamEvents ─────────────────────────
 
     [Fact]
@@ -125,16 +115,6 @@ public class stream_event_result_types_tests: IntegrationContext
 
         events[1].Version.ShouldBe(2);
         events[1].EventTypeName.ShouldNotBe(events[0].EventTypeName);
-    }
-
-    [Fact]
-    public async Task stream_events_returns_404_for_a_missing_stream_by_default()
-    {
-        await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/order/{Guid.NewGuid()}/events");
-            s.StatusCodeShouldBe(404);
-        });
     }
 
     [Fact]
@@ -168,22 +148,6 @@ public class stream_event_result_types_tests: IntegrationContext
         });
 
         result.ReadAsJson<List<EventResponse>>().ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task stream_events_carries_the_event_body_on_the_data_property()
-    {
-        var orderId = await anOrderStream(new OrderPlaced("Widget", 99.95m));
-
-        var result = await theHost.Scenario(s =>
-        {
-            s.Get.Url($"/minimal/order/{orderId}/events");
-            s.StatusCodeShouldBe(200);
-        });
-
-        var events = result.ReadAsJson<List<OrderPlacedEventResponse>>();
-        events[0].Data.Description.ShouldBe("Widget");
-        events[0].Data.Amount.ShouldBe(99.95m);
     }
 
     [Fact]
@@ -236,13 +200,4 @@ public class stream_event_result_types_tests: IntegrationContext
         endpoint.ShouldNotBeNull($"No endpoint found for {method} {pattern}");
         return endpoint.Metadata;
     }
-}
-
-/// <summary>
-/// Strongly-typed view of the wire shape so the test can assert on the event body itself.
-/// </summary>
-public class OrderPlacedEventResponse
-{
-    public long Version { get; set; }
-    public OrderPlaced Data { get; set; } = default!;
 }

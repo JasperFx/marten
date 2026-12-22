@@ -67,15 +67,6 @@ public class extended_progression_batch_write: DaemonContext
         return (at(0), at(1), at(2), at(3), at(4));
     }
 
-    private async Task<long> countRowsAsync()
-    {
-        await using var session = theStore.QuerySession();
-        var raw = await (await session.GetConnectionAsync())
-            .CreateCommand($"select count(*) from {theStore.Events.DatabaseSchemaName}.mt_event_progression")
-            .ExecuteScalarAsync();
-        return Convert.ToInt64(raw);
-    }
-
     // #5022: the original helper started a live daemon, waited for it to catch up, then
     // StopAllAsync()'d it before the tests asserted on the rows. Daemon shutdown itself emits a
     // "Stopped" extended-progression heartbeat ASYNCHRONOUSLY, which is not drained before the daemon
@@ -120,53 +111,9 @@ public class extended_progression_batch_write: DaemonContext
         };
     }
 
-    [Fact]
-    public async Task updates_every_existing_row_in_one_batch()
-    {
-        await seedProgressionRowsAsync();
-
-        var database = (MartenDatabase)theStore.Storage.Database;
-
-        await database.WriteExtendedProgressionAsync([
-            telemetry("BatchTelemetryStream:All", "Running", node: 3),
-            telemetry("OtherBatchTelemetry:All", "Paused", "boom", node: 7)
-        ], TestContext.Current.CancellationToken);
-
-        var first = await readRowAsync("BatchTelemetryStream:All");
-        first.status.ShouldBe("Running");
-        first.heartbeat.ShouldNotBeNull();
-        first.reason.ShouldBeNull();
-        Convert.ToInt32(first.node).ShouldBe(3);
-
-        var second = await readRowAsync("OtherBatchTelemetry:All");
-        second.status.ShouldBe("Paused");
-        second.reason.ShouldBe("boom");
-        Convert.ToInt32(second.node).ShouldBe(7);
-    }
-
-    [Fact]
-    public async Task never_inserts_a_row_and_never_touches_progression()
-    {
-        await seedProgressionRowsAsync();
-
-        var database = (MartenDatabase)theStore.Storage.Database;
-        var rowsBefore = await countRowsAsync();
-
-        await database.WriteExtendedProgressionAsync([
-            telemetry("BatchTelemetryStream:All", "Running"),
-            // A shard that has never committed progression: no row to decorate, must be skipped
-            // silently, exactly like the single-state function
-            telemetry("NoSuchProjection:All:98123456", "Running")
-        ], TestContext.Current.CancellationToken);
-
-        var updated = await readRowAsync("BatchTelemetryStream:All");
-        updated.status.ShouldBe("Running");
-        Convert.ToInt64(updated.seq).ShouldBe(10); // committed progress untouched
-
-        (await countRowsAsync()).ShouldBe(rowsBefore); // and nothing was inserted
-        var missing = await readRowAsync("NoSuchProjection:All:98123456");
-        missing.status.ShouldBeNull();
-    }
+    // The store-agnostic facts (every row updated in one batch, never inserting a row or touching committed
+    // progress, the empty and single-state batches) moved to the shared ExtendedProgressionCompliance
+    // (jasperfx#1470). The two below read Postgres internals and stay here.
 
     // #5167 — the lock-convoy regression. A row that is locked by an in-flight projection batch is the
     // normal case, not an exotic one, and the batch write is going to wait on it either way. What must
@@ -270,22 +217,5 @@ public class extended_progression_batch_write: DaemonContext
             .ExecuteScalarAsync();
 
         return (string)raw!;
-    }
-
-    [Fact]
-    public async Task an_empty_batch_is_a_no_op_and_a_single_state_batch_delegates()
-    {
-        await seedProgressionRowsAsync();
-
-        var database = (MartenDatabase)theStore.Storage.Database;
-
-        await database.WriteExtendedProgressionAsync(Array.Empty<ShardState>(), TestContext.Current.CancellationToken);
-
-        await database.WriteExtendedProgressionAsync([
-            telemetry("BatchTelemetryStream:All", "Stopped")
-        ], TestContext.Current.CancellationToken);
-
-        var row = await readRowAsync("BatchTelemetryStream:All");
-        row.status.ShouldBe("Stopped");
     }
 }

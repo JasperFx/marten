@@ -253,47 +253,6 @@ public class vector_projection_shared_core: IAsyncLifetime
     }
 
     /// <summary>
-    ///     marten#5424: a string-identified store could not use a vector projection at all, because
-    ///     <c>TId</c> was hardcoded to <see cref="Guid" /> — right down to the <c>uuid</c> column.
-    /// </summary>
-    [Fact]
-    public async Task a_projection_can_be_keyed_on_a_string()
-    {
-        await using var session = _store.LightweightSession();
-        session.Events.StartStream("note-1", new NoteWritten("note-1", "the body of the note"));
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        var query = await session.VectorProjectionSearchAsync<string>(
-            "note_vectors",
-            await _provider.GenerateEmbeddingAsync("the body of the note", TestContext.Current.CancellationToken),
-            limit: 5);
-
-        query.Count.ShouldBe(1);
-        query[0].Id.ShouldBe("note-1");
-        query[0].ContentText.ShouldBe("the body of the note");
-    }
-
-    /// <summary>
-    ///     ⚠️ A selector that throws is a bug, and the shared map lets it fault the shard rather than
-    ///     catching it and returning null — which the caller reads as "no content for this event", so a
-    ///     buggy selector silently drops the document out of the index with nothing reported anywhere
-    ///     (marten#5420).
-    /// </summary>
-    [Fact]
-    public async Task a_throwing_content_selector_faults_rather_than_dropping_the_document()
-    {
-        var projection = new ThrowingVectorProjection(_provider);
-
-        await using var session = _store.LightweightSession();
-
-        await Should.ThrowAsync<DivideByZeroException>(async () =>
-            await projection.ApplyAsync(
-                session,
-                [Event(new MemoWritten(Guid.NewGuid(), "anything"))],
-                TestContext.Current.CancellationToken));
-    }
-
-    /// <summary>
     ///     A projection that declares nothing would read every event and write nothing, which the
     ///     shared map asks a store to refuse rather than run.
     /// </summary>
@@ -329,99 +288,10 @@ public class vector_projection_shared_core: IAsyncLifetime
     }
 }
 
-public class ThrowingVectorProjection(Neutral.IEmbeddingProvider provider)
-    : VectorProjection("throwing_vectors", provider)
-{
-    protected override void Configure(VectorProjectionMapping map)
-    {
-        map.Map<MemoWritten>(_ => throw new DivideByZeroException(), e => e.MemoId);
-    }
-}
-
 public class EmptyVectorProjection(Neutral.IEmbeddingProvider provider)
     : VectorProjection("empty_vectors", provider)
 {
     protected override void Configure(VectorProjectionMapping map)
     {
-    }
-}
-
-/// <summary>
-///     <see cref="Neutral.VectorProjectionMap{TId}.MapFromAggregate{T}" /> — building the embedded text
-///     from the aggregate's CURRENT STATE rather than from one event.
-/// </summary>
-/// <remarks>
-///     ⚠️ <b>Registered ASYNC, and that is not incidental.</b> The aggregate is built by live
-///     aggregation over the stream, which reads COMMITTED events — so an inline registration would
-///     aggregate the page that is still being written and miss the very event that triggered it. The
-///     daemon runs after the commit, which is the only lifecycle where "the aggregate as it stands
-///     after this page" is a question the store can answer.
-/// </remarks>
-[Collection("Marten.PgVector")]
-public class map_from_aggregate_tests: IAsyncLifetime
-{
-    private DocumentStore _store = null!;
-    private CountingEmbeddingProvider _provider = null!;
-    private NoteAggregateVectorProjection _projection = null!;
-
-    public async ValueTask InitializeAsync()
-    {
-        _provider = new CountingEmbeddingProvider();
-        var projection = new NoteAggregateVectorProjection(_provider);
-
-        _store = DocumentStore.For(opts =>
-        {
-            opts.Connection(ConnectionSource.ConnectionString);
-            opts.DatabaseSchemaName = "pgvector_aggregate_map";
-            opts.Events.DatabaseSchemaName = "pgvector_aggregate_map";
-            opts.AutoCreateSchemaObjects = AutoCreate.All;
-            opts.UsePgVector();
-
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-
-            opts.Projections.Add(projection, ProjectionLifecycle.Async);
-            opts.Storage.ExtendedSchemaObjects.Add(projection.BuildTable("pgvector_aggregate_map"));
-            _projection = projection;
-        });
-
-        await _store.Advanced.Clean.CompletelyRemoveAllAsync();
-        await _store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        _store?.Dispose();
-        return default;
-    }
-
-    /// <summary>
-    ///     ⚠️ <c>NoteTitled</c> carries only the title, so a per-event selector would have to choose
-    ///     between re-embedding the note without its body and leaving the embedding stale. Built from
-    ///     the aggregate, the text has both — which is the reason
-    ///     <see cref="Neutral.VectorProjectionMap{TId}" /> exists rather than the map simply being
-    ///     shared.
-    /// </summary>
-    [Fact]
-    public async Task content_is_built_from_aggregate_state_across_a_partial_update()
-    {
-        using var daemon = await _store.BuildProjectionDaemonAsync();
-        await daemon.StartAllAsync();
-
-        await using var session = _store.LightweightSession();
-        session.Events.StartStream("note-2", new NoteWritten("note-2", "a body"));
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        session.Events.Append("note-2", new NoteTitled("note-2", "a title"));
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await daemon.WaitForNonStaleData(TimeSpan.FromSeconds(30));
-
-        await using var conn = session.Database.CreateConnection();
-        await conn.OpenAsync(TestContext.Current.CancellationToken);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "select content_text from pgvector_aggregate_map.note_aggregate_vectors where id = $1";
-        cmd.Parameters.Add(new Npgsql.NpgsqlParameter { Value = "note-2" });
-
-        (await cmd.ExecuteScalarAsync(TestContext.Current.CancellationToken)).ShouldBe("a title a body");
     }
 }

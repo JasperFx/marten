@@ -5,6 +5,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="JasperFx.Events.ComplianceTests.DotNet" />
+        <!-- The shared streaming suite's aggregate (jasperfx#1475) compiles here, so its dispatcher has to be
+             generated here too. -->
+        <PackageReference Include="JasperFx.Events.SourceGenerator" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
         <PackageReference Include="Alba" />
         <PackageReference Include="Microsoft.NET.Test.Sdk"/>
         <PackageReference Include="Shouldly" />

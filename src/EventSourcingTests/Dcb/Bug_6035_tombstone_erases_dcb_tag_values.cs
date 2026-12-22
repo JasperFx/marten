@@ -235,35 +235,6 @@ public partial class dcb_boundary_regressions: OneOffConfigurationsContext
             .ShouldBe(1);
     }
 
-    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_boundary_over_a_tag_another_stream_still_carries_loses_and_the_retry_saves")]
-    [InlineData(DcbStorageMode.TagTables)]
-    [InlineData(DcbStorageMode.HStore)]
-    public async Task a_boundary_over_a_tag_another_stream_still_carries_loses_and_the_retry_saves(DcbStorageMode mode)
-    {
-        configure(mode);
-        var course = new Bug6035TagId(Guid.NewGuid());
-        var query = new EventTagQuery().Or(course);
-        var doomed = await appendAsync(course);
-        await appendAsync(course);
-
-        await using (var session = theStore.LightweightSession())
-        {
-            var boundary = await session.Events.FetchForWritingByTags<Bug6035Boundary>(query);
-            boundary.Aggregate!.Count.ShouldBe(2);
-
-            await tombstoneAsync(doomed);
-
-            boundary.AppendOne(tagged(session, course));
-            await Should.ThrowAsync<DcbConcurrencyException>(() => session.SaveChangesAsync());
-        }
-
-        await using var retry = theStore.LightweightSession();
-        var again = await retry.Events.FetchForWritingByTags<Bug6035Boundary>(query);
-        again.Aggregate!.Count.ShouldBe(1);
-        again.AppendOne(tagged(retry, course));
-        await retry.SaveChangesAsync();
-    }
-
     [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_tombstone_does_not_create_a_row")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
@@ -412,76 +383,6 @@ public partial class dcb_boundary_regressions: OneOffConfigurationsContext
 
         boundary.AppendOne(tagged(session, course));
         await session.SaveChangesAsync();
-    }
-
-    /// <summary>One tag with a row and history, one brand new: the mixture the recount runs for.</summary>
-    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_boundary_over_a_new_tag_and_an_old_one_saves")]
-    [InlineData(DcbStorageMode.TagTables)]
-    [InlineData(DcbStorageMode.HStore)]
-    public async Task a_boundary_over_a_new_tag_and_an_old_one_saves(DcbStorageMode mode)
-    {
-        configure(mode);
-        var known = new Bug6035TagId(Guid.NewGuid());
-        var fresh = new Bug6035TagId(Guid.NewGuid());
-        await appendAsync(known);
-
-        await using var session = theStore.LightweightSession();
-        var boundary = await session.Events.FetchForWritingByTags<Bug6035Boundary>(
-            new EventTagQuery().Or(known).Or(fresh));
-        boundary.Aggregate!.Count.ShouldBe(1);
-
-        boundary.AppendOne(tagged(session, fresh));
-        await session.SaveChangesAsync();
-    }
-
-    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.a_boundary_over_a_new_tag_and_a_tombstoned_one_loses")]
-    [InlineData(DcbStorageMode.TagTables)]
-    [InlineData(DcbStorageMode.HStore)]
-    public async Task a_boundary_over_a_new_tag_and_a_tombstoned_one_loses(DcbStorageMode mode)
-    {
-        configure(mode);
-        var known = new Bug6035TagId(Guid.NewGuid());
-        var fresh = new Bug6035TagId(Guid.NewGuid());
-        var doomed = await appendAsync(known);
-
-        await using var session = theStore.LightweightSession();
-        var boundary = await session.Events.FetchForWritingByTags<Bug6035Boundary>(
-            new EventTagQuery().Or(known).Or(fresh));
-
-        await tombstoneAsync(doomed);
-
-        boundary.AppendOne(tagged(session, fresh));
-
-        // Once rather than twice: the row and the recount agree about one boundary
-        await Should.ThrowAsync<DcbConcurrencyException>(() => session.SaveChangesAsync());
-    }
-
-    /// <summary>
-    ///     The same row read twice, with a tombstone between. Asserting the lower of the two captures used
-    ///     to cover every case, until a row could disappear: the lower one is now the "no row" of the newer
-    ///     read, and that would have created the row and won.
-    /// </summary>
-    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.two_boundaries_in_one_session_either_side_of_a_tombstone_lose")]
-    [InlineData(DcbStorageMode.TagTables)]
-    [InlineData(DcbStorageMode.HStore)]
-    public async Task two_boundaries_in_one_session_either_side_of_a_tombstone_lose(DcbStorageMode mode)
-    {
-        configure(mode);
-        var course = new Bug6035TagId(Guid.NewGuid());
-        var query = new EventTagQuery().Or(course);
-        var doomed = await appendAsync(course);
-
-        await using var session = theStore.LightweightSession();
-        var older = await session.Events.FetchForWritingByTags<Bug6035Boundary>(query);
-        older.Aggregate!.Count.ShouldBe(1);
-
-        await tombstoneAsync(doomed);
-
-        var newer = await session.Events.FetchForWritingByTags<Bug6035Boundary>(query);
-        newer.Aggregate.ShouldBeNull();
-
-        newer.AppendOne(tagged(session, course));
-        await Should.ThrowAsync<DcbConcurrencyException>(() => session.SaveChangesAsync());
     }
 
     [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6035_tombstone_erases_dcb_tag_values.an_archived_stream_still_carries_the_tag")]

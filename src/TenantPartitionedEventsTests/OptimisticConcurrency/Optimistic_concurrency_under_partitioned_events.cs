@@ -45,57 +45,6 @@ public class Optimistic_concurrency_under_partitioned_events_guid
     }
 
     [Fact]
-    public async Task FetchForWriting_then_append_succeeds_on_existing_stream()
-    {
-        var tenant = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, tenant);
-
-        // Seed the stream — Quick path, no version on this call.
-        var streamId = Guid.NewGuid();
-        await using (var seed = _fixture.Store.LightweightSession(tenant))
-        {
-            seed.Events.StartStream<TripSnapshot>(streamId, new TripStarted(streamId), new TripLeg(1));
-            await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        // The canonical aggregate-handler shape: load, decide, append.
-        // Pre-#4614, the SaveChangesAsync below threw NotSupportedException —
-        // this assertion is the headline regression-guard.
-        await using var session = _fixture.Store.LightweightSession(tenant);
-        var stream = await session.Events.FetchForWriting<TripSnapshot>(streamId, TestContext.Current.CancellationToken);
-        stream.AppendOne(new TripLeg(2));
-        stream.AppendOne(new TripLeg(3));
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = _fixture.Store.QuerySession(tenant);
-        var events = await query.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
-        events.Count.ShouldBe(4); // TripStarted + 3 TripLegs
-    }
-
-    [Fact]
-    public async Task FetchForWriting_on_brand_new_stream_then_append_succeeds()
-    {
-        // FetchForWriting against a never-started stream sets ExpectedVersionOnServer = 0
-        // (the surprising-but-correct behavior #4614's repro called out). Under
-        // partitioning that previously tripped the throw because 0.HasValue is true.
-        // It now routes through the bulk function with expected_version = 0, which
-        // COALESCEs the NULL stream-version to 0 and matches.
-        var tenant = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, tenant);
-
-        var streamId = Guid.NewGuid();
-        await using var session = _fixture.Store.LightweightSession(tenant);
-        var stream = await session.Events.FetchForWriting<TripSnapshot>(streamId, TestContext.Current.CancellationToken);
-        stream.AppendOne(new TripStarted(streamId));
-        stream.AppendOne(new TripLeg(5));
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = _fixture.Store.QuerySession(tenant);
-        var events = await query.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
-        events.Count.ShouldBe(2);
-    }
-
-    [Fact]
     public async Task FetchForWriting_with_stale_expected_version_throws_concurrency_exception()
     {
         // The version-check teeth: two sessions race the same stream. The second
@@ -133,27 +82,6 @@ public class Optimistic_concurrency_under_partitioned_events_guid
         streamA.AppendOne(new TripLeg(99));
         await Should.ThrowAsync<EventStreamUnexpectedMaxEventIdException>(async () =>
             await sessionA.SaveChangesAsync());
-    }
-
-    [Fact]
-    public async Task AppendOptimistic_with_correct_expected_version_succeeds()
-    {
-        var tenant = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, tenant);
-
-        var streamId = Guid.NewGuid();
-        await using (var seed = _fixture.Store.LightweightSession(tenant))
-        {
-            seed.Events.StartStream<TripSnapshot>(streamId, new TripStarted(streamId), new TripLeg(1));
-            await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using var session = _fixture.Store.LightweightSession(tenant);
-        await session.Events.AppendOptimistic(streamId, new TripLeg(2));
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        await using var query = _fixture.Store.QuerySession(tenant);
-        (await query.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken)).Count.ShouldBe(3);
     }
 
     [Fact]

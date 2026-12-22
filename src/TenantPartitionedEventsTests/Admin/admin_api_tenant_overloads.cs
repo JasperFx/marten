@@ -161,43 +161,6 @@ public class admin_api_tenant_overloads
     // ----- IEventStore.DeleteProjectionProgressAsync(database, name, tenantId, token) -----
 
     [Fact]
-    public async Task delete_projection_progress_with_tenant_id_drops_only_that_tenants_rows()
-    {
-        // DeleteProjectionProgressAsync requires the projection name to be REGISTERED,
-        // so we use the fixture's TripDistance name. Tenant isolation comes from
-        // unique tenant ids — the row names end in `:<tenant>` and never collide
-        // with sibling tests' seeded rows.
-        var alpha = PartitionedFixtureBase.NewTenant();
-        var beta = PartitionedFixtureBase.NewTenant();
-        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, alpha, beta);
-
-        var projection = TripDistanceProjection.ProjectionName;
-        var alphaName = ShardName.Compose(projection, tenantId: alpha);
-        var betaName = ShardName.Compose(projection, tenantId: beta);
-
-        await using (var session = (Marten.Internal.Sessions.DocumentSessionBase)_fixture.Store.LightweightSession(alpha))
-        {
-            session.QueueOperation(new InsertProjectionProgress(_fixture.Store.Options.EventGraph,
-                new EventRange(alphaName, 0, 10, agent: null!)));
-            session.QueueOperation(new InsertProjectionProgress(_fixture.Store.Options.EventGraph,
-                new EventRange(betaName, 0, 20, agent: null!)));
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        var es = (IEventStore<IDocumentOperations, IQuerySession>)_fixture.Store;
-        await es.DeleteProjectionProgressAsync((IEventDatabase)_fixture.Store.Storage.Database, projection,
-            tenantId: alpha, CancellationToken.None);
-
-        // Read rows for this test's two tenant identities specifically — the
-        // shared store's TripDistance prefix carries sibling tests' rows too,
-        // so filter by ":<tenant>" suffix.
-        var rows = await _fixture.ReadProgressionRowsAsync(_fixture.SchemaName, projection);
-        var ours = rows.Where(r => r.Name.EndsWith(":" + alpha) || r.Name.EndsWith(":" + beta)).ToList();
-        ours.Count.ShouldBe(1, "alpha's row was deleted; beta's row should remain.");
-        ours[0].Name.ShouldBe(betaName.Identity);
-    }
-
-    [Fact]
     public async Task delete_projection_progress_with_null_tenant_id_keeps_legacy_drop_all_behavior()
     {
         // The null-tenant path drops EVERY registered-shard tenantless name for

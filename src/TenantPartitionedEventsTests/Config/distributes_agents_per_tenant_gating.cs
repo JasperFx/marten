@@ -19,23 +19,6 @@ namespace TenantPartitionedEventsTests.Config;
 public class distributes_agents_per_tenant_gating
 {
     [Fact]
-    public void on_for_a_single_database_store_with_per_tenant_partitioning()
-    {
-        using var store = DocumentStore.For(opts =>
-        {
-            opts.Connection(ConnectionSource.ConnectionString);
-            opts.Events.TenancyStyle = TenancyStyle.Conjoined;
-            opts.Events.UseTenantPartitionedEvents = true;
-        });
-
-        // #4862: flipped from false. Per-tenant sequences overlap in the single events table
-        // exactly as co-located tenants do in a shard, so per-identity agent starts must fan
-        // out per tenant here too.
-        ((IEventStore)store).DistributesAgentsPerTenant
-            .ShouldBeTrue("single-database per-tenant partitioning still has overlapping per-tenant sequences");
-    }
-
-    [Fact]
     public void off_by_default_on_a_plain_single_database_store()
     {
         using var store = DocumentStore.For(opts =>

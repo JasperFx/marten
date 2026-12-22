@@ -31,20 +31,6 @@ public class select_clause_usage: IntegrationContext
     #endregion
 
     [Fact]
-    public async Task use_select_in_query_for_one_field_and_first()
-    {
-        theSession.Store(new User { FirstName = "Hank" });
-        theSession.Store(new User { FirstName = "Bill" });
-        theSession.Store(new User { FirstName = "Sam" });
-        theSession.Store(new User { FirstName = "Tom" });
-
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Query<User>().OrderBy(x => x.FirstName).Select(x => x.FirstName)
-            .FirstAsync()).ShouldBe("Bill");
-    }
-
-    [Fact]
     public async Task use_select_in_query_for_first_in_collection()
     {
         theSession.Store(new User { FirstName = "Hank", Roles = ["a", "b", "c"]});
@@ -61,36 +47,6 @@ public class select_clause_usage: IntegrationContext
             .ToListAsync();
 
         data[0].Role.ShouldBe("d");
-    }
-
-    [Fact]
-    public async Task use_select_in_query_for_one_field_async()
-    {
-        theSession.Store(new User { FirstName = "Hank" });
-        theSession.Store(new User { FirstName = "Bill" });
-        theSession.Store(new User { FirstName = "Sam" });
-        theSession.Store(new User { FirstName = "Tom" });
-
-        await theSession.SaveChangesAsync();
-
-        var names = await theSession.Query<User>().OrderBy(x => x.FirstName).Select(x => x.FirstName).ToListAsync();
-        names.ShouldHaveTheSameElementsAs("Bill", "Hank", "Sam", "Tom");
-    }
-
-    [Fact]
-    public async Task use_select_to_another_type()
-    {
-        theSession.Store(new User { FirstName = "Hank" });
-        theSession.Store(new User { FirstName = "Bill" });
-        theSession.Store(new User { FirstName = "Sam" });
-        theSession.Store(new User { FirstName = "Tom" });
-
-        await theSession.SaveChangesAsync();(await 
-
-        theSession.Query<User>().OrderBy(x => x.FirstName).Select(x => new UserName { Name = x.FirstName })
-            .ToListAsync())
-            .Select(x => x.Name)
-            .ShouldHaveTheSameElementsAs("Bill", "Hank", "Sam", "Tom");
     }
 
 
@@ -126,26 +82,6 @@ public class select_clause_usage: IntegrationContext
         var json = await theSession.Query<User>().OrderBy(x => x.FirstName).Select(x => new { Name = x.FirstName })
             .ToJsonArray();
         json.ShouldBe("[{\"Name\": \"Bill\"},{\"Name\": \"Hank\"},{\"Name\": \"Sam\"},{\"Name\": \"Tom\"}]");
-    }
-
-    [Fact]
-    public async Task use_select_to_another_type_async()
-    {
-        theSession.Store(new User { FirstName = "Hank" });
-        theSession.Store(new User { FirstName = "Bill" });
-        theSession.Store(new User { FirstName = "Sam" });
-        theSession.Store(new User { FirstName = "Tom" });
-
-        await theSession.SaveChangesAsync();
-
-        var users = await theSession
-            .Query<User>()
-            .OrderBy(x => x.FirstName)
-            .Select(x => new UserName { Name = x.FirstName })
-            .ToListAsync();
-
-        users.Select(x => x.Name)
-            .ShouldHaveTheSameElementsAs("Bill", "Hank", "Sam", "Tom");
     }
 
     [Fact]
@@ -301,27 +237,6 @@ public class select_clause_usage: IntegrationContext
         public string FirstName { get; }
         public string LastName { get; }
         public int YearsOld { get; set; }
-    }
-
-    [Fact]
-    public async Task use_select_to_transform_to_an_anonymous_type_async()
-    {
-        theSession.Store(new User { FirstName = "Hank" });
-        theSession.Store(new User { FirstName = "Bill" });
-        theSession.Store(new User { FirstName = "Sam" });
-        theSession.Store(new User { FirstName = "Tom" });
-
-        await theSession.SaveChangesAsync();
-
-        var users = await theSession
-            .Query<User>()
-            .OrderBy(x => x.FirstName)
-            .Select(x => new { Name = x.FirstName })
-            .ToListAsync();
-
-        users
-            .Select(x => x.Name)
-            .ShouldHaveTheSameElementsAs("Bill", "Hank", "Sam", "Tom");
     }
 
     #region sample_deep_properties_projection

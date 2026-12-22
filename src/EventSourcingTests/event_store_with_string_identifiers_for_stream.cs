@@ -52,31 +52,8 @@ public class event_store_with_string_identifiers_for_stream: OneOffConfiguration
     // fetch_state_async were also byte-identical to each other apart from `using` vs `await using`.
     //
     // Kept here deliberately: the two DDL tests above (varchar primary key on mt_streams, storage
-    // creation), which are PostgreSQL storage layout and out of compliance scope; the
-    // sample_eventstore-configure-stream-identity doc region in the constructor; and
-    // store_on_multiple_streams_at_a_time below, which covers two streams in a single unit of work
-    // and has no compliance equivalent.
-
-    [Fact]
-    public async Task store_on_multiple_streams_at_a_time()
-    {
-        await using (var session = theStore.LightweightSession())
-        {
-            session.Events.Append("First", new MembersJoined(), new MembersJoined());
-            session.Events.Append("Second", new MembersJoined(), new MembersJoined(), new MembersJoined());
-            await session.SaveChangesAsync();
-        }
-
-        await using (var session = theStore.LightweightSession())
-        {
-            var state = await session.Events.FetchStreamStateAsync("First");
-            state.Key.ShouldBe("First");
-            state.Version.ShouldBe(2);
-
-            var state2 = await session.Events.FetchStreamStateAsync("Second");
-            state2.Key.ShouldBe("Second");
-            state2.Version.ShouldBe(3);
-        }
-    }
-
+    // creation), which are PostgreSQL storage layout and out of compliance scope; and the
+    // sample_eventstore-configure-stream-identity doc region in the constructor.
+    // store_on_multiple_streams_at_a_time moved to EventAppendCompliance
+    // (several_string_keyed_streams_commit_in_one_unit_of_work, jasperfx#1472).
 }

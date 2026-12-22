@@ -44,15 +44,9 @@ public class empty_stream_identity_is_not_a_wildcard: OneOffConfigurationsContex
         await theStore.BulkInsertEventsAsync([StreamAction.Start(theStore.Events, Guid.Empty, new DEvent(), new DEvent())]);
     }
 
-    [Fact]
-    public async Task fetching_the_empty_guid_reads_nothing_when_there_is_no_such_stream()
-    {
-        StoreOptions(_ => { });
-        await seedTwoStreams();
-
-        await using var query = theStore.QuerySession();
-        (await query.Events.FetchStreamAsync(Guid.Empty)).ShouldBeEmpty();
-    }
+    // The session reads, live folds and compaction of an empty identity, which need no Marten-only seam, moved to the
+    // shared StreamIdentityGuardCompliance (jasperfx#1472). What stays: the facts that seed a real Guid.Empty stream
+    // through the bulk insert path, and the batched reads, which the shared batch does not carry.
 
     [Fact]
     public async Task fetching_the_empty_guid_reads_only_that_stream()
@@ -80,72 +74,6 @@ public class empty_stream_identity_is_not_a_wildcard: OneOffConfigurationsContex
         await batch.Execute();
 
         (await fetch).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task aggregating_the_empty_guid_does_not_fold_the_whole_store()
-    {
-        StoreOptions(_ => { });
-        await seedTwoStreams();
-
-        await using var query = theStore.QuerySession();
-        (await query.Events.AggregateStreamAsync<Letters>(Guid.Empty)).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task fetching_the_latest_of_the_empty_guid_does_not_fold_the_whole_store()
-    {
-        // Letters has no projection registered here, so this is the live plan's own read
-        StoreOptions(_ => { });
-        await seedTwoStreams();
-
-        await using var session = theStore.LightweightSession();
-        (await session.Events.FetchLatest<Letters>(Guid.Empty)).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task compacting_the_empty_guid_is_refused()
-    {
-        StoreOptions(_ => { });
-        await seedTwoStreams();
-
-        await using var session = theStore.LightweightSession();
-
-        var ex = await Should.ThrowAsync<ArgumentOutOfRangeException>(
-            () => session.Events.CompactStreamAsync<Letters>(Guid.Empty));
-        ex.ParamName.ShouldBe("streamId");
-    }
-
-    /// <summary>
-    ///     The data loss itself, pinned on its own so that it reads as what it is rather than as a missing
-    ///     exception: whatever compacting <c>Guid.Empty</c> does, every other stream must come out of it whole.
-    /// </summary>
-    [Fact]
-    public async Task compacting_the_empty_guid_leaves_every_other_stream_alone()
-    {
-        StoreOptions(_ => { });
-        await seedTwoStreams();
-
-        await using (var session = theStore.LightweightSession())
-        {
-            try
-            {
-                await session.Events.CompactStreamAsync<Letters>(Guid.Empty);
-                await session.SaveChangesAsync();
-            }
-            catch (ArgumentOutOfRangeException)
-            {
-                // The refusal; what matters here is what is left afterwards
-            }
-        }
-
-        await using var query = theStore.QuerySession();
-
-        var first = await query.Events.FetchStreamAsync(_first);
-        first.Select(x => x.Data.GetType()).ShouldBe(new[] { typeof(AEvent), typeof(BEvent), typeof(AEvent) });
-
-        var second = await query.Events.FetchStreamAsync(_second);
-        second.Select(x => x.Data.GetType()).ShouldBe(new[] { typeof(AEvent), typeof(CEvent) });
     }
 
     [Fact]
@@ -189,18 +117,6 @@ public class empty_stream_identity_is_not_a_wildcard: OneOffConfigurationsContex
     [Theory]
     [InlineData("")]
     [InlineData(null)]
-    public async Task fetching_an_empty_or_null_key_reads_nothing(string? streamKey)
-    {
-        useStringIdentity();
-        await seedTwoKeyedStreams();
-
-        await using var query = theStore.QuerySession();
-        (await query.Events.FetchStreamAsync(streamKey!)).ShouldBeEmpty();
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData(null)]
     public async Task the_batched_fetch_of_an_empty_or_null_key_reads_nothing(string? streamKey)
     {
         useStringIdentity();
@@ -212,31 +128,6 @@ public class empty_stream_identity_is_not_a_wildcard: OneOffConfigurationsContex
         await batch.Execute();
 
         (await fetch).ShouldBeEmpty();
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData(null)]
-    public async Task aggregating_an_empty_or_null_key_does_not_fold_the_whole_store(string? streamKey)
-    {
-        useStringIdentity();
-        await seedTwoKeyedStreams();
-
-        await using var query = theStore.QuerySession();
-        (await query.Events.AggregateStreamAsync<KeyedLetters>(streamKey!)).ShouldBeNull();
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData(null)]
-    public async Task fetching_the_latest_of_an_empty_or_null_key_does_not_fold_the_whole_store(string? streamKey)
-    {
-        // KeyedLetters has no projection registered, so this is the live plan's own read
-        useStringIdentity();
-        await seedTwoKeyedStreams();
-
-        await using var session = theStore.LightweightSession();
-        (await session.Events.FetchLatest<KeyedLetters>(streamKey!)).ShouldBeNull();
     }
 
     [Theory]
@@ -280,36 +171,6 @@ public class empty_stream_identity_is_not_a_wildcard: OneOffConfigurationsContex
             await batch.Execute();
             await stream;
         });
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData(null)]
-    public async Task compacting_an_empty_or_null_key_is_refused_and_leaves_every_stream_alone(string? streamKey)
-    {
-        useStringIdentity();
-        await seedTwoKeyedStreams();
-
-        ArgumentOutOfRangeException? refusal = null;
-        await using (var session = theStore.LightweightSession())
-        {
-            try
-            {
-                await session.Events.CompactStreamAsync<LetterCountsByString>(streamKey!);
-                await session.SaveChangesAsync();
-            }
-            catch (ArgumentOutOfRangeException e)
-            {
-                refusal = e;
-            }
-        }
-
-        // What is left first, so that a regression reads as the data loss it is
-        await using var query = theStore.QuerySession();
-        (await query.Events.FetchStreamAsync("first")).Count.ShouldBe(3);
-        (await query.Events.FetchStreamAsync("second")).Count.ShouldBe(2);
-
-        refusal.ShouldNotBeNull().ParamName.ShouldBe("streamKey");
     }
 }
 

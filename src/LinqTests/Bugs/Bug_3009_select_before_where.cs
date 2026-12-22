@@ -19,27 +19,6 @@ public class Bug_3009_select_before_where: IntegrationContext
     protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(DocWithInner), typeof(Target), typeof(DocWithNested)];
 
     [Fact]
-    public async Task select_before_where_with_different_type()
-    {
-        var doc1 = new DocWithInner { Id = Guid.NewGuid(), Name = "one", Inner = new InnerDoc { Value = 10, Text = "low" } };
-        var doc2 = new DocWithInner { Id = Guid.NewGuid(), Name = "two", Inner = new InnerDoc { Value = 50, Text = "mid" } };
-        var doc3 = new DocWithInner { Id = Guid.NewGuid(), Name = "three", Inner = new InnerDoc { Value = 90, Text = "high" } };
-
-        theSession.Store(doc1, doc2, doc3);
-        await theSession.SaveChangesAsync();
-
-        // Select().Where() - the problematic ordering from GH-3009
-        var results = await theSession.Query<DocWithInner>()
-            .Select(x => x.Inner)
-            .Where(x => x.Value > 40)
-            .ToListAsync();
-
-        results.Count.ShouldBe(2);
-        results.ShouldContain(x => x.Value == 50);
-        results.ShouldContain(x => x.Value == 90);
-    }
-
-    [Fact]
     public async Task select_before_where_matches_where_before_select_different_type()
     {
         var doc1 = new DocWithInner { Id = Guid.NewGuid(), Name = "one", Inner = new InnerDoc { Value = 10, Text = "low" } };
