@@ -8,9 +8,9 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_931_duplicate_field_att_not_working_for_array_or_list: IntegrationContext
+public partial class duplicated_field_shared_store_regressions: IntegrationContext
 {
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_931_duplicate_field_att_not_working_for_array_or_list.can_create_for_array")]
     public void can_create_for_array()
     {
         var mapping = DocumentMapping.For<DupFieldAttTest>();
@@ -18,7 +18,7 @@ public class Bug_931_duplicate_field_att_not_working_for_array_or_list: Integrat
         table.HasColumn("array_tags").ShouldBeTrue();
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_931_duplicate_field_att_not_working_for_array_or_list.can_create_for_list")]
     public void can_create_for_list()
     {
         var mapping = DocumentMapping.For<DupFieldAttTest>();
@@ -26,9 +26,6 @@ public class Bug_931_duplicate_field_att_not_working_for_array_or_list: Integrat
         table.HasColumn("list_tags").ShouldBeTrue();
     }
 
-    public Bug_931_duplicate_field_att_not_working_for_array_or_list(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 }
 
 public class DupFieldAttTest

@@ -7,9 +7,9 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_673_multiple_version_assertions: IntegrationContext
+public partial class document_storage_shared_store_regressions: IntegrationContext
 {
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_673_multiple_version_assertions.replaces_the_max_version_assertion")]
     public async Task replaces_the_max_version_assertion()
     {
         var streamId = Guid.NewGuid();
@@ -34,7 +34,7 @@ public class Bug_673_multiple_version_assertions: IntegrationContext
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_673_multiple_version_assertions.replaces_the_max_version_assertion_for_string_identity")]
     public async Task replaces_the_max_version_assertion_for_string_identity()
     {
         UseStreamIdentity(StreamIdentity.AsString);
@@ -60,9 +60,6 @@ public class Bug_673_multiple_version_assertions: IntegrationContext
         }
     }
 
-    public Bug_673_multiple_version_assertions(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 }
 
 public class WhateverEvent

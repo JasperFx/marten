@@ -6,13 +6,14 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_1841_float_as_duplicated_field: IntegrationContext
+public partial class duplicated_field_shared_store_regressions: IntegrationContext
 {
-    public Bug_1841_float_as_duplicated_field(DefaultStoreFixture fixture): base(fixture)
+    public duplicated_field_shared_store_regressions(DefaultStoreFixture fixture): base(fixture)
     {
     }
 
-    [Fact]
+
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_1841_float_as_duplicated_field.let_it_work")]
     public async Task let_it_work()
     {
         var doc = new FloatValueDoc {Value = 123.45f};

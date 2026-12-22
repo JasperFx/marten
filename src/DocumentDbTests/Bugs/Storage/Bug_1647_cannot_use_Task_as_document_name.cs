@@ -6,13 +6,10 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs
 {
-    public class Bug_1647_cannot_use_Task_as_document_name : IntegrationContext
+    public partial class document_storage_shared_store_regressions: IntegrationContext
     {
-        public Bug_1647_cannot_use_Task_as_document_name(DefaultStoreFixture fixture) : base(fixture)
-        {
-        }
 
-        [Fact]
+        [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_1647_cannot_use_Task_as_document_name.save_and_load_okay")]
         public async System.Threading.Tasks.Task save_and_load_okay()
         {
             var task = new Marten.Testing.Weird.Task {Description = "this is important"};

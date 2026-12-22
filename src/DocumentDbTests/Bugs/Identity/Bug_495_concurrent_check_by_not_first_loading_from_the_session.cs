@@ -10,11 +10,8 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_495_concurrent_check_by_not_first_loading_from_the_session: IntegrationContext
+public partial class document_identity_shared_store_regressions: IntegrationContext
 {
-    public Bug_495_concurrent_check_by_not_first_loading_from_the_session(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
 
     [UseOptimisticConcurrency][DocumentAlias("foo")]
     public class Foo
@@ -23,7 +20,7 @@ public class Bug_495_concurrent_check_by_not_first_loading_from_the_session: Int
         public string Bar { get; set; }
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_495_concurrent_check_by_not_first_loading_from_the_session.cannot_overwrite_when_the_second_object_is_not_loaded_through_the_session_first")]
     public async Task cannot_overwrite_when_the_second_object_is_not_loaded_through_the_session_first()
     {
         var id = "foo/" + Guid.NewGuid().ToString("n");

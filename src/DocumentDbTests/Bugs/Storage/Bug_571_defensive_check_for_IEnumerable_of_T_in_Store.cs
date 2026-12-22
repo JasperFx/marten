@@ -8,18 +8,15 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_571_defensive_check_for_IEnumerable_of_T_in_Store: IntegrationContext
+public partial class document_storage_shared_store_regressions: IntegrationContext
 {
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_571_defensive_check_for_IEnumerable_of_T_in_Store.not_too_tight_in_the_validation")]
     public void not_too_tight_in_the_validation()
     {
         using var session = theStore.LightweightSession();
         session.Store(new DocHolder());
     }
 
-    public Bug_571_defensive_check_for_IEnumerable_of_T_in_Store(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 }
 
 public class DocHolder: IEnumerable<User>

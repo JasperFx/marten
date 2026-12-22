@@ -8,9 +8,9 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_2327_using_identity_extension_on_class_with_invalid_type_id_field : IntegrationContext
+public partial class document_identity_shared_store_regressions: IntegrationContext
 {
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_2327_using_identity_extension_on_class_with_invalid_type_id_field.can_override_the_identity_member_when_there_is_id_field_with_invalid_type")]
     public void can_override_the_identity_member_when_there_is_id_field_with_invalid_type()
     {
         Action action = () => StoreOptions(storeOptions =>
@@ -18,7 +18,7 @@ public class Bug_2327_using_identity_extension_on_class_with_invalid_type_id_fie
         action.ShouldNotThrow();
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_2327_using_identity_extension_on_class_with_invalid_type_id_field.should_not_set_id_member_property_when_new_value_has_invalid_type")]
     public void should_not_set_id_member_property_when_new_value_has_invalid_type()
     {
         Should.Throw<InvalidDocumentException>(() =>
@@ -35,6 +35,4 @@ public class Bug_2327_using_identity_extension_on_class_with_invalid_type_id_fie
         public Guid DocumentId { get; set; }
     }
 
-    public Bug_2327_using_identity_extension_on_class_with_invalid_type_id_field(DefaultStoreFixture fixture)
-        : base(fixture) { }
 }

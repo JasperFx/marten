@@ -9,13 +9,10 @@ using Xunit;
 
 namespace EventSourcingTests.Bugs;
 
-public class Bug_2289_tombstone_events_violate_seq_id_uniqueness : IntegrationContext
+public partial class appending_events_shared_store_regressions: IntegrationContext
 {
-    public Bug_2289_tombstone_events_violate_seq_id_uniqueness(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_2289_tombstone_events_violate_seq_id_uniqueness.ensure_tombstone_event_has_sequence_set")]
     public async Task ensure_tombstone_event_has_sequence_set()
     {
         var joined = new MembersJoined { Members = new string[] { "Rand", "Matt", "Perrin", "Thom" } };

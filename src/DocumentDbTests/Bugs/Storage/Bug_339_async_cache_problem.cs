@@ -6,9 +6,9 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_339_async_cache_problem: IntegrationContext
+public partial class document_storage_shared_store_regressions: IntegrationContext
 {
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_339_async_cache_problem.pending_with_dirty_checks_async")]
     public async Task pending_with_dirty_checks_async()
     {
         var user1 = new User();
@@ -26,7 +26,4 @@ public class Bug_339_async_cache_problem: IntegrationContext
         }
     }
 
-    public Bug_339_async_cache_problem(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 }

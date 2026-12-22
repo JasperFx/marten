@@ -5,13 +5,10 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_PR_2277_upsert_deleted_with_unique_key: IntegrationContext
+public partial class document_storage_shared_store_regressions: IntegrationContext
 {
-    public Bug_PR_2277_upsert_deleted_with_unique_key(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_PR_2277_upsert_deleted_with_unique_key.can_upsert_deleted_record_with_unique_key")]
     public async Task can_upsert_deleted_record_with_unique_key()
     {
         StoreOptions(_ =>
