@@ -98,6 +98,18 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
 
     public override bool SupportsPatchingByElementPredicate => true;
 
+    /// <summary>
+    /// jasperfx#1498 (JasperFx 3.37.0). A patch Remove() from an array member the stored document does not have
+    /// leaves the document unchanged, the member still absent (marten#6407).
+    /// </summary>
+    public override bool PatchRemoveLeavesAnAbsentMemberAbsent => true;
+
+    /// <summary>
+    /// JasperFx 3.37.0. The element-predicate Remove() honours RemoveAction: RemoveFirst (the default) takes the first
+    /// match, RemoveAll every match (marten#6406).
+    /// </summary>
+    public override bool PatchRemoveByPredicateHonoursRemoveAction => true;
+
     public override IPatchExpression<T> Patch<T>(IDocumentSessionOperations session, object id)
     {
         var operations = (IDocumentOperations)session;
