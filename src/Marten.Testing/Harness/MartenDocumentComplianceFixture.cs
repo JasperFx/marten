@@ -42,6 +42,12 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     public override IDocumentSessionFactory Sessions => _store;
 
     /// <summary>
+    /// jasperfx#1469: Marten's own type for an Update of a missing document, as document_updates.update_sad_path
+    /// asserts.
+    /// </summary>
+    public override Type NonExistentDocumentExceptionType => typeof(Marten.Exceptions.NonExistentDocumentException);
+
+    /// <summary>
     /// jasperfx#819 (#5393). Marten implements Guid optimistic concurrency through the IVersioned
     /// marker and <c>Schema.For&lt;T&gt;().UseOptimisticConcurrency(true)</c>, so
     /// GuidOptimisticConcurrencyCompliance runs rather than skips.
