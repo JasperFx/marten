@@ -7,6 +7,7 @@ using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using JasperFx.Events;
 using Marten.Events;
+using Marten.Events.Operations;
 using Marten.Exceptions;
 using Marten.Internal.Operations;
 using Marten.Services;
@@ -17,6 +18,15 @@ namespace Marten.Internal;
 internal class UnitOfWork: ISessionWorkTracker
 {
     private readonly List<Weasel.Storage.IStorageOperation> _eventOperations = new();
+
+    /// <summary>
+    ///     #6393: <c>TombstoneStream</c> deletes, kept apart from <see cref="_eventOperations" /> so they run after
+    ///     every append of the same save. The delete is queued when TombstoneStream is called, but the appends are only
+    ///     queued at SaveChangesAsync, so in one list an append to the tombstoned stream ran after the delete and put
+    ///     its events and DCB tags back. Polecat runs appends ahead of queued operations for the same reason.
+    /// </summary>
+    private readonly List<Weasel.Storage.IStorageOperation> _streamDeletions = new();
+
     private readonly List<Weasel.Storage.IStorageOperation> _operations = new();
     private readonly IMartenSession _parent;
 
@@ -58,6 +68,7 @@ internal class UnitOfWork: ISessionWorkTracker
     {
         _operations.Clear();
         _eventOperations.Clear();
+        _streamDeletions.Clear();
         _queuedDocuments?.Clear();
         Streams.Clear();
         _versionsPinnedForCommit.Clear();
@@ -102,7 +113,11 @@ internal class UnitOfWork: ISessionWorkTracker
             }
         }
 
-        if (operation.DocumentType == typeof(IEvent))
+        if (operation is DeleteStreamOperation)
+        {
+            _streamDeletions.Add(operation);
+        }
+        else if (operation.DocumentType == typeof(IEvent))
         {
             _eventOperations.Add(operation);
         }
@@ -122,11 +137,16 @@ internal class UnitOfWork: ISessionWorkTracker
     {
         get
         {
-            if (_eventOperations.Count == 0) return _operations;
-            if (_operations.Count == 0) return _eventOperations;
+            if (_streamDeletions.Count == 0)
+            {
+                if (_eventOperations.Count == 0) return _operations;
+                if (_operations.Count == 0) return _eventOperations;
+            }
 
-            var combined = new List<Weasel.Storage.IStorageOperation>(_eventOperations.Count + _operations.Count);
+            var combined = new List<Weasel.Storage.IStorageOperation>(
+                _eventOperations.Count + _streamDeletions.Count + _operations.Count);
             combined.AddRange(_eventOperations);
+            combined.AddRange(_streamDeletions);
             combined.AddRange(_operations);
             return combined;
         }
@@ -290,13 +310,15 @@ internal class UnitOfWork: ISessionWorkTracker
 
     public bool HasOutstandingWork()
     {
-        return _operations.Any() || Streams.Any(x => x.Events.Count > 0 || x.AlwaysEnforceConsistency) || _eventOperations.Any();
+        return _operations.Any() || Streams.Any(x => x.Events.Count > 0 || x.AlwaysEnforceConsistency) || _eventOperations.Any() ||
+               _streamDeletions.Any();
     }
 
     public void EjectAll()
     {
         _operations.Clear();
         _eventOperations.Clear();
+        _streamDeletions.Clear();
         _queuedDocuments?.Clear();
         Streams.Clear();
         _versionsPinnedForCommit.Clear();

@@ -96,20 +96,7 @@ public class hstore_single_tag_projection_compliance
     : SingleTagProjectionCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class hstore_dcb_tag_lifecycle_compliance
-    : DcbTagLifecycleCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6393: after Append and TombstoneStream of one stream in one save, its DCB tag stays queryable
-    private static readonly Dictionary<string, string> KnownGaps = new()
-    {
-        [nameof(an_append_to_the_tombstoned_stream_in_the_same_save_does_not_keep_the_tag)] = "marten#6393"
-    };
-
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(KnownGaps);
-    }
-}
+    : DcbTagLifecycleCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class hstore_dcb_conjoined_tenancy_compliance
     : DcbConjoinedTenancyCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
