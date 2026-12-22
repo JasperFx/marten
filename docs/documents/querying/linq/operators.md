@@ -135,8 +135,10 @@ public async Task contains_over_a_local_collection(IQuerySession session, Guid[]
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Operators/linq_operators_documentation_samples.cs#L80-L100' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_contains_over_a_local_collection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-The element type can be a string, a number, a `Guid` or an enum. With C# 14 on .NET 10, `ids.Contains(x.Id)` on an
-array binds to `MemoryExtensions.Contains()` instead of `Enumerable.Contains()`. Marten translates both.
+The element type can be a string, a number, a `Guid`, an enum, or a strong-typed identifier or other value type
+wrapping one of those. A collection of strong-typed identifiers is sent as an array of the values they wrap. With
+C# 14 on .NET 10, `ids.Contains(x.Id)` on an array binds to `MemoryExtensions.Contains()` instead of
+`Enumerable.Contains()`. Marten translates both.
 
 ### CompareTo() {#compareto}
 
@@ -356,6 +358,32 @@ public async Task count_after_take(IQuerySession session)
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Operators/linq_operators_documentation_samples.cs#L116-L122' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_count_after_take' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+`MinAsync()`, `MaxAsync()`, `SumAsync()` and `AverageAsync()` aggregate the rows on the page too, and ignore an
+`OrderBy()` that comes before them, since an ordering cannot change an aggregate.
+
+A `Where()`, an `OrderBy()`, a `Distinct()` or a predicate terminator such as `CountAsync(predicate)` or
+`AnyAsync(predicate)` written after `Take()` or `Skip()` applies to the page, as it does in LINQ to Objects. Marten
+selects the page first, as a common table expression, and runs the operators after the paging against it:
+
+```cs
+// The first five rows by Number, and then the ones among them with Number > 3
+var filtered = await session.Query<Target>()
+    .OrderBy(x => x.Number).Take(5)
+    .Where(x => x.Number > 3)
+    .ToListAsync();
+
+// The first four rows by Number, re-sorted by String. Rows tied on String keep the page's order.
+var resorted = await session.Query<Target>()
+    .OrderBy(x => x.Number).Take(4)
+    .OrderBy(x => x.String)
+    .ToListAsync();
+```
+
+Where Marten cannot apply operators after the paging to the page, for example when the paged query also projects
+with `Select()`, flattens with `SelectMany()` or groups with `GroupBy()` before the paging, it throws
+`BadLinqExpressionException` rather than apply them to the whole query. Two paging operators in a row,
+`Take(4).Take(8)`, still keep Marten's long-standing behavior where the later one wins.
+
 For paging with total counts, see [Paging](/documents/querying/linq/paging).
 
 ## GroupBy() {#groupby}
@@ -458,8 +486,9 @@ The following aggregate methods are supported within GroupBy projections:
 
 `Count(predicate)` and `LongCount(predicate)` use the same predicate translation as
 document `Where()` clauses, including nullable comparisons, duplicated fields, compound
-predicates, and bound parameters. Predicates that query a child collection, such as `x.Tags.Any(...)`, are not
-supported.
+predicates, and bound parameters. That holds in the `Select()` and in a `HAVING` filter alike, so
+`.Where(g => g.Count(x => x.Number > 30) >= 1)` keeps only the groups with at least one such row. Predicates that
+query a child collection, such as `x.Tags.Any(...)`, are not supported.
 
 ### Ordering and Paging Groups {#ordering-and-paging-groups}
 
@@ -494,6 +523,28 @@ public async Task group_by_ordering_and_paging(IQuerySession session)
 
 An ordering key must be something the projection selected. Ordering by a member the `Select()` left out throws
 `BadLinqExpressionException`.
+
+An `OrderBy()` placed between the `GroupBy()` and the `Select()` orders the groups by their key, a member of a
+composite key, or an aggregate of the group:
+
+```cs
+// The keys in alphabetical order
+var keys = await session.Query<Target>()
+    .GroupBy(x => x.Color)
+    .OrderBy(g => g.Key)
+    .Select(g => g.Key)
+    .ToListAsync();
+
+// The biggest group first
+var biggestFirst = await session.Query<Target>()
+    .GroupBy(x => x.Color)
+    .OrderByDescending(g => g.Count())
+    .Select(g => new { Color = g.Key, Count = g.Count() })
+    .ToListAsync();
+```
+
+When there is an ordering after the `Select()` as well, that one decides the order, and the ordering before the
+`Select()` breaks its ties.
 
 ### Counting Groups {#counting-groups}
 

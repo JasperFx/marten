@@ -79,6 +79,27 @@ internal partial class LinqQueryParser: ExpressionVisitor, ILinqQuery
 
     public CollectionUsage CurrentUsage { get; private set; }
 
+    /// <summary>
+    ///     marten#6386: the usage a <c>Take()</c> or <c>Skip()</c> pages. Operators arrive outermost first, so anything
+    ///     already on the current usage was written after the paging and applies to the page. Those stay where they
+    ///     are, marked <see cref="CollectionUsage.AppliesToPage" />, and the paging and everything before it start a
+    ///     new usage that is compiled to a CTE of the page.
+    /// </summary>
+    internal CollectionUsage UsageForPaging(MethodCallExpression expression)
+    {
+        var usage = CollectionUsageFor(expression);
+        var index = _collectionUsages.IndexOf(usage);
+        var downstream = index >= 0 && index + 1 < _collectionUsages.Count ? _collectionUsages[index + 1] : null;
+
+        if (!usage.HasOperatorsThatApplyToAPage(downstream))
+        {
+            return usage;
+        }
+
+        usage.AppliesToPage = true;
+        return StartNewCollectionUsageFor(expression);
+    }
+
     public IEnumerable<Type> DocumentTypes()
     {
         if (_collectionUsages.Any())

@@ -298,6 +298,26 @@ public async Task operators_after_select(IQuerySession session)
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/projections_documentation_samples.cs#L91-L106' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_operators_after_select' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+`Where()` after a `Select()` into an anonymous type or an object initializer filters on the members the projection
+sets, nested ones included. A predicate terminator such as `CountAsync(predicate)` or `AnyAsync(predicate)` does
+the same:
+
+```cs
+var expensive = await session.Query<Target>()
+    .Select(x => new { Name = x.String, Price = x.Number })
+    .Where(y => y.Price > 100)
+    .ToListAsync();
+
+var count = await session.Query<Target>()
+    .Select(x => new TargetSummary { Name = x.String })
+    .CountAsync(y => y.Name == "Red");
+```
+
+A `Where()` that Marten cannot read back to the document, such as one over a projection built with a constructor
+(`new Summary(x.String, x.Number)`), over the projected object itself, or over a member the projection does not set,
+throws `BadLinqExpressionException`. Earlier versions of Marten ignored such a `Where()` and returned every row.
+Filter before the `Select()` in those cases.
+
 `OrderBy()` after a `Select()` into an anonymous type, a DTO or another document throws
 `BadLinqExpressionException`. Order the documents before the `Select()` instead.
 

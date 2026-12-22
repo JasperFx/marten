@@ -34,6 +34,29 @@ public partial class CollectionUsage
     public GroupByData? GroupByData { get; set; }
 
 
+    /// <summary>
+    ///     marten#6386: this usage holds operators written after a <c>Take()</c>/<c>Skip()</c>, which apply to the page
+    ///     its upstream usage selects rather than to the whole query. The page is compiled to a CTE first, and this
+    ///     usage is compiled over it.
+    /// </summary>
+    internal bool AppliesToPage { get; set; }
+
+    /// <summary>
+    ///     marten#6386: does a <c>Take()</c>/<c>Skip()</c> parsed now (operators arrive outermost first) have operators
+    ///     after it that read its page -- a filter, an ordering, a Distinct or a predicate terminator? A Distinct()
+    ///     after a projection of the page counts too.
+    /// </summary>
+    internal bool HasOperatorsThatApplyToAPage(CollectionUsage? downstream)
+    {
+        if (WhereExpressions.Count > 0 || OrderingExpressions.Count > 0 || IsDistinct || DistinctByExpression != null)
+        {
+            return true;
+        }
+
+        return SelectExpression != null && downstream != null &&
+               (downstream.IsDistinct || downstream.DistinctByExpression != null);
+    }
+
     public void WriteLimit(int limit)
     {
         _limit ??= limit; // don't overwrite

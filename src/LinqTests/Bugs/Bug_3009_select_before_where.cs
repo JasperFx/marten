@@ -168,6 +168,89 @@ public class Bug_3009_select_before_where: IntegrationContext
         results[0].Value.ShouldBe(50);
     }
 
+    private async Task storeThreeAsync()
+    {
+        theSession.Store(
+            new DocWithInner { Id = Guid.NewGuid(), Name = "one", Inner = new InnerDoc { Value = 10, Text = "alpha" } },
+            new DocWithInner { Id = Guid.NewGuid(), Name = "two", Inner = new InnerDoc { Value = 50, Text = "beta" } },
+            new DocWithInner { Id = Guid.NewGuid(), Name = "three", Inner = new InnerDoc { Value = 90, Text = "gamma" } });
+        await theSession.SaveChangesAsync();
+    }
+
+    // marten#6389: a Where() after an anonymous-type projection was ignored and every row came back
+    [Fact]
+    public async Task where_after_an_anonymous_projection()
+    {
+        await storeThreeAsync();
+
+        var rows = await theSession.Query<DocWithInner>()
+            .Select(x => new { N = x.Name, V = x.Inner.Value })
+            .Where(y => y.V > 40 && y.N != "three")
+            .ToListAsync();
+
+        rows.Single().N.ShouldBe("two");
+
+        var nested = await theSession.Query<DocWithInner>()
+            .Select(x => new { Outer = new { x.Inner, Label = x.Name } })
+            .Where(y => y.Outer.Inner.Text == "gamma" && y.Outer.Label == "three")
+            .ToListAsync();
+
+        nested.Single().Outer.Inner.Value.ShouldBe(90);
+    }
+
+    // marten#6389
+    [Fact]
+    public async Task where_after_an_object_initializer_projection()
+    {
+        await storeThreeAsync();
+
+        var rows = await theSession.Query<DocWithInner>()
+            .Select(x => new NameAndValue { Name = x.Name, Value = x.Inner.Value })
+            .Where(y => y.Value < 60)
+            .ToListAsync();
+
+        rows.Select(x => x.Name).OrderBy(x => x).ShouldBe(["one", "two"]);
+    }
+
+    // marten#6389
+    [Fact]
+    public async Task predicate_terminators_after_an_anonymous_projection()
+    {
+        await storeThreeAsync();
+
+        var query = theSession.Query<DocWithInner>().Select(x => new { N = x.Name, V = x.Inner.Value });
+
+        (await query.CountAsync(y => y.V > 40)).ShouldBe(2);
+        (await query.AnyAsync(y => y.N == "nobody")).ShouldBeFalse();
+        (await query.Where(y => y.N == "one").SingleAsync()).V.ShouldBe(10);
+    }
+
+    // marten#6389: a Where() Marten cannot read back to the document is refused rather than dropped
+    [Fact]
+    public async Task untranslatable_where_after_a_projection_is_refused()
+    {
+        await storeThreeAsync();
+
+        // A constructor projection has no member to read back to
+        await Should.ThrowAsync<JasperFx.BadLinqExpressionException>(() => theSession.Query<DocWithInner>()
+            .Select(x => new NameAndValueRecord(x.Name, x.Inner.Value))
+            .Where(y => y.Value > 40)
+            .ToListAsync());
+
+        // A member the object initializer does not set
+        await Should.ThrowAsync<JasperFx.BadLinqExpressionException>(() => theSession.Query<DocWithInner>()
+            .Select(x => new NameAndValue { Name = x.Name })
+            .Where(y => y.Value > 40)
+            .ToListAsync());
+
+        // marten#6386: a Where() after a page of a projection cannot be applied to that page
+        await Should.ThrowAsync<JasperFx.BadLinqExpressionException>(() => theSession.Query<DocWithInner>()
+            .Select(x => new { N = x.Name, V = x.Inner.Value })
+            .Take(2)
+            .Where(y => y.V > 40)
+            .ToListAsync());
+    }
+
     [Fact]
     public async Task select_deep_member_before_where()
     {
@@ -201,6 +284,14 @@ public class Bug_3009_select_before_where: IntegrationContext
         results[0].Label.ShouldBe("b");
     }
 }
+
+public class NameAndValue
+{
+    public string Name { get; set; }
+    public int Value { get; set; }
+}
+
+public record NameAndValueRecord(string Name, int Value);
 
 public class DocWithInner
 {

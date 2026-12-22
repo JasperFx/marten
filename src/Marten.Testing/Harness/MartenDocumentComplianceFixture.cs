@@ -253,7 +253,6 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     //   LinqFollowsCSharpNullSemantics -- != and negated comparisons on nullable numbers and strings drop the null
     //                                    rows (SQL semantics); only a nullable bool keeps them (marten#6391, a design decision)
     //   SupportsDatePartMembers       -- DateTime.Year and friends are not translated (marten#6390)
-    //   SupportsOperatorsAfterPaging  -- Where/OrderBy/Distinct after Take/Skip apply before the paging (marten#6386)
     //   SupportsSelectManyResultSelectors -- SelectMany(collection, resultSelector) is refused (marten#6390)
     public override bool SupportsLinqTerminators => true;
 
@@ -278,6 +277,9 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     public override bool SupportsComputedAggregateSelectors => true;
 
     public override bool SupportsAggregatesOverJoins => true;
+
+    /// <summary>marten#6386: a Where, OrderBy, Distinct or predicate terminator after Take/Skip applies to the page.</summary>
+    public override bool SupportsOperatorsAfterPaging => true;
 
     /// <summary>marten#6387: Sum/Min/Max/Average drop an ordering, and aggregate a CTE of a page.</summary>
     public override bool SupportsAggregatesOverOrderedOrPagedQueries => true;

@@ -33,12 +33,32 @@ public partial class CollectionUsage
     public Statement BuildTopStatement(IStorageSession session, IQueryableMemberCollection collection,
         ILinqDocumentStorage storage, QueryStatistics? statistics)
     {
+        return buildTopStatement(session, collection, storage, statistics, null);
+    }
+
+    /// <param name="page">
+    ///     marten#6386: the CTE of the page this usage's operators apply to, when they were written after a
+    ///     <c>Take()</c>/<c>Skip()</c>; null for the documents themselves
+    /// </param>
+    private Statement buildTopStatement(IStorageSession session, IQueryableMemberCollection collection,
+        ILinqDocumentStorage storage, QueryStatistics? statistics, SelectorStatement? page)
+    {
         Statement top;
 
         var statement = new SelectorStatement
         {
-            SelectClause = storage, Limit = _limit, Offset = _offset, IsDistinct = IsDistinct
+            SelectClause = page == null
+                ? storage
+                : new DuplicatedFieldSelectClause(page.ExportName, string.Empty, storage.SelectFields(),
+                    storage.SelectedType, storage),
+            Limit = _limit, Offset = _offset, IsDistinct = IsDistinct
         };
+
+        if (page != null)
+        {
+            page.AddToEnd(statement);
+            WasCompiledOverAPage = true;
+        }
 
         top = statement;
 
@@ -47,7 +67,20 @@ public partial class CollectionUsage
             statement.Ordering.Expressions.Add(ordering.BuildFragment(collection));
         }
 
-        statement.ParseWhereClause(WhereExpressions, session, collection, storage);
+        if (page != null && keepsThePageOrder())
+        {
+            // LINQ's sort is stable and a filter keeps the order of what it filters, so the page's own ordering
+            // breaks the ties of an ordering written after it, and orders the rows when there is none
+            statement.Ordering.Expressions.AddRange(page.Ordering.Expressions);
+        }
+
+        // The page has already applied the storage's tenancy, soft-delete and sub-class filters
+        statement.ParseWhereClause(WhereExpressions, session, collection, page == null ? storage : null);
+
+        if (Inner is { AppliesToPage: true } overThePage)
+        {
+            return compilePage(session, collection, storage, statistics, statement, overThePage);
+        }
 
         // If this is a GroupBy query, handle it separately
         if (GroupByData != null)
@@ -138,6 +171,8 @@ public partial class CollectionUsage
 
             if (Inner != null)
             {
+                assertNoFilterIsDroppedAfterTheProjection();
+
                 Inner.CompileAsChild(this);
 
                 IsAny = IsAny || Inner.IsAny;
@@ -172,6 +207,74 @@ public partial class CollectionUsage
         }
 
         return statement.Top();
+    }
+
+    /// <summary>
+    /// marten#6386: turn this usage's statement -- the operators up to and including a <c>Take()</c>/<c>Skip()</c> --
+    /// into a CTE of the page, keeping the ordering that decides it, then compile the operators written after the
+    /// paging over that CTE.
+    /// </summary>
+    private Statement compilePage(IStorageSession session, IQueryableMemberCollection collection,
+        ILinqDocumentStorage storage, QueryStatistics? statistics, SelectorStatement statement,
+        CollectionUsage overThePage)
+    {
+        if (SelectExpression != null || SelectMany != null || GroupByData != null || GroupJoinData != null ||
+            Includes.Any() || IsDistinct || DistinctByExpression != null || SingleValueMode.HasValue || IsAny)
+        {
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
+                "Marten cannot translate operators applied after a Take() or Skip() here: the paged query before " +
+                "them also projects, flattens, groups, joins, includes or de-duplicates its rows. Apply the " +
+                "Where(), OrderBy() or Distinct() before the paging, or materialize the page with ToListAsync() and " +
+                "continue in memory.");
+        }
+
+        // d.* so the operators after the paging can read any column the table has (duplicated fields too)
+        statement.SelectClause = new NewScalarStringSelectClause("d.*", statement.SelectClause.FromObject);
+        statement.ConvertToCommonTableExpression(session);
+
+        return overThePage.buildTopStatement(session, collection, storage, statistics, statement);
+    }
+
+    /// <summary>
+    /// marten#6389: a Where() (or a predicate terminator such as Count(predicate)) after a projection that the
+    /// Select() could not hoist onto the documents has no translation here, and used to be dropped, so every row came
+    /// back. Refuse it instead.
+    /// </summary>
+    private void assertNoFilterIsDroppedAfterTheProjection()
+    {
+        if (Inner == null || SelectMany != null || GroupJoinData != null || Inner.SelectMany != null ||
+            Inner.SelectManyCallExpression != null || Inner.GroupJoinData != null || Inner.GroupByData != null)
+        {
+            return;
+        }
+
+        if (Inner.WhereExpressions.Any())
+        {
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
+                $"Marten cannot translate the Where() '{Inner.WhereExpressions[0]}' applied after the projection " +
+                $"'{SelectExpression}'. Filter on members of an anonymous type or of an object initializer the " +
+                "projection sets, or on the projected member itself, or apply the Where() before the Select().");
+        }
+    }
+
+    /// <summary>
+    /// marten#6386: an ordering carried over from the page is only valid where PostgreSQL lets the statement order
+    /// by a column it does not select: not under a Distinct(), a DistinctBy() or a GroupBy()
+    /// </summary>
+    private bool keepsThePageOrder()
+    {
+        for (var usage = this; usage != null; usage = usage.Inner)
+        {
+            if (usage.IsDistinct || usage.DistinctByExpression != null || usage.GroupByData != null ||
+                usage.SelectMany != null || usage.GroupJoinData != null)
+            {
+                return false;
+            }
+
+            if (usage.Inner is { AppliesToPage: true }) break;
+        }
+
+        return true;
     }
 
     private static BadLinqExpressionException cannotTranslateComputed(Expression projection, string reason,
@@ -1449,7 +1552,14 @@ public partial class CollectionUsage
     internal void ResetCompilation()
     {
         _hasCompiledMany = false;
+        WasCompiledOverAPage = false;
     }
+
+    /// <summary>
+    ///     marten#6386: set when a usage that <see cref="AppliesToPage" /> was compiled over the CTE of its page. One
+    ///     that was not would have its operators dropped, so the query is refused instead.
+    /// </summary>
+    internal bool WasCompiledOverAPage { get; private set; }
 
     /// <summary>
     /// #5928: when the statement a SelectMany() flattens is paged -- a Take() and/or Skip() before the
