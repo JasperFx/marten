@@ -64,7 +64,7 @@ internal class MemoryExtensionsContains: IMethodCallParser
                     EnumMemberNames.RendererFor(serializer, collectionMember.MemberType));
             }
 
-            return new IsOneOfFilter(collectionMember, new CommandParameter(constant.Value));
+            return IsOneOfFilter.ForCapturedValues(collectionMember, constant.Value!);
         }
 
         if (memberCollection.MemberFor(collectionExpression) is not ICollectionMember collection)

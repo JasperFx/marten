@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
@@ -57,6 +58,44 @@ internal class IsOneOf: IMethodCallParser
 
 internal class IsOneOfFilter: ISqlFragment
 {
+    /// <summary>
+    ///     marten#6382: <c>member = ANY(?)</c> for a captured collection of values. A collection of strong-typed ids
+    ///     or other value types is bound as an array of the wrapped values, the way <c>IsOneOf()</c> already binds it;
+    ///     Npgsql has no mapping for an array of the wrapper type itself and threw InvalidCastException. The three
+    ///     Contains() parsers (one per binding the C# compiler can pick) all come through here.
+    /// </summary>
+    internal static ISqlFragment ForCapturedValues(IQueryableMember member, object values)
+    {
+        var valueTypeInterface = member.GetType().GetInterfaces().FirstOrDefault(x =>
+            x.IsGenericType && x.GetGenericTypeDefinition() == typeof(IValueTypeMember<,>));
+
+        if (valueTypeInterface != null)
+        {
+            var outer = valueTypeInterface.GetGenericArguments()[0];
+            var element = elementTypeOf(values.GetType());
+
+            // Only a collection of the wrapper itself is unwrapped. A collection of the inner values is bound as is.
+            if (element != null && (Nullable.GetUnderlyingType(element) ?? element) == outer)
+            {
+                var unwrappedValues = values.UnwrapIEnumerableOfNullables();
+                var converted = member.CallGenericInterfaceMethod(typeof(IValueTypeMember<,>),
+                    "ConvertFromWrapperArray", unwrappedValues);
+                return new IsOneOfFilter(member, new CommandParameter(converted));
+            }
+        }
+
+        return new IsOneOfFilter(member, new CommandParameter(values));
+    }
+
+    private static Type? elementTypeOf(Type collectionType)
+    {
+        if (collectionType.IsArray) return collectionType.GetElementType();
+
+        return collectionType.GetInterfaces()
+            .FirstOrDefault(x => x.IsGenericType && x.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            ?.GetGenericArguments()[0];
+    }
+
     private readonly ISqlFragment _member;
     private readonly CommandParameter _parameter;
 

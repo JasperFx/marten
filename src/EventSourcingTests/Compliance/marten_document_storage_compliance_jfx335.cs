@@ -41,21 +41,7 @@ public class patching_compliance: PatchingCompliance<MartenDocumentComplianceFix
 /// check_exists_with_strong_typed_ids stay: Marten has a separate path for nullable ids.
 /// </summary>
 [Collection(DocumentComplianceCollection.Name)]
-public class strong_typed_document_id_compliance: StrongTypedDocumentIdCompliance<MartenDocumentComplianceFixture>
-{
-    // marten#6382: Contains over an array of int- or string-backed strong-typed ids throws InvalidCastException
-    private static readonly Dictionary<string, string> KnownGaps = new()
-    {
-        [nameof(an_int_backed_identity_in_a_captured_collection)] = "marten#6382",
-        [nameof(a_string_backed_identity_in_a_captured_collection)] = "marten#6382"
-    };
-
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(KnownGaps);
-    }
-}
+public class strong_typed_document_id_compliance: StrongTypedDocumentIdCompliance<MartenDocumentComplianceFixture>;
 
 /// <summary>jasperfx#1471. Overlaps CombGuidIdGenerationTests and hilo_tests.</summary>
 [Collection(DocumentComplianceCollection.Name)]

@@ -73,7 +73,7 @@ internal class EnumerableContains: IMethodCallParser
                     EnumMemberNames.RendererFor(serializer, collectionMember.MemberType));
             }
 
-            return new IsOneOfFilter(collectionMember, new CommandParameter(constant.Value));
+            return IsOneOfFilter.ForCapturedValues(collectionMember, constant.Value!);
         }
 
         // Not sure why it did this: memberCollection as ICollectionMember ??
@@ -135,6 +135,12 @@ internal class HashSetEnumerableContains: IMethodCallParser
                     serializer.EnumStorage,
                     collectionMember.TypedLocator,
                     EnumMemberNames.RendererFor(serializer, collectionMember.MemberType));
+            }
+
+            // marten#6382: a HashSet of strong-typed ids binds the wrapped values, like the array and List shapes
+            if (collectionMember is IValueTypeMember)
+            {
+                return IsOneOfFilter.ForCapturedValues(collectionMember, correctToArray(constant.Value!));
             }
 
             return new WhereFragment($"{collectionMember.TypedLocator} = ANY(?)", correctToArray(constant.Value!));
