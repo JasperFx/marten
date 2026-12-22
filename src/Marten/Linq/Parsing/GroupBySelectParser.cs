@@ -281,9 +281,13 @@ internal class GroupBySelectParser: ExpressionVisitor
         LambdaExpression keySelector,
         Dictionary<string, IQueryableMember> keyMembers,
         IQueryableMember simpleKeyMember,
-        bool isCompositeKey)
+        bool isCompositeKey,
+        StoreOptions options)
     {
-        var resolver = new HavingExpressionResolver(collection, keySelector, keyMembers, simpleKeyMember, isCompositeKey);
+        var resolver = new HavingExpressionResolver(collection, keySelector, keyMembers, simpleKeyMember, isCompositeKey)
+        {
+            Options = options
+        };
         return resolver.Resolve(expression);
     }
 
@@ -519,6 +523,57 @@ internal class HavingExpressionResolver
         _isCompositeKey = isCompositeKey;
     }
 
+    /// <summary>
+    ///     marten#6388: the store's options, for translating the predicate of a filtered count
+    /// </summary>
+    public StoreOptions Options { get; init; }
+
+    /// <summary>
+    ///     marten#6388: the ORDER BY for an ordering of the groups placed before the <c>Select()</c> --
+    ///     <c>OrderBy(g =&gt; g.Key)</c>, <c>OrderByDescending(g =&gt; g.Count())</c> -- over the key or an aggregate of the
+    ///     group. It used to be dropped, so the groups came back in whatever order PostgreSQL produced.
+    /// </summary>
+    public ISqlFragment ResolveOrdering(Ordering ordering)
+    {
+        var body = ordering.Expression;
+        while (body is UnaryExpression { NodeType: ExpressionType.Quote or ExpressionType.Convert } unary)
+        {
+            body = unary.Operand;
+        }
+
+        if (body is LambdaExpression lambda)
+        {
+            body = lambda.Body;
+        }
+
+        while (body is UnaryExpression { NodeType: ExpressionType.Convert } conversion)
+        {
+            body = conversion.Operand;
+        }
+
+        // g.Key over a simple key, and g.Key.Member over a composite one, order themselves
+        if (body is MemberExpression { Member.Name: "Key", Expression: ParameterExpression } && !_isCompositeKey)
+        {
+            return new LiteralOrdering(_simpleKeyMember.BuildOrderingExpression(ordering, ordering.CasingRule));
+        }
+
+        if (body is MemberExpression { Expression: MemberExpression { Member.Name: "Key", Expression: ParameterExpression } }
+                keyMember && _isCompositeKey && _keyMembers.TryGetValue(keyMember.Member.Name, out var member))
+        {
+            return new LiteralOrdering(member.BuildOrderingExpression(ordering, ordering.CasingRule));
+        }
+
+        if (body is MethodCallExpression method)
+        {
+            var operand = ResolveOperand(method);
+            return new HavingOrderingFragment(operand, ordering.Direction == OrderingDirection.Desc);
+        }
+
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
+            $"Marten cannot translate the ordering '{body}' of the groups before the Select(). Order by the key " +
+            "or an aggregate of the group, or order by a member of the projection after the Select().");
+    }
+
     public ISqlFragment Resolve(Expression expression)
     {
         if (expression is BinaryExpression binary)
@@ -567,6 +622,14 @@ internal class HavingExpressionResolver
 
     private HavingOperand ResolveOperand(Expression expr)
     {
+        // marten#6388: a filtered count, g.Count(x => x.Number > 30), counts only the rows its predicate matches.
+        // The predicate used to be ignored, so the HAVING compared count(*) and filtered nothing.
+        if (expr is MethodCallExpression { Method.Name: "Count" or "LongCount", Arguments.Count: 2 } filtered)
+        {
+            return HavingOperand.ForFragment(new GroupBySqlFragment("count(*) filter (where ",
+                resolveCountPredicate(filtered), ")"));
+        }
+
         // Aggregate call: g.Count(), g.Sum(x => x.Number)
         if (expr is MethodCallExpression method)
         {
@@ -601,6 +664,29 @@ internal class HavingExpressionResolver
 
         throw Marten.Exceptions.MartenErrorReference.BadLinq(
             $"Unsupported expression type '{expr.NodeType}' in GroupBy HAVING clause");
+    }
+
+    private ISqlFragment resolveCountPredicate(MethodCallExpression count)
+    {
+        var lambda = ExtractLambda(count.Arguments[1]);
+        if (lambda == null || Options == null)
+        {
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
+                $"Marten cannot translate the filtered count '{count}' in a GroupBy HAVING clause");
+        }
+
+        var holder = new ChildCollectionWhereClause();
+        new WhereClauseParser(Options, _collection, holder).Visit(lambda.Body);
+        var fragment = holder.Fragment ?? throw Marten.Exceptions.MartenErrorReference.BadLinq(
+            $"Unsupported predicate '{lambda.Body}' in a GroupBy HAVING clause");
+
+        if (GroupBySqlFragment.EnumerateFragments(fragment).OfType<ISubQueryFilter>().Any())
+        {
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
+                "Sub Query filters are not supported in GroupBy aggregate predicates");
+        }
+
+        return fragment;
     }
 
     private string ResolveAggregateCall(MethodCallExpression node)
@@ -647,12 +733,18 @@ internal class HavingExpressionResolver
 /// </remarks>
 internal readonly struct HavingOperand
 {
-    private HavingOperand(string? sql, object? value, bool isValue)
+    private HavingOperand(string? sql, object? value, bool isValue, ISqlFragment? fragment = null)
     {
         Sql = sql;
         Value = value;
         IsValue = isValue;
+        Fragment = fragment;
     }
+
+    /// <summary>marten#6388: SQL with parameters of its own, the predicate of a filtered count</summary>
+    internal ISqlFragment? Fragment { get; }
+
+    internal static HavingOperand ForFragment(ISqlFragment fragment) => new(null, null, false, fragment);
 
     internal string? Sql { get; }
     internal object? Value { get; }
@@ -666,6 +758,12 @@ internal readonly struct HavingOperand
 
     internal void Apply(ICommandBuilder builder)
     {
+        if (Fragment != null)
+        {
+            Fragment.Apply(builder);
+            return;
+        }
+
         if (!IsValue)
         {
             builder.Append(Sql!);
@@ -704,6 +802,25 @@ internal class HavingComparisonFragment: ISqlFragment
         builder.Append(_op);
         builder.Append(" ");
         _right.Apply(builder);
+    }
+}
+
+/// <summary>marten#6388: an ORDER BY key over an aggregate of the group</summary>
+internal class HavingOrderingFragment: ISqlFragment
+{
+    private readonly HavingOperand _operand;
+    private readonly bool _descending;
+
+    public HavingOrderingFragment(HavingOperand operand, bool descending)
+    {
+        _operand = operand;
+        _descending = descending;
+    }
+
+    public void Apply(ICommandBuilder builder)
+    {
+        _operand.Apply(builder);
+        if (_descending) builder.Append(" desc");
     }
 }
 

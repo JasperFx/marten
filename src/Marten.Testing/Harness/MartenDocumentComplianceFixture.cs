@@ -255,8 +255,6 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     //   SupportsDatePartMembers       -- DateTime.Year and friends are not translated (marten#6390)
     //   SupportsOperatorsAfterPaging  -- Where/OrderBy/Distinct after Take/Skip apply before the paging (marten#6386)
     //   SupportsSelectManyResultSelectors -- SelectMany(collection, resultSelector) is refused (marten#6390)
-    //   SupportsOrderingGroupsBeforeTheSelect -- GroupBy(..).OrderBy(g => g.Key).Select(..) ignores the ordering (marten#6388)
-    //   SupportsCountPredicatesInHaving -- .Where(g => g.Count(pred) >= 1) after GroupBy filters nothing (marten#6388)
     public override bool SupportsLinqTerminators => true;
 
     public override ComplianceLinqTerminators LinqTerminators { get; } = new MartenLinqTerminators();
@@ -283,6 +281,12 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
 
     /// <summary>marten#6387: Sum/Min/Max/Average drop an ordering, and aggregate a CTE of a page.</summary>
     public override bool SupportsAggregatesOverOrderedOrPagedQueries => true;
+
+    /// <summary>marten#6388: an OrderBy between GroupBy and Select orders the groups.</summary>
+    public override bool SupportsOrderingGroupsBeforeTheSelect => true;
+
+    /// <summary>marten#6388: a filtered Count(predicate) in a HAVING filters the groups.</summary>
+    public override bool SupportsCountPredicatesInHaving => true;
 
     /// <summary>
     /// Marten's own asynchronous terminators, called through <see cref="QueryableExtensions" /> by name so the shared

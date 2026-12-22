@@ -1292,8 +1292,10 @@ public partial class CollectionUsage
                 SelectClauseResolvers.SelectData(resultType, statement.SelectClause.FromObject, parser.NewObject);
         }
 
-        // Process HAVING from the grouping usage's WhereExpressions
-        if (groupingUsage.WhereExpressions.Any())
+        // Process HAVING from the grouping usage's WhereExpressions. marten#6388: an ordering of the groups placed
+        // before the Select() reads the key or an aggregate the same way, so it uses the same resolver.
+        HavingExpressionResolver? groupResolver = null;
+        if (groupingUsage.WhereExpressions.Any() || groupingUsage.OrderingExpressions.Any())
         {
             // Build key member dictionaries for the HAVING resolver
             var keyMembers = new Dictionary<string, IQueryableMember>();
@@ -1319,9 +1321,13 @@ public partial class CollectionUsage
             foreach (var whereExpr in groupingUsage.WhereExpressions)
             {
                 var havingFragment = GroupBySelectParser.ResolveHavingFragment(
-                    whereExpr, collection, groupBy.KeySelector, keyMembers, simpleKeyMember, isCompositeKey);
+                    whereExpr, collection, groupBy.KeySelector, keyMembers, simpleKeyMember, isCompositeKey,
+                    _options);
                 statement.HavingClauses.Add(havingFragment);
             }
+
+            groupResolver = new HavingExpressionResolver(collection, groupBy.KeySelector, keyMembers,
+                simpleKeyMember, isCompositeKey) { Options = _options };
         }
 
         // Transfer single-value operators applied directly on the grouping usage
@@ -1358,6 +1364,16 @@ public partial class CollectionUsage
             if (downstream.IsAny)
             {
                 IsAny = true;
+            }
+        }
+
+        // marten#6388: an ordering of the groups before the Select(). LINQ's sort is stable, so it only breaks the ties
+        // an ordering after the Select() leaves, and its keys go after that ordering's.
+        if (groupResolver != null)
+        {
+            foreach (var ordering in groupingUsage.OrderingExpressions)
+            {
+                statement.Ordering.Expressions.Add(groupResolver.ResolveOrdering(ordering));
             }
         }
 
