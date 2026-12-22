@@ -8,9 +8,9 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_654_document_session_delete_Tests: IntegrationContext
+public partial class document_storage_shared_store_regressions: IntegrationContext
 {
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_654_document_session_delete_Tests.upsert_then_delete_should_delete")]
     public async Task upsert_then_delete_should_delete()
     {
         var issue = new Issue { Id = Guid.NewGuid() };
@@ -24,7 +24,4 @@ public class Bug_654_document_session_delete_Tests: IntegrationContext
         loadedIssue.ShouldBeNull();
     }
 
-    public Bug_654_document_session_delete_Tests(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
 }

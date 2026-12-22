@@ -10,13 +10,10 @@ using Shouldly;
 
 namespace EventSourcingTests.Bugs;
 
-public class Bug_2025_event_inheritance_in_projection : IntegrationContext
+public partial class aggregation_shared_store_regressions: IntegrationContext
 {
-    public Bug_2025_event_inheritance_in_projection(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_2025_event_inheritance_in_projection.Create_And_Read_User_FromEventStream")]
     public async Task Create_And_Read_User_FromEventStream()
     {
         await theStore.Advanced.Clean.DeleteDocumentsByTypeAsync(typeof(Identity));

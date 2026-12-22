@@ -12,13 +12,10 @@ using static EventSourcingTests.appending_events_workflow_specs;
 
 namespace EventSourcingTests.Bugs;
 
-public class Bug_2260_tombstone_events_violate_streamid_version_uniqueness : IntegrationContext
+public partial class appending_events_shared_store_regressions: IntegrationContext
 {
-    public Bug_2260_tombstone_events_violate_streamid_version_uniqueness(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Bugs.Bug_2260_tombstone_events_violate_streamid_version_uniqueness.subsequent_tombstone_events_increment_tombstone_stream_version")]
     [InlineData(StreamIdentity.AsGuid)]
     [InlineData(StreamIdentity.AsString)]
     public async Task subsequent_tombstone_events_increment_tombstone_stream_version(StreamIdentity identity)

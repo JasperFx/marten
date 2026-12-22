@@ -8,11 +8,8 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_6034_batch_items_after_a_failed_execute: IntegrationContext
+public partial class document_storage_shared_store_regressions: IntegrationContext
 {
-    public Bug_6034_batch_items_after_a_failed_execute(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
 
     private static async Task shouldBeFinished(Task item)
     {
@@ -21,7 +18,7 @@ public class Bug_6034_batch_items_after_a_failed_execute: IntegrationContext
         item.IsCompleted.ShouldBeTrue("the batch item never completed after Execute() failed");
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_6034_batch_items_after_a_failed_execute.every_item_faults_when_the_batch_fails_at_its_first_statement")]
     public async Task every_item_faults_when_the_batch_fails_at_its_first_statement()
     {
         var target = Target.Random();
@@ -42,7 +39,7 @@ public class Bug_6034_batch_items_after_a_failed_execute: IntegrationContext
         (await Should.ThrowAsync<Exception>(() => load)).ShouldBeSameAs(failure);
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_6034_batch_items_after_a_failed_execute.an_item_read_before_the_failure_keeps_its_result")]
     public async Task an_item_read_before_the_failure_keeps_its_result()
     {
         var target = Target.Random();
@@ -65,7 +62,7 @@ public class Bug_6034_batch_items_after_a_failed_execute: IntegrationContext
         after.IsFaulted.ShouldBeTrue();
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_6034_batch_items_after_a_failed_execute.items_are_cancelled_when_execute_is_cancelled")]
     public async Task items_are_cancelled_when_execute_is_cancelled()
     {
         var batch = theSession.CreateBatchQuery();

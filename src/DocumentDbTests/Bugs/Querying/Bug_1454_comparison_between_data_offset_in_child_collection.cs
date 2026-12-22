@@ -9,13 +9,10 @@ using Marten;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_1454_comparison_between_data_offset_in_child_collection : IntegrationContext
+public partial class querying_shared_store_regressions: IntegrationContext
 {
-    public Bug_1454_comparison_between_data_offset_in_child_collection(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_1454_comparison_between_data_offset_in_child_collection.can_query_against_DateTime")]
     public async Task can_query_against_DateTime()
     {
         (await theSession.Query<Target>().SelectMany(x => x.Children)
@@ -23,7 +20,7 @@ public class Bug_1454_comparison_between_data_offset_in_child_collection : Integ
             .ToListAsync()).ShouldNotBeNull();
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_1454_comparison_between_data_offset_in_child_collection.can_query_against_DateTimeOffset")]
     public async Task can_query_against_DateTimeOffset()
     {
         (await theSession.Query<Target>().SelectMany(x => x.Children)

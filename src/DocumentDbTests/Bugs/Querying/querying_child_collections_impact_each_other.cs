@@ -9,11 +9,21 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class querying_child_collections_impact_each_other: IntegrationContext
+public partial class querying_shared_store_regressions: IntegrationContext
 {
-    public querying_child_collections_impact_each_other(DefaultStoreFixture fixture): base(fixture) { }
+    public querying_shared_store_regressions(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
 
-    [Fact]
+    // The union of the folded classes' lists (#6365)
+    protected override IEnumerable<Type> ClearedBeforeEachTest =>
+    [
+        typeof(DocumentA),
+        typeof(DocumentB),
+    ];
+
+
+    [Fact(DisplayName = "DocumentDbTests.Bugs.querying_child_collections_impact_each_other.query_collection_property_before_querying_against_collection_of_values")]
     public async Task query_collection_property_before_querying_against_collection_of_values()
     {
         StoreOptions(_ =>
@@ -51,7 +61,7 @@ public class querying_child_collections_impact_each_other: IntegrationContext
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.querying_child_collections_impact_each_other.query_collection_of_values_before_querying_against_collection_property")]
     public async Task query_collection_of_values_before_querying_against_collection_property()
     {
         StoreOptions(_ =>
@@ -89,7 +99,7 @@ public class querying_child_collections_impact_each_other: IntegrationContext
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.querying_child_collections_impact_each_other.query_collection_of_values_works_on_its_own")]
     public async Task query_collection_of_values_works_on_its_own()
     {
         StoreOptions(_ =>
@@ -118,7 +128,7 @@ public class querying_child_collections_impact_each_other: IntegrationContext
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.querying_child_collections_impact_each_other.query_collection_property_works_on_its_own")]
     public async Task query_collection_property_works_on_its_own()
     {
         StoreOptions(_ =>

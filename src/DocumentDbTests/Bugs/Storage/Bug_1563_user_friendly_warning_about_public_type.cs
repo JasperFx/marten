@@ -7,11 +7,8 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_1563_user_friendly_warning_about_public_type: IntegrationContext
+public partial class document_storage_shared_store_regressions: IntegrationContext
 {
-    public Bug_1563_user_friendly_warning_about_public_type(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
 
     [DocumentAlias("internal_doc")]
     internal class InternalDoc
@@ -19,7 +16,7 @@ public class Bug_1563_user_friendly_warning_about_public_type: IntegrationContex
         public Guid Id { get; set; }
     }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_1563_user_friendly_warning_about_public_type.internal_document_types_round_trip")]
     public async Task internal_document_types_round_trip()
     {
         // Pre-#4404 Marten's Roslyn-emit document storage refused to

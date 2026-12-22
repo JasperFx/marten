@@ -6,14 +6,11 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs
 {
-    public class Bug_113_same_named_class_different_namespaces: IntegrationContext
+    public partial class document_storage_shared_store_regressions: IntegrationContext
     {
-        public Bug_113_same_named_class_different_namespaces(DefaultStoreFixture fixture): base(fixture)
-        {
-        }
 
         #region sample_can_select_from_the_same_table
-        [Fact]
+        [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_113_same_named_class_different_namespaces.can_select_from_the_same_table")]
         public async Task can_select_from_the_same_table()
         {
             using var session = theStore.LightweightSession();

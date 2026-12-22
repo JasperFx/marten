@@ -10,14 +10,13 @@ using Marten;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_187_not_assigning_id_in_BulkInsert_Tests: IntegrationContext
+public partial class document_identity_shared_store_regressions: IntegrationContext
 {
     // Asserts on the global IntDoc count, and IntegrationContext shares one store across
     // the collection without clearing between tests, so any other test that writes an
     // IntDoc breaks this one. See #5070.
-    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(IntDoc)];
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_187_not_assigning_id_in_BulkInsert_Tests.does_indeed_assign_the_id_during_bulk_insert")]
     public async Task does_indeed_assign_the_id_during_bulk_insert()
     {
         var docs = new IntDoc[50];
@@ -34,7 +33,4 @@ public class Bug_187_not_assigning_id_in_BulkInsert_Tests: IntegrationContext
         }
     }
 
-    public Bug_187_not_assigning_id_in_BulkInsert_Tests(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 }

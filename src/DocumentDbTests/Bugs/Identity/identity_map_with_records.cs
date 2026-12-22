@@ -8,13 +8,10 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class identity_map_with_records: IntegrationContext
+public partial class document_identity_shared_store_regressions: IntegrationContext
 {
-    public identity_map_with_records(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.identity_map_with_records.identity_map_operations_with_records_should_work")]
     public async Task identity_map_operations_with_records_should_work()
     {
         var guid = Guid.NewGuid();

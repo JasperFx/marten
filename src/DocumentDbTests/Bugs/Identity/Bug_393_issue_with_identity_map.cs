@@ -1,3 +1,5 @@
+using Marten.Testing.Documents;
+using System.Collections.Generic;
 using System;
 using System.Threading.Tasks;
 using JasperFx.Core;
@@ -8,9 +10,19 @@ using Shouldly;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_393_issue_with_identity_map: IntegrationContext
+public partial class document_identity_shared_store_regressions: IntegrationContext
 {
-    [Fact]
+    public document_identity_shared_store_regressions(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // The union of the folded classes' lists (#6365)
+    protected override IEnumerable<Type> ClearedBeforeEachTest =>
+    [
+        typeof(IntDoc),
+    ];
+
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_393_issue_with_identity_map.load_non_existing_with_a_store_should_return_new_added_document")]
     public async Task load_non_existing_with_a_store_should_return_new_added_document()
     {
         var routeId = CombGuidIdGeneration.NewGuid();
@@ -27,15 +39,12 @@ public class Bug_393_issue_with_identity_map: IntegrationContext
         details.ShouldBeSameAs(routeDetails);
     }
 
-    public Bug_393_issue_with_identity_map(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
 }
 
-public class Bug_393_issue_with_dirty_tracking_identity_map: IntegrationContext
+public partial class document_identity_shared_store_regressions: IntegrationContext
 {
-    [Fact]
-    public async Task load_non_existing_with_a_store_should_return_new_added_document()
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_393_issue_with_dirty_tracking_identity_map.load_non_existing_with_a_store_should_return_new_added_document")]
+    public async Task load_non_existing_with_a_store_should_return_new_added_document_dirty_tracking()
     {
         var routeId = CombGuidIdGeneration.NewGuid();
 
@@ -51,9 +60,6 @@ public class Bug_393_issue_with_dirty_tracking_identity_map: IntegrationContext
         details.ShouldBeSameAs(routeDetails);
     }
 
-    public Bug_393_issue_with_dirty_tracking_identity_map(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
 }
 
 public class RouteDetails

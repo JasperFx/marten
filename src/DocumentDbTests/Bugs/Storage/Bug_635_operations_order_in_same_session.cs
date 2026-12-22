@@ -10,9 +10,13 @@ using Marten;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_635_operations_order_in_same_session: IntegrationContext
+public partial class document_storage_shared_store_regressions: IntegrationContext
 {
-    [Fact]
+    public document_storage_shared_store_regressions(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_635_operations_order_in_same_session.deletewhere_and_store")]
     public async Task deletewhere_and_store()
     {
         var batchSize = 256;
@@ -51,7 +55,4 @@ public class Bug_635_operations_order_in_same_session: IntegrationContext
         }
     }
 
-    public Bug_635_operations_order_in_same_session(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 }

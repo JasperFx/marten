@@ -7,9 +7,9 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_902_generic_type_documents: IntegrationContext
+public partial class document_storage_shared_store_regressions: IntegrationContext
 {
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_902_generic_type_documents.can_create_object_name")]
     public async Task can_create_object_name()
     {
         var doc2 = new MartenStoredState<Dictionary<string, string>>
@@ -30,9 +30,6 @@ public class Bug_902_generic_type_documents: IntegrationContext
         }
     }
 
-    public Bug_902_generic_type_documents(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 }
 
 public class MartenStoredState<T>

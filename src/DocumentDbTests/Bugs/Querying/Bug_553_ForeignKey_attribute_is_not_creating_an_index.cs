@@ -10,9 +10,9 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_553_ForeignKey_attribute_is_not_creating_an_index: IntegrationContext
+public partial class querying_shared_store_regressions: IntegrationContext
 {
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_553_ForeignKey_attribute_is_not_creating_an_index.should_create_an_index_for_the_fk")]
     public async Task should_create_an_index_for_the_fk()
     {
         await theStore.EnsureStorageExistsAsync(typeof(DocWithFK));
@@ -21,9 +21,6 @@ public class Bug_553_ForeignKey_attribute_is_not_creating_an_index: IntegrationC
         table.Indexes.Any(x => x.Name == "mt_doc_docwithfk_idx_user_id").ShouldBeTrue();
     }
 
-    public Bug_553_ForeignKey_attribute_is_not_creating_an_index(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 }
 
 public class DocWithFK

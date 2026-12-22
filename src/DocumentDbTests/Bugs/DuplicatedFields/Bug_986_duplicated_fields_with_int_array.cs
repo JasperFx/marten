@@ -6,9 +6,9 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-public class Bug_986_duplicated_fields_with_int_array: IntegrationContext
+public partial class duplicated_field_shared_store_regressions: IntegrationContext
 {
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_986_duplicated_fields_with_int_array.can_insert_new_docs")]
     public async Task can_insert_new_docs()
     {
         var guyWithIntArray = new GuyWithIntArray { Numbers = new[] { 1, 3, 5, 7 } };
@@ -25,9 +25,6 @@ public class Bug_986_duplicated_fields_with_int_array: IntegrationContext
         }
     }
 
-    public Bug_986_duplicated_fields_with_int_array(DefaultStoreFixture fixture) : base(fixture)
-    {
-    }
 }
 
 public class GuyWithIntArray

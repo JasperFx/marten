@@ -16,13 +16,10 @@ public class TypeA { }
 
 public class TypeB { }
 
-public class ability_to_persist_generic_types: IntegrationContext
+public partial class document_storage_shared_store_regressions: IntegrationContext
 {
-    public ability_to_persist_generic_types(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
 
-    [Fact]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.ability_to_persist_generic_types.can_persist_and_load_generic_types")]
     public async Task can_persist_and_load_generic_types()
     {
         var doc1A = new GenericTypeToPersist<TypeA>();
@@ -39,14 +36,11 @@ public class ability_to_persist_generic_types: IntegrationContext
     }
 }
 
-public class ability_to_persist_nested_generic_types: IntegrationContext
+public partial class document_storage_shared_store_regressions: IntegrationContext
 {
-    public ability_to_persist_nested_generic_types(DefaultStoreFixture fixture): base(fixture)
-    {
-    }
 
-    [Fact]
-    public async Task can_persist_and_load_generic_types()
+    [Fact(DisplayName = "DocumentDbTests.Bugs.ability_to_persist_nested_generic_types.can_persist_and_load_generic_types")]
+    public async Task can_persist_and_load_generic_types_nested()
     {
         var doc1 = new NestedGenericTypeToPersist<TypeA>();
 
