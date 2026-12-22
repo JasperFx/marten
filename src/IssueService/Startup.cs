@@ -62,6 +62,9 @@ public class Startup
                 // from this branch. Tests asserting that ETag must use the Guid-identity fixture.
                 options.Projections.Snapshot<Order>(SnapshotLifecycle.Inline);
 
+                // GH-6322: found by its natural key
+                options.Projections.Snapshot<KeyedOrder>(SnapshotLifecycle.Inline);
+
                 // An EventProjection (not an aggregate projection) so its output document is NOT
                 // swept into numeric revisions by ProjectionDocumentPolicy.
                 options.Projections.Add<OrderTouchProjection>(ProjectionLifecycle.Inline);
