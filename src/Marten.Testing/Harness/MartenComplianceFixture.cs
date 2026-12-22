@@ -1007,35 +1007,55 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
         => services
             .GetRequiredService<Marten.Events.Daemon.Coordination.IProjectionCoordinator<IComplianceAncillaryStore>>();
 
-    protected override async Task<IComplianceCoordinatorHost<IDocumentOperations>> StartCoordinatorHostAsync(
+    protected override Task<IComplianceCoordinatorHost<IDocumentOperations>> StartCoordinatorHostAsync(
         ComplianceStoreConfig config, bool includeAncillaryStore)
+        => StartCoordinatorHostAsync(config,
+            new ComplianceCoordinatorHostOptions { IncludeAncillaryStore = includeAncillaryStore });
+
+    /// <summary>
+    ///     jasperfx#1493. Every coordinator host goes through here: the mode is handed to AddAsyncDaemon exactly as an
+    ///     application would, a repeated registration calls AddAsyncDaemon a second time on each store, and a fast
+    ///     loop shortens the coordinator's own timings on top of the usual compliance ones.
+    /// </summary>
+    protected override async Task<IComplianceCoordinatorHost<IDocumentOperations>> StartCoordinatorHostAsync(
+        ComplianceStoreConfig config, ComplianceCoordinatorHostOptions hostOptions)
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
 
         var schemaName = (config.SchemaName ?? "compliance").ToLowerInvariant();
 
-        builder.Services.AddMarten(options =>
+        void configure(StoreOptions options, string schema)
+        {
+            options.Connection(connectionStringFor(config));
+            options.AutoCreateSchemaObjects = AutoCreate.All;
+            options.DisableNpgsqlLogging = true;
+            options.NameDataLength = 100;
+            options.DatabaseSchemaName = schema;
+
+            if (config.StreamIdentity.HasValue)
             {
-                options.Connection(connectionStringFor(config));
-                options.AutoCreateSchemaObjects = AutoCreate.All;
-                options.DisableNpgsqlLogging = true;
-                options.NameDataLength = 100;
+                options.Events.StreamIdentity = config.StreamIdentity.Value;
+            }
 
-                // The same database AND the same schema as the fixture's own store, so the
-                // per-test CleanEventDataAsync isolation covers the hosted store too.
-                options.DatabaseSchemaName = schemaName;
+            ComplianceDaemonTimings.Apply(options.Projections);
+            if (hostOptions.FastCoordinatorLoop)
+            {
+                ComplianceDaemonTimings.ApplyCoordinatorTimings(options.Projections);
+            }
 
-                if (config.StreamIdentity.HasValue)
-                {
-                    options.Events.StreamIdentity = config.StreamIdentity.Value;
-                }
+            config.ApplyTo(new MartenComplianceRegistrar(options));
+        }
 
-                ComplianceDaemonTimings.Apply(options.Projections);
+        // The same database AND the same schema as the fixture's own store, so the per-test
+        // CleanEventDataAsync isolation covers the hosted store too.
+        var marten = builder.Services.AddMarten(options => configure(options, schemaName))
+            .AddAsyncDaemon(hostOptions.Mode);
 
-                config.ApplyTo(new MartenComplianceRegistrar(options));
-            })
-            .AddAsyncDaemon(DaemonMode.Solo);
+        if (hostOptions.RegisterDaemonTwice)
+        {
+            marten.AddAsyncDaemon(hostOptions.Mode);
+        }
 
         // The hosted store has a container, so the listeners go in the way an application registers
         // them and Marten does its own adapting. See the note in BuildStoreAsync.
@@ -1044,20 +1064,21 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
             builder.Services.AddSingleton(listener);
         }
 
-        if (includeAncillaryStore)
+        if (hostOptions.IncludeAncillaryStore)
         {
-            // Only ever registered for the one ancillary fact. Load-bearing that it is NOT
+            // Only ever registered for the ancillary facts. Load-bearing that it is NOT
             // registered otherwise: the suite asserts the hosted-service walk finds EXACTLY one
             // coordinator, so a second store on the default host would fail every core fact.
-            builder.Services.AddMartenStore<IComplianceAncillaryStore>(options =>
-                {
-                    options.Connection(connectionStringFor(config));
-                    options.AutoCreateSchemaObjects = AutoCreate.All;
-                    options.DisableNpgsqlLogging = true;
-                    options.NameDataLength = 100;
-                    options.DatabaseSchemaName = schemaName + "_ancillary";
-                })
-                .AddAsyncDaemon(DaemonMode.Solo);
+            // jasperfx#1493: the suite's configuration is replayed onto it too, so its coordinator
+            // has the suite's projections to run.
+            var ancillary = builder.Services
+                .AddMartenStore<IComplianceAncillaryStore>(options => configure(options, schemaName + "_ancillary"))
+                .AddAsyncDaemon(hostOptions.Mode);
+
+            if (hostOptions.RegisterDaemonTwice)
+            {
+                ancillary.AddAsyncDaemon(hostOptions.Mode);
+            }
         }
 
         var host = builder.Build();
@@ -1100,6 +1121,13 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
         /// </summary>
         public JasperFx.Events.IEventStore EventStore
             => (JasperFx.Events.IEventStore)_host.Services.GetRequiredService<IDocumentStore>();
+
+        /// <summary>
+        ///     jasperfx#1493. A session on the hosted ancillary store, which hands out the same session types as
+        ///     the primary one.
+        /// </summary>
+        public IDocumentOperations OpenAncillarySession()
+            => _host.Services.GetRequiredService<IComplianceAncillaryStore>().LightweightSession();
 
         public async ValueTask DisposeAsync()
         {
@@ -1245,6 +1273,46 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
         => new NpgsqlException("The connection pool has been exhausted", new TimeoutException());
 
     public override int DaemonBatchRetryAttempts => MartenResiliencePipelineBuilderExtensions.DaemonBatchRetryAttempts;
+
+    /// <summary>
+    ///     jasperfx#1493: what PostgreSQL raises for a statement naming a column that does not exist (42703), the error
+    ///     DaemonTests' database_errors_in_projection_code provokes through Marten's own command path.
+    /// </summary>
+    public override bool SupportsPermanentDatabaseErrors => true;
+
+    public override Exception CreatePermanentDatabaseException()
+        => new PostgresException("column \"no_such_column\" does not exist", "ERROR", "ERROR",
+            PostgresErrorCodes.UndefinedColumn);
+
+    /// <summary>
+    ///     jasperfx#1493: AddAsyncDaemon(Disabled) and AddAsyncDaemon(ExternallyManaged) register no coordinator.
+    /// </summary>
+    public override bool SupportsCoordinatorHostDaemonModes => true;
+
+    /// <summary>
+    ///     jasperfx#1493: two HotCold hosts on one database elect one leader through Marten's advisory locks.
+    /// </summary>
+    public override bool SupportsHotColdCoordinatorHosts => true;
+
+    /// <summary>
+    ///     jasperfx#1493 (marten#5056): a repeated AddAsyncDaemon registers one coordinator per store.
+    /// </summary>
+    public override bool SupportsRepeatedDaemonRegistration => true;
+
+    /// <summary>
+    ///     jasperfx#1493: the ancillary store gets the suite's configuration, and the host opens sessions on it.
+    /// </summary>
+    public override bool SupportsAncillaryCoordinatorSessions => true;
+
+    /// <summary>
+    ///     jasperfx#1493 (marten#5754): the coordinator's health check restarts a paused shard.
+    /// </summary>
+    public override bool SupportsCoordinatorPausedShardRestart => true;
+
+    /// <summary>
+    ///     jasperfx#1493: the registrar replays ComplianceSubscription.StartsFromPresent onto Options.SubscribeFromPresent().
+    /// </summary>
+    public override bool SupportsSubscriptionStartFromPresent => true;
 
     public override async Task DeleteStreamEventRowsAsync(Guid streamId, CancellationToken token)
     {
@@ -1479,6 +1547,12 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
                 foreach (var eventType in subscription.IncludedEventTypes)
                 {
                     x.IncludeType(eventType);
+                }
+
+                // jasperfx#1493: the start position lives on Marten's wrapper, so only the registrar can carry it
+                if (subscription.StartsFromPresent)
+                {
+                    x.Options.SubscribeFromPresent();
                 }
             });
 

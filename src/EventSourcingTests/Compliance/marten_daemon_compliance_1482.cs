@@ -18,6 +18,16 @@ namespace EventSourcingTests.Compliance;
  *   stay, because they read mt_event_progression directly.
  * - ProjectionCoordinatorCompliance (already enrolled) gained stopping_the_coordinator_twice_is_quiet_and_safe,
  *   from Bugs/Lifecycle/Bug_5055_5056_coordinator_double_stop, and the overlapping stop / pause race.
+ *
+ * jasperfx#1493, the facts that needed a fixture seam, all in suites already enrolled:
+ * - ProjectionCoordinatorCompliance: a mode that hosts nothing, a second HotCold node taking over, the daemon
+ *   registered twice (Bug_5055_5056's two add_async_daemon_twice facts moved here), an ancillary store's coordinator
+ *   running its own projections, and a paused shard restarted by the coordinator.
+ * - ExtendedProgressionCompliance: the failure read back through AllProjectionProgress (Bug_5048's
+ *   rehydrates_the_failure_on_the_read_side and a_healthy_shard_reports_no_failure moved here), the parked count, and
+ *   the from-present subscription that fails before its first commit (Bugs/Bug_6127_failure_before_the_first_commit
+ *   moved here whole).
+ * - TransientBatchBuildCompliance: a permanent native database error from projection code.
  */
 
 public class transient_batch_build_compliance
