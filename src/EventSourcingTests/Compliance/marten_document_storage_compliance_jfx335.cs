@@ -1,0 +1,35 @@
+using JasperFx.Events.ComplianceTests;
+using Marten.Testing.Harness;
+using Xunit;
+
+namespace EventSourcingTests.Compliance;
+
+/*
+ * JasperFx 3.35.0 (jasperfx#1474, jasperfx#1471): document suites ported from tests Marten, Polecat and Fisher each
+ * kept by hand. Each pins its own schema and shares the collection for the same reason as the rest: every suite
+ * wipes document data before each test. The OR-predicate facts for soft deletes and conjoined tenancy ride in the
+ * existing soft_delete_compliance and document_conjoined_tenancy_compliance enrolments.
+ */
+
+/// <summary>jasperfx#1474. Replaces PatchingTests.Patching.patching_api and Bug_6361_an_empty_patch_is_a_no_op.</summary>
+[Collection(DocumentComplianceCollection.Name)]
+public class patching_compliance: PatchingCompliance<MartenDocumentComplianceFixture>;
+
+/// <summary>
+/// jasperfx#1471. Replaces ValueTypeTests.StrongTypedId.int_based_document_operations, long_based_document_operations,
+/// string_id_document_operations and check_exists_with_strong_typed_ids, apart from their identity-map,
+/// dirty-checking, bulk-insert and IsOneOf facts.
+/// </summary>
+[Collection(DocumentComplianceCollection.Name)]
+public class strong_typed_document_id_compliance: StrongTypedDocumentIdCompliance<MartenDocumentComplianceFixture>;
+
+/// <summary>jasperfx#1471. Overlaps CombGuidIdGenerationTests and hilo_tests.</summary>
+[Collection(DocumentComplianceCollection.Name)]
+public class document_identity_assignment_compliance: DocumentIdentityAssignmentCompliance<MartenDocumentComplianceFixture>;
+
+/// <summary>
+/// jasperfx#1471. Replaces DocumentDbTests.HierarchicalStorage.persist_and_load_for_hierarchy_Tests,
+/// delete_by_where_for_hierarchy_Tests and Bug_1484_store_overloads_Tests, and LinqTests.Bugs.Bug_997.
+/// </summary>
+[Collection(DocumentComplianceCollection.Name)]
+public class document_hierarchy_compliance: DocumentHierarchyCompliance<MartenDocumentComplianceFixture>;
