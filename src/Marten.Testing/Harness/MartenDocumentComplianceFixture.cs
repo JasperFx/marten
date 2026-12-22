@@ -291,6 +291,52 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     public override bool SupportsCountPredicatesInHaving => true;
 
     /// <summary>
+    /// marten#6389 (jasperfx#1490): a Where, Count(predicate) or Any(predicate) after an anonymous-type or
+    /// object-initializer Select filters on the projected members.
+    /// </summary>
+    public override bool SupportsWhereAfterAnonymousSelect => true;
+
+    /// <summary>
+    /// jasperfx#1488: Metadata(m =&gt; m.X.MapTo(...)) for every column the suite names. Replayed in
+    /// <see cref="BuildStoreAsync" />.
+    /// </summary>
+    public override bool SupportsMappedMetadataMembers => true;
+
+    /// <summary>
+    /// jasperfx#1488: Marten's ModifiedSince / ModifiedBefore / CreatedSince / CreatedBefore markers.
+    /// </summary>
+    public override bool SupportsMetadataTimestampQueries => true;
+
+    public override IQueryable<T> ApplyMetadataTimestampFilter<T>(IQueryable<T> query, ComplianceTimestampFilter filter,
+        DateTimeOffset instant)
+    {
+        var method = filter switch
+        {
+            ComplianceTimestampFilter.ModifiedSince => typeof(Marten.Linq.LastModified.LastModifiedExtensions)
+                .GetMethod(nameof(Marten.Linq.LastModified.LastModifiedExtensions.ModifiedSince)),
+            ComplianceTimestampFilter.ModifiedBefore => typeof(Marten.Linq.LastModified.LastModifiedExtensions)
+                .GetMethod(nameof(Marten.Linq.LastModified.LastModifiedExtensions.ModifiedBefore)),
+            ComplianceTimestampFilter.CreatedSince => typeof(Marten.Linq.CreatedAt.CreatedAtExtensions)
+                .GetMethod(nameof(Marten.Linq.CreatedAt.CreatedAtExtensions.CreatedSince)),
+            ComplianceTimestampFilter.CreatedBefore => typeof(Marten.Linq.CreatedAt.CreatedAtExtensions)
+                .GetMethod(nameof(Marten.Linq.CreatedAt.CreatedAtExtensions.CreatedBefore)),
+            _ => throw new ArgumentOutOfRangeException(nameof(filter))
+        };
+
+        // x => x.ModifiedSince(instant), built by hand: the markers extend object, and a lambda over an open T would
+        // box the document through a Convert node rather than pass it straight to the marker.
+        var x = Expression.Parameter(typeof(T), "x");
+        var call = Expression.Call(method!, x, Expression.Constant(instant));
+        return query.Where(Expression.Lambda<Func<T, bool>>(call, x));
+    }
+
+    /// <summary>jasperfx#1488: IDocumentSession.SetHeader, read back through IMetadataContext.Headers.</summary>
+    public override bool SupportsSessionHeaders => true;
+
+    public override void SetSessionHeader(IDocumentSessionOperations session, string key, object value)
+        => ((IDocumentSession)session).SetHeader(key, value);
+
+    /// <summary>
     /// Marten's own asynchronous terminators, called through <see cref="QueryableExtensions" /> by name so the shared
     /// contract's same-named terminators cannot be picked instead.
     /// </summary>
@@ -478,6 +524,38 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
         foreach (var declaration in config.SubClasses)
         {
             options.Storage.MappingFor(declaration.Root).SubClasses.Add(declaration.SubClass);
+        }
+
+        // jasperfx#1488. Metadata(m => m.X.MapTo(x => x.Member)) for each column, reached through the mapping because the
+        // config hands over a Type and a member name. MapTo turns the column on as well, which also overrides the
+        // ForAllDocuments policy above that leaves unmapped tracking columns off.
+        foreach (var declaration in config.MappedMetadataMembers)
+        {
+            var mapping = options.Storage.MappingFor(declaration.DocumentType);
+            var member = (System.Reflection.MemberInfo?)declaration.DocumentType.GetProperty(declaration.MemberName)
+                         ?? declaration.DocumentType.GetField(declaration.MemberName)
+                         ?? throw new ArgumentOutOfRangeException(nameof(config),
+                             $"{declaration.DocumentType.Name} has no member {declaration.MemberName}");
+
+            var column = declaration.Column switch
+            {
+                ComplianceMetadataColumn.LastModified => mapping.Metadata.LastModified,
+                ComplianceMetadataColumn.CreatedAt => mapping.Metadata.CreatedAt,
+                ComplianceMetadataColumn.CorrelationId => mapping.Metadata.CorrelationId,
+                ComplianceMetadataColumn.CausationId => mapping.Metadata.CausationId,
+                ComplianceMetadataColumn.LastModifiedBy => mapping.Metadata.LastModifiedBy,
+                ComplianceMetadataColumn.Headers => mapping.Metadata.Headers,
+                _ => throw new ArgumentOutOfRangeException(nameof(config), $"Unknown metadata column {declaration.Column}")
+            };
+
+            column.Enabled = true;
+            column.Member = member;
+        }
+
+        // jasperfx#1488. mt_created_at is opt-in on Marten (Metadata.CreatedAt.Enabled).
+        foreach (var type in config.CreatedTimestampTypes)
+        {
+            options.Storage.MappingFor(type).Metadata.CreatedAt.Enabled = true;
         }
 
         // jasperfx#1319 (marten#6208). A computed index on one member, as Schema.For<T>().Index(x => x.Member) or
