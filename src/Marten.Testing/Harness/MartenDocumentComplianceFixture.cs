@@ -13,6 +13,7 @@ using Marten.Linq.SoftDeletes;
 using Marten.Patching;
 using Marten.Schema;
 using Marten.Storage;
+using Npgsql;
 
 namespace Marten.Testing.Harness;
 
@@ -175,6 +176,39 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     /// rather than skip.
     /// </summary>
     public override bool SupportsDocumentHierarchies => true;
+
+    /// <summary>
+    /// jasperfx#1488: DocumentForeignKeyCompliance. BuildStoreAsync replays ForeignKeys and ExternalForeignKeys the
+    /// way Schema.For&lt;T&gt;().ForeignKey(...) declares them.
+    /// </summary>
+    public override bool SupportsDocumentForeignKeys => true;
+
+    public override bool SupportsExternalTableForeignKeys => true;
+
+    public override bool SupportsForeignKeyOnIdentity => true;
+
+    /// <summary>
+    /// A Postgres foreign key violation reaches the caller wrapped in Marten's own command exception.
+    /// </summary>
+    public override Type ForeignKeyViolationExceptionType => typeof(Marten.Exceptions.MartenCommandException);
+
+    private readonly Dictionary<string, string> _externalKeyColumns = new();
+
+    public override async Task InsertExternalRowsAsync(string tableName, params int[] keys)
+    {
+        var column = _externalKeyColumns[tableName];
+        var schema = _store.Options.DatabaseSchemaName;
+
+        await using var conn = new NpgsqlConnection(ConnectionSource.ComplianceConnectionString);
+        await conn.OpenAsync(Cancellation).ConfigureAwait(false);
+        foreach (var key in keys)
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"insert into {schema}.{tableName} ({column}) values (@key) on conflict do nothing";
+            cmd.Parameters.AddWithValue("key", key);
+            await cmd.ExecuteNonQueryAsync(Cancellation).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// #5517. Separate gate from <see cref="SupportsConjoinedDocuments" /> on purpose — a store can
@@ -493,6 +527,39 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
             mapping.Indexes.Add(new ComputedIndex(mapping, [member]) { IsUnique = declaration.IsUnique });
         }
 
+        // jasperfx#1488. Schema.For<T>().ForeignKey<TReferenced>(x => x.Member, fk => fk.OnDelete = ...) one level
+        // down: the foreign key and the index on its column, as the fluent call adds them.
+        foreach (var declaration in config.ForeignKeys)
+        {
+            var mapping = options.Storage.MappingFor(declaration.DocumentType);
+            var foreignKey = mapping.AddForeignKey(declaration.MemberName, declaration.ReferencedType);
+            if (declaration.CascadeDeletes)
+            {
+                foreignKey.OnDelete = Weasel.Postgresql.CascadeAction.Cascade;
+            }
+
+            mapping.AddIndex(foreignKey.ColumnNames[0]);
+        }
+
+        // jasperfx#1488. ForeignKey(x => x.Member, schema, table, column) one level down, against a table this
+        // fixture creates in the store's schema before Marten builds its own.
+        _externalKeyColumns.Clear();
+        foreach (var declaration in config.ExternalForeignKeys)
+        {
+            await createExternalTableAsync(options.DatabaseSchemaName, declaration).ConfigureAwait(false);
+            _externalKeyColumns[declaration.TableName] = declaration.ColumnName;
+
+            var mapping = options.Storage.MappingFor(declaration.DocumentType);
+            var duplicated = mapping.DuplicateField(declaration.MemberName);
+            mapping.ForeignKeys.Add(new Weasel.Postgresql.Tables.ForeignKey(
+                $"{mapping.TableName.Name}_{duplicated.ColumnName}_fkey")
+            {
+                LinkedTable = new Weasel.Postgresql.PostgresqlObjectName(options.DatabaseSchemaName, declaration.TableName),
+                ColumnNames = [duplicated.ColumnName],
+                LinkedNames = [declaration.ColumnName]
+            });
+        }
+
         // jasperfx#672 (#5249). The suite states the stream identity it needs and the fixture
         // replays it, rather than the fixture inferring it. This is load-bearing in the same way
         // ValueTypes above is not: DocumentSessionEventsCompliance and PendingStreamActionsCompliance
@@ -543,6 +610,16 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
         _store = new DocumentStore(options);
 
         await _store.Storage.ApplyAllConfiguredChangesToDatabaseAsync().ConfigureAwait(false);
+    }
+
+    private static async Task createExternalTableAsync(string schemaName, ExternalForeignKeyDeclaration declaration)
+    {
+        await using var conn = new NpgsqlConnection(ConnectionSource.ComplianceConnectionString);
+        await conn.OpenAsync().ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"create schema if not exists {schemaName}; "
+                          + $"create table if not exists {schemaName}.{declaration.TableName} ({declaration.ColumnName} integer primary key)";
+        await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
     }
 
     /// <summary>

@@ -50,6 +50,23 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
     public override bool SupportsMultipleDatabases => _tenantDatabases.Count > 0;
 
     /// <summary>
+    /// jasperfx#1488: MultiDatabaseTenancyCompliance's query-across facts, through Advanced.QueryAcrossAllDatabasesAsync.
+    /// </summary>
+    public override bool SupportsQueryAcrossAllDatabases => true;
+
+    public override Task<IReadOnlyList<T>> QueryAcrossAllDatabasesAsync<T>(
+        Func<JasperFx.Events.Documents.IDocumentReadOperations, string, CancellationToken, Task<IReadOnlyList<T>>> query,
+        int maxParallelism, string[]? tenantIds, CancellationToken token)
+    {
+        Func<IQuerySession, Storage.IMartenDatabase, CancellationToken, Task<IReadOnlyList<T>>> adapted =
+            (session, database, ct) => query(session, database.Identifier, ct);
+
+        return tenantIds == null
+            ? _store.Advanced.QueryAcrossAllDatabasesAsync(adapted, maxParallelism, token)
+            : _store.Advanced.QueryAcrossAllDatabasesAsync(adapted, maxParallelism, token, tenantIds);
+    }
+
+    /// <summary>
     /// #5517 / jasperfx#898. Marten has the switch — <c>Advanced.DefaultTenantUsageEnabled</c>, which
     /// database-per-tenant tenancy flips on its own — so
     /// <c>with_the_default_tenant_disabled_every_read_route_is_reachable_through_a_tenant_scope</c>
