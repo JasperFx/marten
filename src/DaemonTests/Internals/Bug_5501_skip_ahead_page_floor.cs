@@ -34,7 +34,7 @@ namespace DaemonTests.Internals;
 /// <c>Bug_4744</c> and <c>Bug_5277</c> tests drive this path but assert only on <c>page.Count</c>.
 /// </para>
 /// </summary>
-public class Bug_5501_skip_ahead_page_floor: OneOffConfigurationsContext
+public partial class skip_ahead_regressions: OneOffConfigurationsContext
 {
     // Events land at seq 1..4; only the MTCEvent at seq 4 matches the filter, so the probe adjusts
     // the query floor to 3 and the bug shows up as a page floor of 3 for any requested floor below it.
@@ -60,7 +60,7 @@ public class Bug_5501_skip_ahead_page_floor: OneOffConfigurationsContext
         Name = new ShardName("Letters", "All", 1)
     };
 
-    [Theory]
+    [Theory(DisplayName = "DaemonTests.Internals.Bug_5501_skip_ahead_page_floor.page_floor_is_the_requested_floor")]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
@@ -74,7 +74,7 @@ public class Bug_5501_skip_ahead_page_floor: OneOffConfigurationsContext
         page.Floor.ShouldBe(floor);
     }
 
-    [Theory]
+    [Theory(DisplayName = "DaemonTests.Internals.Bug_5501_skip_ahead_page_floor.skipping_ahead_still_returns_the_matching_events")]
     [InlineData(0)]
     [InlineData(1)]
     public async Task skipping_ahead_still_returns_the_matching_events(long floor)
@@ -89,7 +89,7 @@ public class Bug_5501_skip_ahead_page_floor: OneOffConfigurationsContext
         page.Single().Sequence.ShouldBe(4);
     }
 
-    [Theory]
+    [Theory(DisplayName = "DaemonTests.Internals.Bug_5501_skip_ahead_page_floor.the_ceiling_is_unchanged_by_reporting_the_requested_floor")]
     [InlineData(0)]
     [InlineData(1)]
     public async Task the_ceiling_is_unchanged_by_reporting_the_requested_floor(long floor)
@@ -104,7 +104,7 @@ public class Bug_5501_skip_ahead_page_floor: OneOffConfigurationsContext
         page.Ceiling.ShouldBe(4);
     }
 
-    [Fact]
+    [Fact(DisplayName = "DaemonTests.Internals.Bug_5501_skip_ahead_page_floor.a_page_with_no_match_at_all_also_reports_the_requested_floor")]
     public async Task a_page_with_no_match_at_all_also_reports_the_requested_floor()
     {
         await theStore.Advanced.Clean.DeleteAllEventDataAsync(TestContext.Current.CancellationToken);
