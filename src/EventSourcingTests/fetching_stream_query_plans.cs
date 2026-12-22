@@ -8,8 +8,12 @@ using Xunit;
 
 namespace EventSourcingTests;
 
-public class fetching_stream_query_plans: OneOffConfigurationsContext
+public class fetching_stream_query_plans: IntegrationContext
 {
+    public fetching_stream_query_plans(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task fetch_stream_state_by_query_plan()
     {
@@ -27,16 +31,18 @@ public class fetching_stream_query_plans: OneOffConfigurationsContext
     [Fact]
     public async Task fetch_stream_state_by_query_plan_with_string_identity()
     {
-        StoreOptions(opts => opts.Events.StreamIdentity = StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
-        theSession.Events.Append("one-ring", new QuestStarted { Name = "Destroy the One Ring" },
+        // A key of this test's own: the string-stream store is shared
+        var key = $"one-ring-{Guid.NewGuid():N}";
+        theSession.Events.Append(key, new QuestStarted { Name = "Destroy the One Ring" },
             new MembersJoined(1, "Hobbiton", "Frodo", "Sam"));
         await theSession.SaveChangesAsync();
 
-        var state = await theSession.QueryByPlanAsync(new FetchStreamStatePlan("one-ring"));
+        var state = await theSession.QueryByPlanAsync(new FetchStreamStatePlan(key));
 
         state.ShouldNotBeNull();
-        state.Key.ShouldBe("one-ring");
+        state.Key.ShouldBe(key);
         state.Version.ShouldBe(2);
     }
 
@@ -69,13 +75,15 @@ public class fetching_stream_query_plans: OneOffConfigurationsContext
     [Fact]
     public async Task fetch_stream_by_query_plan_with_string_identity()
     {
-        StoreOptions(opts => opts.Events.StreamIdentity = StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
-        theSession.Events.Append("one-ring", new QuestStarted { Name = "Destroy the One Ring" },
+        // A key of this test's own: the string-stream store is shared
+        var key = $"one-ring-{Guid.NewGuid():N}";
+        theSession.Events.Append(key, new QuestStarted { Name = "Destroy the One Ring" },
             new MembersJoined(1, "Hobbiton", "Frodo", "Sam"));
         await theSession.SaveChangesAsync();
 
-        var events = await theSession.QueryByPlanAsync(new FetchStreamPlan("one-ring"));
+        var events = await theSession.QueryByPlanAsync(new FetchStreamPlan(key));
 
         events.Count.ShouldBe(2);
     }

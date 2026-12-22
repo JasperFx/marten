@@ -44,16 +44,10 @@ namespace TenantPartitionedEventsTests.Daemon;
 /// in the schema) to be meaningful.
 /// </para>
 /// </summary>
-public class dead_letter_under_partitioning : PartitionedStoreContext
+public class dead_letter_under_partitioning: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_dlq";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public dead_letter_under_partitioning(SharedPartitionedFixture fixture): base(fixture)
     {
-        // Touch the events feature so MartenManagedTenantListPartitions
-        // runs its applyPartitioning sweep over every doc mapping at
-        // schema-feature build time.
-        opts.Events.AddEventType<DlqProbeEvent>();
     }
 
     [Fact]

@@ -21,32 +21,31 @@ namespace TenantPartitionedEventsTests.Dcb;
 ///     (#5694). The tag rows carry the tenant id while the removal names partition suffixes, which differ for Guid
 ///     tenants.
 /// </summary>
-public class removing_a_tenant_with_tagged_events: PartitionedStoreContext
+public class removing_a_tenant_with_tagged_events: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_rm_tags";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public removing_a_tenant_with_tagged_events(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Events.AddEventType<TaggedRemovalProbeEvent>();
-        opts.Events.RegisterTagType<RemovalProbeTag>("removal_probe");
     }
+
+    private readonly string _alpha = NewTenant("alpha");
+    private readonly string _beta = NewTenant("beta");
 
     [Fact]
     public async Task removing_a_tenant_takes_its_tag_rows_and_leaves_another_tenants_alone()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha", "beta");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
 
         var tag = new RemovalProbeTag("probe-" + Guid.NewGuid().ToString("N"));
-        await appendTaggedAsync("alpha", tag);
-        var betaStream = await appendTaggedAsync("beta", tag);
+        await appendTaggedAsync(_alpha, tag);
+        var betaStream = await appendTaggedAsync(_beta, tag);
 
-        await Store.Advanced.RemoveMartenManagedTenantsAsync(["alpha"], CancellationToken.None);
+        await Store.Advanced.RemoveMartenManagedTenantsAsync([_alpha], CancellationToken.None);
 
-        (await tableExistsAsync("mt_events_alpha")).ShouldBeFalse();
-        (await countTagRowsAsync(tag.Value, "alpha")).ShouldBe(0);
-        (await countTagRowsAsync(tag.Value, "beta")).ShouldBe(1, "removing alpha must leave beta's tag rows alone");
+        (await tableExistsAsync($"mt_events_{_alpha}")).ShouldBeFalse();
+        (await countTagRowsAsync(tag.Value, _alpha)).ShouldBe(0);
+        (await countTagRowsAsync(tag.Value, _beta)).ShouldBe(1, "removing alpha must leave beta's tag rows alone");
 
-        await using var query = Store.QuerySession("beta");
+        await using var query = Store.QuerySession(_beta);
         (await query.Events.FetchStreamAsync(betaStream, token: TestContext.Current.CancellationToken)).Count
             .ShouldBe(1);
     }

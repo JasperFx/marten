@@ -18,14 +18,17 @@ namespace TenantPartitionedEventsTests.Admin;
 /// natural-key rows still pointed into its <c>mt_streams</c> partition. Same class as the DCB tag rows (#5694,
 /// #5720).
 /// </summary>
-public class removing_a_tenant_with_natural_key_rows: PartitionedStoreContext
+public class removing_a_tenant_with_natural_key_rows: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_rm_nk";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public removing_a_tenant_with_natural_key_rows(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Projections.Snapshot<RemovalCase>(SnapshotLifecycle.Inline);
     }
+
+    private readonly string _nkAlpha = NewTenant("nk_a");
+    private readonly string _nkBeta = NewTenant("nk_b");
+    private readonly string _nkGamma = NewTenant("nk_g");
+    private readonly string _nkDelta = NewTenant("nk_d");
+    private readonly string _nkEpsilon = NewTenant("nk_e");
 
     private async Task<Guid> OpenCaseAsync(string tenantId, string number)
     {
@@ -56,28 +59,28 @@ public class removing_a_tenant_with_natural_key_rows: PartitionedStoreContext
     [Fact]
     public async Task RemoveMartenManagedTenantsAsync_takes_the_tenants_natural_key_rows_and_leaves_another_tenants_alone()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "nk_alpha", "nk_beta");
-        await OpenCaseAsync("nk_alpha", "CASE-1");
-        var beta = await OpenCaseAsync("nk_beta", "CASE-1");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _nkAlpha, _nkBeta);
+        await OpenCaseAsync(_nkAlpha, "CASE-1");
+        var beta = await OpenCaseAsync(_nkBeta, "CASE-1");
 
-        await Store.Advanced.RemoveMartenManagedTenantsAsync(["nk_alpha"], CancellationToken.None);
+        await Store.Advanced.RemoveMartenManagedTenantsAsync([_nkAlpha], CancellationToken.None);
 
-        (await CountNaturalKeyRowsAsync("nk_alpha")).ShouldBe(0);
-        (await CountNaturalKeyRowsAsync("nk_beta")).ShouldBe(1);
-        (await FetchByNumberAsync("nk_beta", "CASE-1")).ShouldNotBeNull().Id.ShouldBe(beta);
+        (await CountNaturalKeyRowsAsync(_nkAlpha)).ShouldBe(0);
+        (await CountNaturalKeyRowsAsync(_nkBeta)).ShouldBe(1);
+        (await FetchByNumberAsync(_nkBeta, "CASE-1")).ShouldNotBeNull().Id.ShouldBe(beta);
     }
 
     [Fact]
     public async Task DeleteAllTenantDataAsync_takes_the_tenants_natural_key_rows()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "nk_gamma", "nk_delta");
-        await OpenCaseAsync("nk_gamma", "CASE-2");
-        await OpenCaseAsync("nk_delta", "CASE-2");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _nkGamma, _nkDelta);
+        await OpenCaseAsync(_nkGamma, "CASE-2");
+        await OpenCaseAsync(_nkDelta, "CASE-2");
 
-        await Store.Advanced.DeleteAllTenantDataAsync("nk_gamma", CancellationToken.None);
+        await Store.Advanced.DeleteAllTenantDataAsync(_nkGamma, CancellationToken.None);
 
-        (await CountNaturalKeyRowsAsync("nk_gamma")).ShouldBe(0);
-        (await CountNaturalKeyRowsAsync("nk_delta")).ShouldBe(1);
+        (await CountNaturalKeyRowsAsync(_nkGamma)).ShouldBe(0);
+        (await CountNaturalKeyRowsAsync(_nkDelta)).ShouldBe(1);
     }
 
     [Fact]
@@ -99,14 +102,14 @@ public class removing_a_tenant_with_natural_key_rows: PartitionedStoreContext
     [Fact]
     public async Task a_removed_and_re_added_tenant_can_reuse_its_natural_keys()
     {
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "nk_epsilon");
-        await OpenCaseAsync("nk_epsilon", "CASE-4");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _nkEpsilon);
+        await OpenCaseAsync(_nkEpsilon, "CASE-4");
 
-        await Store.Advanced.RemoveMartenManagedTenantsAsync(["nk_epsilon"], CancellationToken.None);
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "nk_epsilon");
+        await Store.Advanced.RemoveMartenManagedTenantsAsync([_nkEpsilon], CancellationToken.None);
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _nkEpsilon);
 
-        var reopened = await OpenCaseAsync("nk_epsilon", "CASE-4");
-        (await FetchByNumberAsync("nk_epsilon", "CASE-4")).ShouldNotBeNull().Id.ShouldBe(reopened);
+        var reopened = await OpenCaseAsync(_nkEpsilon, "CASE-4");
+        (await FetchByNumberAsync(_nkEpsilon, "CASE-4")).ShouldNotBeNull().Id.ShouldBe(reopened);
     }
 }
 

@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Marten.Services.Json;
@@ -134,10 +136,7 @@ public class distinct_operator : IntegrationContext
     [Fact]
     public async Task get_distinct_nullable_string_enums()
     {
-        StoreOptions(opts =>
-        {
-            opts.UseSystemTextJsonForSerialization(enumStorage: EnumStorage.AsString);
-        });
+        await UsePermutation(StorePermutation.GuidStreamStringEnum);
         theSession.Store(new Target { NullableEnum = Colors.Green });
         theSession.Store(new Target { NullableEnum = Colors.Blue });
         theSession.Store(new Target { NullableEnum = Colors.Blue });
@@ -154,6 +153,8 @@ public class distinct_operator : IntegrationContext
 
         (await queryable.ToListAsync()).Count.ShouldBe(5);
     }
+
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Target)];
 
     protected override async Task fixtureSetup()
     {

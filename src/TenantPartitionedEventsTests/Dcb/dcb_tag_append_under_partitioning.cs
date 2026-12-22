@@ -18,11 +18,11 @@ namespace TenantPartitionedEventsTests.Dcb;
 
 /// <summary>
 /// #4617 section 3f — DCB tag append + query under
-/// <c>UseTenantPartitionedEvents</c>. Each test builds its own
-/// <see cref="DocumentStore"/> because <see cref="EventGraph.RegisterTagType{TTag}(string)"/>
-/// is a store-wide registration (the shared fixture intentionally does not
-/// register any tag types, so its stores' projected docs + tag schemas stay
-/// minimal).
+/// <c>UseTenantPartitionedEvents</c>. <see cref="EventGraph.RegisterTagType{TTag}(string)"/>
+/// is a store-wide registration, so the tag type is registered on the
+/// <see cref="SharedPartitionedFixture"/> store (not on the Guid/string
+/// partitioned fixtures, whose tag schemas stay minimal), and each test
+/// writes under a tenant of its own.
 ///
 /// <para>
 /// Pins two complementary behaviors:
@@ -44,18 +44,13 @@ namespace TenantPartitionedEventsTests.Dcb;
 /// all under partitioning.
 /// </para>
 /// </summary>
-public class dcb_tag_append_under_partitioning : PartitionedStoreContext
+public class dcb_tag_append_under_partitioning: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_dcb";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public dcb_tag_append_under_partitioning(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Events.AddEventType<DcbOrderPlaced>();
-        // One string-keyed tag — the simplest shape that exercises the
-        // tag side-table column types (text) + the tenant_id PK column
-        // EventTagTable adds under conjoined tenancy.
-        opts.Events.RegisterTagType<DcbOrderRef>("dcb_order_ref");
     }
+
+    private readonly string _alpha = NewTenant("alpha");
 
     [Fact]
     public async Task dcb_tag_append_succeeds_under_partitioning_per_tenant()
@@ -67,11 +62,11 @@ public class dcb_tag_append_under_partitioning : PartitionedStoreContext
         // operation runs as a sibling Marten storage operation in the same
         // session, so it must continue to work under the per-tenant
         // partitioned append path.
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha);
 
         var orderRef = new DcbOrderRef("ORD-" + Guid.NewGuid().ToString("N")[..8]);
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             var evt = session.Events.BuildEvent(new DcbOrderPlaced("widget"));
             evt.WithTag(orderRef);
@@ -88,7 +83,7 @@ public class dcb_tag_append_under_partitioning : PartitionedStoreContext
         await using var cmd = conn.CreateCommand(
             $"select count(*) from {Schema}.mt_event_tag_dcb_order_ref where value = :v and tenant_id = :t");
         cmd.Parameters.AddWithValue("v", orderRef.Value);
-        cmd.Parameters.AddWithValue("t", "alpha");
+        cmd.Parameters.AddWithValue("t", _alpha);
         var count = (long)(await cmd.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
         count.ShouldBe(1L,
             "the DCB tag row must land in mt_event_tag_* alongside the partitioned mt_events row");
@@ -114,11 +109,11 @@ public class dcb_tag_append_under_partitioning : PartitionedStoreContext
         // added as well. Filed as a follow-up — out of scope for this test
         // file, which only covers the append + same-tenant read happy paths
         // requested by #4617 section 3f.
-        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, "alpha");
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha);
 
         var orderRef = new DcbOrderRef("ORD-rt-" + Guid.NewGuid().ToString("N")[..8]);
 
-        await using (var session = Store.LightweightSession("alpha"))
+        await using (var session = Store.LightweightSession(_alpha))
         {
             var evt = session.Events.BuildEvent(new DcbOrderPlaced("alpha-widget"));
             evt.WithTag(orderRef);
@@ -128,13 +123,13 @@ public class dcb_tag_append_under_partitioning : PartitionedStoreContext
 
         var query = new EventTagQuery().Or<DcbOrderRef>(orderRef);
 
-        await using (var queryA = Store.LightweightSession("alpha"))
+        await using (var queryA = Store.LightweightSession(_alpha))
         {
             var events = await queryA.Events.QueryByTagsAsync(query, TestContext.Current.CancellationToken);
             events.Count.ShouldBe(1,
                 "alpha must see its own tagged event via the partitioned mt_events + mt_event_tag_* JOIN");
             events[0].Data.ShouldBeOfType<DcbOrderPlaced>().Product.ShouldBe("alpha-widget");
-            events[0].TenantId.ShouldBe("alpha");
+            events[0].TenantId.ShouldBe(_alpha);
         }
     }
 }

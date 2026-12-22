@@ -15,20 +15,19 @@ using Xunit;
 
 namespace EventSourcingTests;
 
-public class marking_events_as_skipped_as_Guid_identified : OneOffConfigurationsContext, IAsyncLifetime
+public class marking_events_as_skipped_as_Guid_identified : IntegrationContext
 {
     private Guid theStreamId;
 
-    public marking_events_as_skipped_as_Guid_identified()
+    public marking_events_as_skipped_as_Guid_identified(DefaultStoreFixture fixture): base(fixture)
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.EnableEventSkippingInProjectionsOrSubscriptions = true;
-        });
     }
 
-    public override async ValueTask InitializeAsync()
+    protected override async Task fixtureSetup()
     {
+        // The shared store has event skipping on, which is the Marten default this class used to set
+        theStore.Options.Events.EnableEventSkippingInProjectionsOrSubscriptions.ShouldBeTrue();
+
         theStreamId = theSession.Events.StartStream<SimpleAggregate>(new AEvent(), new BEvent(), new BEvent(), new CEvent(), new CEvent(), new CEvent()).Id;
         await theSession.SaveChangesAsync();
 
@@ -37,7 +36,10 @@ public class marking_events_as_skipped_as_Guid_identified : OneOffConfigurations
         // CEvent have not been skipped
         aggregate1.CCount.ShouldBe(3);
 
-        var events = await theSession.Events.QueryAllRawEvents().Where(x => x.EventTypesAre(typeof(CEvent)))
+        // Only this test's stream: the store is shared, so other tests' CEvents are in it too
+        var events = await theSession.Events.QueryAllRawEvents()
+            .Where(x => x.StreamId == theStreamId)
+            .Where(x => x.EventTypesAre(typeof(CEvent)))
             .ToListAsync();
 
         events.Any().ShouldBeTrue();
@@ -45,11 +47,6 @@ public class marking_events_as_skipped_as_Guid_identified : OneOffConfigurations
         var sequences = events.Select(x => x.Sequence).ToArray();
 
         await theStore.Storage.Database.MarkEventsAsSkipped(sequences);
-    }
-
-    public override ValueTask DisposeAsync()
-    {
-        return base.DisposeAsync();
     }
 
     [Fact]

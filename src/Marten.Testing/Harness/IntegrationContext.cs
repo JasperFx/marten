@@ -73,23 +73,50 @@ namespace Marten.Testing.Harness
         }
 
         /// <summary>
+        /// The pre-built store permutation every test in this class uses, unless a test picks
+        /// another with <see cref="UsePermutation"/>. Override it for a class that needs string
+        /// streams or string enums: <see cref="ClearedBeforeEachTest"/> then clears that store.
+        /// </summary>
+        protected virtual StorePermutation Permutation => StorePermutation.GuidStreamIntEnum;
+
+        /// <summary>
+        /// Switch this test to another of the pre-built stores, reusing it rather than building
+        /// one. Any session opened against the previous store is disposed, and the types in
+        /// <see cref="ClearedBeforeEachTest"/> are cleared again, in the newly selected store.
+        /// Use it on the first line of a <see cref="StorePermutationsAttribute"/> theory.
+        /// </summary>
+        protected async Task UsePermutation(StorePermutation permutation)
+        {
+            selectStore(_fixture.StoreFor(permutation));
+            await clearDocumentTypes();
+        }
+
+        /// <summary>
         /// Switch the DocumentStore between stream identity styles, but reuse
-        /// the underlying document store
+        /// the underlying document store. Switching to string streams also deletes every event
+        /// in the string-stream store, as it always has.
         /// </summary>
         /// <param name="identity"></param>
         internal void UseStreamIdentity(StreamIdentity identity)
         {
-            _session = null;
+            UsePermutation(identity.ToPermutation()).GetAwaiter().GetResult();
 
-            if (identity == StreamIdentity.AsGuid)
+            if (identity == StreamIdentity.AsString)
             {
-                _store = _fixture.Store;
-            }
-            else
-            {
-                _store = _fixture.StringStreamIdentifiers.Value;
                 _store.Advanced.Clean.DeleteAllEventDataAsync().GetAwaiter().GetResult();
             }
+        }
+
+        private void selectStore(DocumentStore store)
+        {
+            if (_session != null)
+            {
+                _session.Dispose();
+                Disposables.Remove(_session);
+                _session = null;
+            }
+
+            _store = store;
         }
 
 
@@ -131,9 +158,7 @@ namespace Marten.Testing.Harness
         {
             get
             {
-                if (_store != null) return _store;
-
-                return _fixture.Store;
+                return _store ??= _fixture.StoreFor(Permutation);
             }
         }
 
@@ -174,16 +199,22 @@ namespace Marten.Testing.Harness
 
         public async ValueTask InitializeAsync()
         {
-            foreach (var documentType in ClearedBeforeEachTest)
-            {
-                await theStore.Advanced.Clean.DeleteDocumentsByTypeAsync(documentType);
-            }
+            await clearDocumentTypes();
 
             await fixtureSetup();
         }
 
+        private async Task clearDocumentTypes()
+        {
+            foreach (var documentType in ClearedBeforeEachTest)
+            {
+                await theStore.Advanced.Clean.DeleteDocumentsByTypeAsync(documentType);
+            }
+        }
+
         /// <summary>
-        /// Document types to delete before each test in this class.
+        /// Document types to delete before each test in this class, from the store the test uses:
+        /// the class's <see cref="Permutation"/>, and again after each <see cref="UsePermutation"/>.
         /// </summary>
         /// <remarks>
         /// <para>

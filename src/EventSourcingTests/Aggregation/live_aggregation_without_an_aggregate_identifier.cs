@@ -7,15 +7,16 @@ using Xunit;
 
 namespace EventSourcingTests.Aggregation;
 
-public class live_aggregation_without_an_aggregate_identifier : OneOffConfigurationsContext
+public class live_aggregation_without_an_aggregate_identifier : IntegrationContext
 {
+    public live_aggregation_without_an_aggregate_identifier(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task live_aggregation_with_guid_identifiers()
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsGuid;
-        });
+        await UsePermutation(StorePermutation.GuidStreamIntEnum);
 
         var streamId = Guid.NewGuid();
         theSession.Events.StartStream(streamId, new AEvent(), new BEvent(), new BEvent(), new CEvent());
@@ -53,10 +54,7 @@ public class live_aggregation_without_an_aggregate_identifier : OneOffConfigurat
     [Fact]
     public async Task live_aggregation_with_string_identifiers()
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-        });
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
         theSession.Events.StartStream(streamId, new AEvent(), new BEvent(), new BEvent(), new CEvent());
