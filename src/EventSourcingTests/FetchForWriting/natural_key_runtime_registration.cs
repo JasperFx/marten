@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using JasperFx.Core;
 using JasperFx.Events;
 using JasperFx.Events.Aggregation;
 using Marten.Testing.Harness;
@@ -123,6 +124,66 @@ public class natural_key_runtime_registration: OneOffConfigurationsContext
         {
             (await session.Events.FetchLatest<Locker, LockerCode>(new LockerCode("C-3"))).ShouldNotBeNull().Id
                 .ShouldBe(id);
+        }
+    }
+
+    /// <summary>
+    ///     #6404: the interleaving concurrent_first_fetches_register_one_projection_while_others_read could only hit by
+    ///     chance. The registering fetch is held at the point where its projection is published but the schema checks
+    ///     are not reset yet, and a second first fetch runs right then. It finds the projection, so it doesn't register
+    ///     one, and it must not query the natural key table before that table exists: it has to wait for the
+    ///     registration to finish. It used to fail with 42P01 on mt_natural_key_locker.
+    /// </summary>
+    [Fact]
+    public async Task a_fetch_that_finds_a_registration_in_flight_waits_for_its_table()
+    {
+        StoreOptions(_ => { });
+
+        // The IEvent schema check is now cached as done, before the natural key table is part of it
+        theSession.Events.StartStream(Guid.NewGuid(), new UnrelatedThingHappened("first"));
+        await theSession.SaveChangesAsync();
+
+        Task<Locker?>? second = null;
+        var secondFinishedWhileHeld = false;
+
+        theStore.Options.Projections.AfterRuntimeRegistrationForTesting = type =>
+        {
+            if (type != typeof(Locker) || second != null) return;
+
+            second = Task.Run(async () =>
+            {
+                await using var session = theStore.LightweightSession();
+                return (await session.Events.FetchForWriting<Locker, LockerCode>(new LockerCode("second"))).Aggregate;
+            });
+
+            // Without the fix the second fetch runs straight through to its query and fails while this one is held.
+            // With it, the second fetch waits on this registration, so it can't finish here; give it ample time.
+            try
+            {
+                secondFinishedWhileHeld = second.Wait(2.Seconds());
+            }
+            catch (AggregateException)
+            {
+                // Finished, by failing: awaited below so the failure is the one the test reports
+                secondFinishedWhileHeld = true;
+            }
+        };
+
+        try
+        {
+            await using (var first = theStore.LightweightSession())
+            {
+                (await first.Events.FetchForWriting<Locker, LockerCode>(new LockerCode("first"))).Aggregate
+                    .ShouldBeNull();
+            }
+
+            second.ShouldNotBeNull();
+            (await second).ShouldBeNull();
+            secondFinishedWhileHeld.ShouldBeFalse("the second fetch should have waited for the registration in flight");
+        }
+        finally
+        {
+            theStore.Options.Projections.AfterRuntimeRegistrationForTesting = null;
         }
     }
 }
