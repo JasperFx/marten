@@ -8,9 +8,9 @@ using Xunit;
 
 namespace PatchingTests.Patching;
 
-public class Bug_2170_patch_with_sub_collection_query : BugIntegrationContext
+public partial class patching_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_2170_patch_with_sub_collection_query.work_correctly")]
     public async Task work_correctly()
     {
         StoreOptions(opts =>

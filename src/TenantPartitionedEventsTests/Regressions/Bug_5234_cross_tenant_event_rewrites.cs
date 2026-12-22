@@ -31,16 +31,17 @@ namespace TenantPartitionedEventsTests.Regressions;
 ///
 /// Nothing threw in any of the three: all are <c>NoDataReturnedCall</c>.
 /// </summary>
-public class Bug_5234_cross_tenant_event_rewrites: SharedPartitionedContext
+public partial class cross_tenant_event_regressions: SharedPartitionedContext
 {
-    public Bug_5234_cross_tenant_event_rewrites(SharedPartitionedFixture fixture): base(fixture)
+    public cross_tenant_event_regressions(SharedPartitionedFixture fixture): base(fixture)
     {
     }
+
 
     private readonly string _alpha = NewTenant("alpha");
     private readonly string _beta = NewTenant("beta");
 
-    [Fact]
+    [Fact(DisplayName = "TenantPartitionedEventsTests.Regressions.Bug_5234_cross_tenant_event_rewrites.masking_one_tenant_must_not_rewrite_another_tenants_events")]
     public async Task masking_one_tenant_must_not_rewrite_another_tenants_events()
     {
         await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
@@ -77,7 +78,7 @@ public class Bug_5234_cross_tenant_event_rewrites: SharedPartitionedContext
             "masking tenant alpha must not touch tenant beta's same-numbered event");
     }
 
-    [Fact]
+    [Fact(DisplayName = "TenantPartitionedEventsTests.Regressions.Bug_5234_cross_tenant_event_rewrites.masking_still_masks_the_tenant_it_was_asked_to")]
     public async Task masking_still_masks_the_tenant_it_was_asked_to()
     {
         // The guard must not be so tight that the feature stops working.
@@ -103,7 +104,7 @@ public class Bug_5234_cross_tenant_event_rewrites: SharedPartitionedContext
         alphaEvent.Data.ShouldBeOfType<MaskProbeEvent>().Secret.ShouldBe("***");
     }
 
-    [Fact]
+    [Fact(DisplayName = "TenantPartitionedEventsTests.Regressions.Bug_5234_cross_tenant_event_rewrites.compacting_one_tenants_stream_must_not_delete_another_tenants_events")]
     public async Task compacting_one_tenants_stream_must_not_delete_another_tenants_events()
     {
         await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);
@@ -140,7 +141,7 @@ public class Bug_5234_cross_tenant_event_rewrites: SharedPartitionedContext
         betaEvents.ShouldAllBe(x => x.Data is CompactProbeEvent);
     }
 
-    [Fact]
+    [Fact(DisplayName = "TenantPartitionedEventsTests.Regressions.Bug_5234_cross_tenant_event_rewrites.compaction_still_compacts_the_stream_it_was_asked_to")]
     public async Task compaction_still_compacts_the_stream_it_was_asked_to()
     {
         await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _alpha, _beta);

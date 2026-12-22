@@ -29,13 +29,14 @@ public class Bug5986Doc
 /// so each of those is damaged here behind the store's back, one at a time.
 /// </summary>
 [Collection("sharded-tenant-partitioned")]
-public class Bug_5986_sync_tenant_resolution : ShardedPartitionedContext
+public partial class sharded_partitioning_regressions: ShardedPartitionedContext
 {
-    public Bug_5986_sync_tenant_resolution(ShardedPartitionedFixture fixture): base(fixture)
+    public sharded_partitioning_regressions(ShardedPartitionedFixture fixture): base(fixture)
     {
     }
 
-    private DocumentStore BuildStore()
+
+    private DocumentStore BuildStore_5986()
     {
         return BuildShardedStore(opts =>
         {
@@ -45,7 +46,7 @@ public class Bug_5986_sync_tenant_resolution : ShardedPartitionedContext
         });
     }
 
-    [Theory]
+    [Theory(DisplayName = "TenantPartitionedEventsTests.Sharded.Bug_5986_sync_tenant_resolution.sync_tenant_resolution_repairs_only_what_is_missing")]
     [InlineData("nothing")]
     [InlineData("document partition dropped")]
     [InlineData("events partition detached")]
@@ -55,7 +56,7 @@ public class Bug_5986_sync_tenant_resolution : ShardedPartitionedContext
         var tenantId = "t5986_" + damage.Split(' ')[0];
 
         // "Process 1" provisions the tenant end to end on a warm database
-        var store1 = BuildStore();
+        var store1 = BuildStore_5986();
         foreach (var db in (await store1.Options.Tenancy.BuildDatabases()).OfType<IMartenDatabase>())
         {
             await db.ApplyAllConfiguredChangesToDatabaseAsync(ct: TestContext.Current.CancellationToken);
@@ -69,7 +70,7 @@ public class Bug_5986_sync_tenant_resolution : ShardedPartitionedContext
 
         // "Process 2" has not seen the tenant. Its one-off pool work runs first, without caching any tenant, so the
         // synchronous resolution below is the tenant's first sight
-        var store2 = BuildStore();
+        var store2 = BuildStore_5986();
         await ((ShardedTenancy)store2.Options.Tenancy).ListDatabasesAsync(CancellationToken.None);
 
         store2.Options.Tenancy.GetTenant(tenantId).Database.Identifier.ShouldBe(dbId);

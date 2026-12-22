@@ -6,9 +6,9 @@ using Xunit;
 
 namespace PatchingTests.Patching;
 
-public class Bug_3261_patch_plus_revisions : BugIntegrationContext
+public partial class patching_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_3261_patch_plus_revisions.can_use_patch_with_revision")]
     public async Task can_use_patch_with_revision()
     {
         StoreOptions(opts =>
