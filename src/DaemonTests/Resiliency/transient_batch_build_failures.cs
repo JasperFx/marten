@@ -27,12 +27,15 @@ namespace DaemonTests.Resiliency;
 /// (<see cref="MartenResiliencePipelineBuilderExtensions.AddMartenDaemonBatchDefaults" />), not the session pipeline, which
 /// does not retry timeouts, and <see cref="StoreOptions.ConfigureDaemonPolly" /> replaces it per store.
 /// </summary>
+/// <remarks>
+/// jasperfx#1482: the facts every store shares (built again under each error policy, paused as transient once the
+/// pipeline gives up, a failure that is not transient never handed to the pipeline) are in the shared
+/// <c>TransientBatchBuildCompliance</c> suite, enrolled in EventSourcingTests. What stays here is Marten's own: the
+/// event projection that fails from projection code, and <see cref="StoreOptions.ConfigureDaemonPolly" />.
+/// </remarks>
 public class transient_batch_build_failures: OneOffConfigurationsContext
 {
     private static readonly TimeSpan Generous = TimeSpan.FromSeconds(60);
-
-    // The first build, and every retry the pipeline allows
-    private const int AllAttempts = 1 + MartenResiliencePipelineBuilderExtensions.DaemonBatchRetryAttempts;
 
     private static Exception poolTimeout() =>
         new NpgsqlException("The connection pool has been exhausted", new TimeoutException());
@@ -71,33 +74,6 @@ public class transient_batch_build_failures: OneOffConfigurationsContext
         => (await ((IEventDatabase)theStore.Storage.Database).FetchParkedIdentitiesAsync(new ParkedIdentityQuery(),
             TestContext.Current.CancellationToken)).Count;
 
-    [Theory]
-    [InlineData(ProjectionErrorAction.Park)]
-    [InlineData(ProjectionErrorAction.Pause)]
-    [InlineData(ProjectionErrorAction.Skip)]
-    public async Task a_transient_failure_while_building_an_aggregation_batch_is_built_again(
-        ProjectionErrorAction policy)
-    {
-        await arrangeAsync(policy, opts => opts.Projections.Snapshot<FlakyBatchAggregate>(SnapshotLifecycle.Async));
-        FlakyBatchFaults.Fail(theStream, 2);
-
-        using var daemon = await theStore.BuildProjectionDaemonAsync();
-        var paused = new ShardActionWatcher(daemon.Tracker, "FlakyBatchAggregate:All", ShardAction.Paused, Generous);
-        await daemon.StartAllAsync();
-
-        await theStore.Storage.Database.WaitForNonStaleProjectionDataAsync(Generous);
-
-        // Failed twice, and the third build went through
-        FlakyBatchFaults.Attempts(theStream).ShouldBe(3);
-
-        await using var query = theStore.QuerySession();
-        (await query.LoadAsync<FlakyBatchAggregate>(theStream)).ShouldNotBeNull().Applied.ShouldBe(1);
-
-        paused.Task.IsCompleted.ShouldBeFalse();
-        (await parkedAsync()).ShouldBe(0);
-        (await deadLettersAsync()).ShouldBe(0);
-    }
-
     [Fact]
     public async Task a_transient_failure_while_building_an_event_projection_batch_is_built_again()
     {
@@ -115,30 +91,6 @@ public class transient_batch_build_failures: OneOffConfigurationsContext
         await using var query = theStore.QuerySession();
         (await query.Query<DatabaseProbe>().CountAsync()).ShouldBe(1);
         paused.Task.IsCompleted.ShouldBeFalse();
-    }
-
-    [Theory]
-    [InlineData(ProjectionErrorAction.Park)]
-    [InlineData(ProjectionErrorAction.Pause)]
-    [InlineData(ProjectionErrorAction.Skip)]
-    public async Task a_transient_failure_that_outlasts_the_batch_pipeline_pauses_as_transient(
-        ProjectionErrorAction policy)
-    {
-        await arrangeAsync(policy, opts => opts.Projections.Snapshot<FlakyBatchAggregate>(SnapshotLifecycle.Async));
-        FlakyBatchFaults.Fail(theStream, int.MaxValue);
-
-        using var daemon = await theStore.BuildProjectionDaemonAsync();
-        var paused = new ShardActionWatcher(daemon.Tracker, "FlakyBatchAggregate:All", ShardAction.Paused, Generous);
-        await daemon.StartAllAsync();
-
-        var state = await paused.Task;
-
-        state.Failure.ShouldNotBeNull().IsTransient.ShouldBeTrue();
-        FlakyBatchFaults.Attempts(theStream).ShouldBe(AllAttempts);
-
-        // Not the event's fault, so neither parked nor dead-lettered
-        (await parkedAsync()).ShouldBe(0);
-        (await deadLettersAsync()).ShouldBe(0);
     }
 
     [Fact]
@@ -207,27 +159,6 @@ public class transient_batch_build_failures: OneOffConfigurationsContext
         FlakyBatchFaults.Attempts(theStream).ShouldBe(1);
         (await parkedAsync()).ShouldBe(0);
         (await deadLettersAsync()).ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task a_failure_that_is_not_transient_is_not_built_again()
-    {
-        await arrangeAsync(ProjectionErrorAction.Park,
-            opts => opts.Projections.Snapshot<FlakyBatchAggregate>(SnapshotLifecycle.Async));
-        FlakyBatchFaults.Fail(theStream, int.MaxValue, () => new InvalidOperationException("a bug in the projection"));
-
-        using var daemon = await theStore.BuildProjectionDaemonAsync();
-        await daemon.StartAllAsync();
-
-        var deadline = DateTimeOffset.UtcNow.Add(Generous);
-        while (DateTimeOffset.UtcNow < deadline && await parkedAsync() == 0)
-        {
-            await Task.Delay(100, TestContext.Current.CancellationToken);
-        }
-
-        // Parked on the first build, never handed to the pipeline
-        (await parkedAsync()).ShouldBe(1);
-        FlakyBatchFaults.Attempts(theStream).ShouldBe(1);
     }
 }
 

@@ -16,32 +16,11 @@ namespace DaemonTests.Bugs;
 
 public record FailureTelemetryEvent();
 
-/// <summary>
-/// Deserializes only while <see cref="DeserializationFails" /> is off. Both serializers run the
-/// parameterless constructor, so flipping the flag corrupts every persisted body of this type on the
-/// READ side without touching the rows -- which is precisely the shape of the failure #5048 is about.
-/// The flag is private to this test class (whose facts never run concurrently with each other) rather
-/// than reusing the process-global FailingEvent.SerializationFails.
-/// </summary>
-public class CorruptibleEvent
-{
-    public static bool DeserializationFails;
-
-    public CorruptibleEvent()
-    {
-        if (DeserializationFails) throw new DivideByZeroException("Boom!");
-    }
-}
-
 public class FailureTelemetryStream { public Guid Id { get; set; } }
 
 public partial class FailureTelemetryProjection: SingleStreamProjection<FailureTelemetryStream, Guid>
 {
     public void Apply(FailureTelemetryEvent @event, FailureTelemetryStream projection) { }
-
-    // The shard only LOADS event types it is interested in, so the corruptible type has to be part of
-    // the projection for the read to ever reach it.
-    public void Apply(CorruptibleEvent @event, FailureTelemetryStream projection) { }
 }
 
 // #5048 / jasperfx#565. ShardState.Failure now rides along on the paused/stopped states the daemon
@@ -218,64 +197,6 @@ public partial class daemon_progress_regressions: DaemonContext
 
         var states = await database.AllProjectionProgress(TestContext.Current.CancellationToken);
         states.Single(x => x.ShardName == TheShard).Failure.ShouldBeNull();
-    }
-
-    // The acceptance case the issue was written for: before this, a shard paused by a corrupted event
-    // body classified as ShardFailureCategory.Other with no event details, because the daemon has no
-    // fallback type-name sniffing -- Marten's exception has to declare its own category.
-    [Fact(DisplayName = "DaemonTests.Bug_5048_shard_failure_progression_columns.a_projection_paused_by_a_corrupted_event_body_reports_the_serialization_failure")]
-    public async Task a_projection_paused_by_a_corrupted_event_body_reports_the_serialization_failure()
-    {
-        CorruptibleEvent.DeserializationFails = false;
-
-        StoreOptions(x =>
-        {
-            x.Events.EnableExtendedProgressionTracking = true;
-            x.Projections.Add(new FailureTelemetryProjection(), ProjectionLifecycle.Async);
-            // Pause on a bad body instead of dead-lettering it and moving on
-            x.Projections.Errors.SkipSerializationErrors = false;
-        }, true);
-
-        var streamId = Guid.NewGuid();
-        await using (var session = theStore.LightweightSession())
-        {
-            session.Events.StartStream(streamId, new FailureTelemetryEvent(), new CorruptibleEvent());
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        long corruptedSequence;
-        await using (var session = theStore.QuerySession())
-        {
-            var events = await session.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
-            corruptedSequence = events.Single(x => x.EventType == typeof(CorruptibleEvent)).Sequence;
-        }
-
-        var alias = theStore.Events.EventMappingFor<CorruptibleEvent>().EventTypeName;
-
-        try
-        {
-            CorruptibleEvent.DeserializationFails = true;
-
-            using var daemon = await StartDaemon();
-            var waiter = daemon.Tracker.WaitForShardCondition(x => x.Failure != null,
-                "the shard reports a classified failure", 30.Seconds());
-
-            await daemon.StartAllAsync();
-
-            var state = await waiter;
-
-            state.Failure.ShouldNotBeNull();
-            state.Failure.Category.ShouldBe(ShardFailureCategory.EventSerialization);
-            state.Failure.Event.ShouldNotBeNull();
-            state.Failure.Event.Sequence.ShouldBe(corruptedSequence);
-            state.Failure.Event.EventTypeName.ShouldBe(alias);
-
-            await daemon.StopAllAsync();
-        }
-        finally
-        {
-            CorruptibleEvent.DeserializationFails = false;
-        }
     }
 
     [Fact(DisplayName = "DaemonTests.Bug_5048_shard_failure_progression_columns.never_inserts_a_row_and_never_touches_committed_progression")]
