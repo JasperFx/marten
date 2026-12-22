@@ -12,6 +12,7 @@ using JasperFx.Events.Projections;
 using JasperFx.Events.Tags;
 using Marten.Events;
 using Marten.Events.Daemon;
+using Marten.Events.Daemon.Internals;
 using Marten.Services;
 using Marten.Services.BatchQuerying;
 using Microsoft.Extensions.DependencyInjection;
@@ -301,6 +302,13 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
         if (config.DisableWriteRetries)
         {
             options.ConfigureWritePolly(_ => { });
+        }
+
+        // jasperfx#1470. On by default since Marten 10 (#5763), so this only ever turns it on, and a suite that
+        // leaves the flag false runs on Marten's own default.
+        if (config.EnableExtendedProgressionTracking)
+        {
+            options.Events.EnableExtendedProgressionTracking = true;
         }
 
         config.ApplyTo(new MartenComplianceRegistrar(options));
@@ -1163,6 +1171,67 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
                 $"update {_store.Options.Events.DatabaseSchemaName}.mt_events set data = '\"unreadable\"'::jsonb where seq_id = :seq";
             command.Parameters.AddWithValue("seq", sequence);
             await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    ///     jasperfx#1470: extended progression is on by default since Marten 10, and the progression reads hydrate
+    ///     the telemetry and failure columns.
+    /// </summary>
+    public override bool SupportsExtendedProgression => true;
+
+    /// <summary>
+    ///     The operation a projection batch queues for its progression: an insert for a first commit, from 0, and an
+    ///     update guarded by the floor otherwise.
+    /// </summary>
+    public override async Task CommitProjectionProgressAsync(ShardName shard, long floor, long ceiling,
+        CancellationToken token)
+    {
+        await using var session = _store.LightweightSession();
+        session.QueueOperation(new EventRange(shard, floor, ceiling, null!).BuildProgressionOperation(_store.Events));
+        await session.SaveChangesAsync(token).ConfigureAwait(false);
+    }
+
+    public override bool SupportsHighWaterAdvance => true;
+
+    public override bool SupportsReadYourWrites => true;
+
+    public override async Task DeleteStreamEventRowsAsync(Guid streamId, CancellationToken token)
+    {
+        await using var conn = _store.Storage.Database.CreateConnection();
+        await conn.OpenAsync(token).ConfigureAwait(false);
+        try
+        {
+            await using var command = conn.CreateCommand();
+            command.CommandText =
+                $"delete from {_store.Options.Events.DatabaseSchemaName}.mt_events where stream_id = :id";
+            command.Parameters.AddWithValue("id", streamId);
+            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    public override async Task WriteHighWaterMarkAsync(long mark, CancellationToken token)
+    {
+        await using var conn = _store.Storage.Database.CreateConnection();
+        await conn.OpenAsync(token).ConfigureAwait(false);
+        try
+        {
+            await using var command = conn.CreateCommand();
+            command.CommandText = $"""
+                insert into {_store.Options.Events.DatabaseSchemaName}.mt_event_progression (name, last_seq_id, last_updated)
+                values ('{ShardState.HighWaterMark}', :mark, transaction_timestamp())
+                on conflict (name) do update set last_seq_id = :mark, last_updated = transaction_timestamp()
+                """;
+            command.Parameters.AddWithValue("mark", mark);
+            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
         }
         finally
         {
