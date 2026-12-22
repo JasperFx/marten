@@ -15,6 +15,10 @@ for the local-terminal workflow, and the JasperFx documentation's
 [Aspire Dashboard Integration](https://shared-libs.jasperfx.net/cli/aspire) for startup gates, dynamic
 command discovery and the safety rules for mutating commands.
 
+For a whole system on Aspire, with Marten, Wolverine and CritterWatch, see the tutorial
+[The Critter Stack on .NET Aspire](https://jasperfx.net/tutorials/aspire/) on jasperfx.net. Its
+[dashboard page](https://jasperfx.net/tutorials/aspire/dashboard) covers these commands.
+
 ## Quick start
 
 Add the package to your **Aspire AppHost** project (not the Marten service
