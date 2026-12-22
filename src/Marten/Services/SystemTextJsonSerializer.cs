@@ -380,17 +380,11 @@ public class SystemTextJsonSerializer: ISerializer
         excludeBinaryData(_withTypes);
     }
 
+    // The resolver is Weasel.Core's, shared with Polecat and Fisher (weasel#956). It assigns only on a change:
+    // options that have already been used are read-only, and a Configure() call that left the resolver alone
+    // must not start throwing because of this
     private static void excludeBinaryData(JsonSerializerOptions options)
-    {
-        var wrapped = BinaryDocumentTypeInfoResolver.Wrap(options.TypeInfoResolver);
-
-        // Assign only on a change: options that have already been used are read-only, and a Configure() call
-        // that left the resolver alone must not start throwing because of this
-        if (!ReferenceEquals(wrapped, options.TypeInfoResolver))
-        {
-            options.TypeInfoResolver = wrapped;
-        }
-    }
+        => BinaryDocumentTypeInfoResolver.ExcludeFrom(options);
 
     private void syncDocumentDeserializeOptions()
     {
