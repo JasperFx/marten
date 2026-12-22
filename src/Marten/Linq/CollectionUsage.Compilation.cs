@@ -1470,6 +1470,21 @@ public partial class CollectionUsage
         // Transfer downstream operators from the grouping usage's Inner (if any)
         // e.g., OrderBy, Take, Skip after Select
         var downstream = groupingUsage.Inner;
+        if (groupingUsage._limit.HasValue || groupingUsage._offset.HasValue)
+        {
+            if (downstream != null && (downstream.OrderingExpressions.Any() || downstream.IsDistinct ||
+                                       downstream._limit.HasValue || downstream._offset.HasValue))
+            {
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
+                    "Marten cannot translate OrderBy(), Distinct(), Take() or Skip() applied after a Select() when " +
+                    "the groups were already paged with Take() or Skip() before the Select(). Apply paging after " +
+                    "the Select(), or materialize the paged groups with ToListAsync() first.");
+            }
+
+            statement.Limit ??= groupingUsage._limit;
+            statement.Offset ??= groupingUsage._offset;
+        }
+
         if (downstream != null)
         {
             statement.Limit ??= downstream._limit;
