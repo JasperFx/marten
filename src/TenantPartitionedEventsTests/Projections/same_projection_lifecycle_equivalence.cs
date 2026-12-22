@@ -28,28 +28,17 @@ namespace TenantPartitionedEventsTests.Projections;
 /// per-tenant sequence vs per-stream version conflation).
 ///
 /// <para>
-/// Own-store (not the shared fixture) so a single projection type registered
-/// Inline + LiveStreamAggregation for the same TripSnapshot aggregate doesn't
-/// collide with the fixture's existing TripDistance / TripCount registrations.
-/// Local copies of the event + aggregate keep the test self-contained.
+/// On the <see cref="SharedPartitionedFixture"/> store, not the Guid
+/// partitioned fixture, so a single projection type registered Inline +
+/// LiveStreamAggregation for the same aggregate doesn't collide with that
+/// fixture's existing TripDistance / TripCount registrations. Local copies of
+/// the event + aggregate keep the test self-contained.
 /// </para>
 /// </summary>
-public class same_projection_lifecycle_equivalence : PartitionedStoreContext
+public class same_projection_lifecycle_equivalence: SharedPartitionedContext
 {
-    protected override string SchemaPrefix => "tp_lifecycle";
-
-    protected override void ConfigureStore(StoreOptions opts)
+    public same_projection_lifecycle_equivalence(SharedPartitionedFixture fixture): base(fixture)
     {
-        opts.Events.AddEventType<TripStartedV2>();
-        opts.Events.AddEventType<TripLegV2>();
-
-        // Inline materializes a TripSummary per stream as events are
-        // appended. Live aggregation reads the stream + folds via Apply()
-        // on demand — same Apply() body, so any drift between the two
-        // codepaths surfaces as a non-equal aggregate.
-        opts.Schema.For<TripSummary>().Identity(x => x.Id).DocumentAlias("p2c_trip_summary");
-        opts.Projections.Add<TripSummaryInlineProjection>(ProjectionLifecycle.Inline);
-        opts.Projections.LiveStreamAggregation<TripSummary>();
     }
 
     [Fact]

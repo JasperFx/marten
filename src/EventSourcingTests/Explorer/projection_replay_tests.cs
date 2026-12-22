@@ -28,19 +28,16 @@ public class Counter
     public void Apply(CounterErrors _) => throw new InvalidOperationException("apply blew up");
 }
 
-[Collection("OneOffs")]
-public class projection_replay_tests: OneOffConfigurationsContext
+public class projection_replay_tests: IntegrationContext
 {
+    public projection_replay_tests(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    // The event types and opts.Projections.LiveStreamAggregation<Counter>() are registered on the shared
+    // Guid-stream stores in DefaultStoreFixture.Registrations.cs
     private void ConfigureStore()
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.AddEventType<CounterIncremented>();
-            opts.Events.AddEventType<CounterReset>();
-            opts.Events.AddEventType<CounterErrors>();
-
-            opts.Projections.LiveStreamAggregation<Counter>();
-        });
     }
 
     private static async Task<List<EventRecord>> ReadStreamRecordsAsync(IEventStore explorer, Guid streamId)

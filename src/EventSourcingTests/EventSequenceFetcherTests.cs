@@ -11,8 +11,12 @@ using Xunit;
 
 namespace EventSourcingTests;
 
-public class EventSequenceFetcherTests : OneOffConfigurationsContext
+public class EventSequenceFetcherTests : IntegrationContext
 {
+    public EventSequenceFetcherTests(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task fetch_sequence_numbers_async()
     {

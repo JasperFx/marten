@@ -15,6 +15,7 @@ using Marten.Events.CodeGeneration;
 using Marten.Events.Projections;
 using Marten.Exceptions;
 using Marten.Schema.Identity;
+using Marten.Services;
 using Marten.Testing.Documents;
 using Marten.Testing.Harness;
 using Shouldly;
@@ -26,11 +27,6 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
 {
     public fetching_live_aggregates_for_writing(DefaultStoreFixture fixture): base(fixture)
     {
-    }
-
-    protected override Task fixtureSetup()
-    {
-        return theStore.Advanced.Clean.CompletelyRemoveAllAsync();
     }
 
     [Fact]
@@ -80,7 +76,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_new_stream_for_writing_twice_string_identifier()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamKey = Guid.NewGuid().ToString();
 
@@ -188,7 +184,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_new_stream_for_writing_string_identifier()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -212,7 +208,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_new_stream_for_writing_string_identifier_in_batch()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -238,7 +234,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -320,17 +316,20 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
         await using var otherSession = theStore.LightweightSession();
         var otherStream = await otherSession.Events.FetchForExclusiveWriting<SimpleAggregate>(streamId);
 
+        // The second fetch can only end by timing out on the row lock, so give it a one-second command
+        // timeout rather than the harness's five (#6364).
+        await using var blocked = theStore.LightweightSession(new SessionOptions { Timeout = 1 });
         await Should.ThrowAsync<StreamLockedException>(async () =>
         {
             // Try to load it again, but it's locked
-            var stream = await theSession.Events.FetchForExclusiveWriting<SimpleAggregate>(streamId);
+            var stream = await blocked.Events.FetchForExclusiveWriting<SimpleAggregate>(streamId);
         });
     }
 
     [Fact]
     public async Task fetch_existing_stream_exclusively_happy_path_for_writing_string_identifier()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),
@@ -353,7 +352,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_sad_path()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),
@@ -364,10 +363,13 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
         await using var otherSession = theStore.LightweightSession();
         var otherStream = await otherSession.Events.FetchForExclusiveWriting<SimpleAggregateAsString>(streamId);
 
+        // The second fetch can only end by timing out on the row lock, so give it a one-second command
+        // timeout rather than the harness's five (#6364).
+        await using var blocked = theStore.LightweightSession(new SessionOptions { Timeout = 1 });
         await Should.ThrowAsync<StreamLockedException>(async () =>
         {
             // Try to load it again, but it's locked
-            var stream = await theSession.Events.FetchForExclusiveWriting<SimpleAggregateAsString>(streamId);
+            var stream = await blocked.Events.FetchForExclusiveWriting<SimpleAggregateAsString>(streamId);
         });
     }
 
@@ -506,7 +508,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task helpful_exception_when_id_type_is_mismatched_1()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid();
 
@@ -524,7 +526,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task helpful_exception_when_id_type_is_mismatched_2()
     {
-        UseStreamIdentity(StreamIdentity.AsGuid);
+        await UsePermutation(StorePermutation.GuidStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -542,7 +544,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -561,7 +563,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version_in_batch()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -583,7 +585,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version_immediate_sad_path()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),
@@ -599,7 +601,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version_immediate_sad_path_in_batch()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),
@@ -618,7 +620,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version_sad_path_on_save_changes()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),
@@ -646,7 +648,7 @@ public class fetching_live_aggregates_for_writing: IntegrationContext
     [Fact]
     public async Task fetch_existing_stream_for_writing_string_identifier_with_expected_version_sad_path_on_save_changes_in_batch()
     {
-        UseStreamIdentity(StreamIdentity.AsString);
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
         var streamId = Guid.NewGuid().ToString();
 
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new BEvent(),

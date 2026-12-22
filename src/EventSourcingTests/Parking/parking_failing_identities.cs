@@ -219,6 +219,17 @@ public class parking_failing_identities: OneOffConfigurationsContext
 {
     private static readonly TimeSpan Generous = 60.Seconds();
 
+    // #6364: every store in this class polls the high water mark every 100ms rather than every second. The
+    // facts wait for non-stale data after each append, so with the default each wait sat out the daemon's
+    // idle poll. A shorter poll changes when the daemon looks, never what it does.
+    private new DocumentStore StoreOptions(Action<StoreOptions> configure, bool cleanAll = true)
+        => base.StoreOptions(opts =>
+        {
+            configure(opts);
+            opts.Projections.SlowPollingTime = 100.Milliseconds();
+            opts.Projections.FastPollingTime = 50.Milliseconds();
+        }, cleanAll);
+
     private readonly List<(string Tenant, object Stream)> _poisoned = new();
 
     public override async ValueTask DisposeAsync()

@@ -205,6 +205,90 @@ public interface IDocumentOperations: IQuerySession, IStorageOperations, IDocume
     void UpdateExpectedVersion<T>(T entity, Guid version) where T : notnull;
 
     /// <summary>
+    ///     Register a commit-time check that the stored Guid version of this document still
+    ///     matches <paramref name="version"/>. The document itself is not written. A mismatch,
+    ///     a missing row, or an already-deleted row throws <see cref="ConcurrencyException"/>
+    ///     on SaveChanges() and rolls the unit of work back.
+    /// </summary>
+    /// <remarks>
+    ///     The document type must use Guid optimistic concurrency. The check still runs when
+    ///     the session was opened with <see cref="ConcurrencyChecks.Disabled"/>.
+    /// </remarks>
+    void AssertExpectedVersion<T>(T entity, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Register a commit-time check that the stored Guid version of the document with
+    ///     this id still matches <paramref name="version"/>, without writing the document.
+    /// </summary>
+    void AssertExpectedVersion<T>(object id, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Register a commit-time check that the stored Guid version of the document with
+    ///     this Guid id still matches <paramref name="version"/>, without writing the document.
+    /// </summary>
+    void AssertExpectedVersion<T>(Guid id, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Register a commit-time check that the stored Guid version of the document with
+    ///     this string id still matches <paramref name="version"/>, without writing the document.
+    /// </summary>
+    void AssertExpectedVersion<T>(string id, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Register a commit-time check that the stored Guid version of the document with
+    ///     this int id still matches <paramref name="version"/>, without writing the document.
+    /// </summary>
+    void AssertExpectedVersion<T>(int id, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Register a commit-time check that the stored Guid version of the document with
+    ///     this long id still matches <paramref name="version"/>, without writing the document.
+    /// </summary>
+    void AssertExpectedVersion<T>(long id, Guid version) where T : notnull;
+
+    /// <summary>
+    ///     Register a commit-time check that the stored numeric revision of this document
+    ///     still equals <paramref name="revision"/>. The document itself is not written. A
+    ///     mismatch, a missing row, or an already-deleted row throws
+    ///     <see cref="ConcurrencyException"/> on SaveChanges() and rolls the unit of work back.
+    /// </summary>
+    /// <remarks>
+    ///     The document type must use numeric revisions. The check still runs when the session
+    ///     was opened with <see cref="ConcurrencyChecks.Disabled"/>.
+    /// </remarks>
+    void AssertExpectedRevision<T>(T entity, long revision) where T : notnull;
+
+    /// <summary>
+    ///     Register a commit-time check that the stored numeric revision of the document with
+    ///     this id still equals <paramref name="revision"/>, without writing the document.
+    /// </summary>
+    void AssertExpectedRevision<T>(object id, long revision) where T : notnull;
+
+    /// <summary>
+    ///     Register a commit-time check that the stored numeric revision of the document with
+    ///     this Guid id still equals <paramref name="revision"/>, without writing the document.
+    /// </summary>
+    void AssertExpectedRevision<T>(Guid id, long revision) where T : notnull;
+
+    /// <summary>
+    ///     Register a commit-time check that the stored numeric revision of the document with
+    ///     this string id still equals <paramref name="revision"/>, without writing the document.
+    /// </summary>
+    void AssertExpectedRevision<T>(string id, long revision) where T : notnull;
+
+    /// <summary>
+    ///     Register a commit-time check that the stored numeric revision of the document with
+    ///     this int id still equals <paramref name="revision"/>, without writing the document.
+    /// </summary>
+    void AssertExpectedRevision<T>(int id, long revision) where T : notnull;
+
+    /// <summary>
+    ///     Register a commit-time check that the stored numeric revision of the document with
+    ///     this long id still equals <paramref name="revision"/>, without writing the document.
+    /// </summary>
+    void AssertExpectedRevision<T>(long id, long revision) where T : notnull;
+
+    /// <summary>
     /// Explicitly marks a document as needing to be updated and supplies the
     /// *new* revision for the purpose of optimistic versioning checks. This operation
     /// will be rejected and cause a ConcurrencyException on SaveChanges() if the revision in the database is greater or equal to the given

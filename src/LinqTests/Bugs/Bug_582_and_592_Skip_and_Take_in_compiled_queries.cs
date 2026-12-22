@@ -11,8 +11,14 @@ using Weasel.Core;
 
 namespace LinqTests.Bugs;
 
-public class Bug_582_and_592_Skip_and_Take_in_compiled_queries: BugIntegrationContext
+public class Bug_582_and_592_Skip_and_Take_in_compiled_queries: IntegrationContext
 {
+    public Bug_582_and_592_Skip_and_Take_in_compiled_queries(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Target)];
+
     [Fact]
     public async Task can_get_separate_pages()
     {
@@ -36,10 +42,7 @@ public class Bug_582_and_592_Skip_and_Take_in_compiled_queries: BugIntegrationCo
     [Fact]
     public async Task can_get_separate_pages_with_enum_strings()
     {
-        StoreOptions(_ =>
-        {
-            _.UseSystemTextJsonForSerialization(EnumStorage.AsString);
-        });
+        await UsePermutation(StorePermutation.GuidStreamStringEnum);
 
         var targets = Target.GenerateRandomData(1000).ToArray();
 

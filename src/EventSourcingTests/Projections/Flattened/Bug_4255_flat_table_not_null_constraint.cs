@@ -23,9 +23,9 @@ namespace EventSourcingTests.Projections.Flattened;
 /// The fix: partial-mapping events now generate an UPDATE-only function. Full-mapping
 /// events keep the original INSERT … ON CONFLICT DO UPDATE behavior.
 /// </summary>
-public class Bug_4255_flat_table_not_null_constraint : OneOffConfigurationsContext
+public partial class flat_table_projection_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Projections.Flattened.Bug_4255_flat_table_not_null_constraint.partial_event_on_existing_row_updates_without_violating_not_null")]
     public async Task partial_event_on_existing_row_updates_without_violating_not_null()
     {
         StoreOptions(opts =>
@@ -79,7 +79,7 @@ public class Bug_4255_flat_table_not_null_constraint : OneOffConfigurationsConte
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Projections.Flattened.Bug_4255_flat_table_not_null_constraint.partial_event_on_new_stream_is_a_safe_noop")]
     public async Task partial_event_on_new_stream_is_a_safe_noop()
     {
         StoreOptions(opts =>
@@ -121,7 +121,7 @@ public class Bug_4255_flat_table_not_null_constraint : OneOffConfigurationsConte
         }
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Projections.Flattened.Bug_4255_flat_table_not_null_constraint.full_mapping_event_still_uses_insert_on_conflict")]
     public async Task full_mapping_event_still_uses_insert_on_conflict()
     {
         // Sanity check: the existing INSERT … ON CONFLICT DO UPDATE path is preserved

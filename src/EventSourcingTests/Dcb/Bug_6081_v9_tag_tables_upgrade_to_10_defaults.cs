@@ -23,16 +23,16 @@ public record Bug6081Enrolled(string Student);
 ///     migrate when archived stream partitioning is turned on, so mt_events is partitioned by is_archived and each
 ///     tag table's foreign key is on (seq_id, is_archived). The tagged events have to survive the migration.
 /// </summary>
-public class Bug_6081_v9_tag_tables_upgrade_to_10_defaults: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
-    private static void configure(StoreOptions opts, TenancyStyle tenancy)
+    private static void configure_6081(StoreOptions opts, TenancyStyle tenancy)
     {
         opts.Events.TenancyStyle = tenancy;
         opts.Events.AddEventType<Bug6081Enrolled>();
         opts.Events.RegisterTagType<Bug6081CourseId>("bug6081_course");
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6081_v9_tag_tables_upgrade_to_10_defaults.tag_tables_migrate_to_archived_partitioning_and_keep_their_events")]
     [InlineData(TenancyStyle.Single)]
     [InlineData(TenancyStyle.Conjoined)]
     public async Task tag_tables_migrate_to_archived_partitioning_and_keep_their_events(TenancyStyle tenancy)
@@ -41,7 +41,7 @@ public class Bug_6081_v9_tag_tables_upgrade_to_10_defaults: OneOffConfigurations
         var v9 = StoreOptions(opts =>
         {
             opts.RestoreV9Defaults();
-            configure(opts, tenancy);
+            configure_6081(opts, tenancy);
         });
         v9.Options.Events.UseArchivedStreamPartitioning.ShouldBeFalse();
 
@@ -77,7 +77,7 @@ public class Bug_6081_v9_tag_tables_upgrade_to_10_defaults: OneOffConfigurations
         {
             opts.AutoCreateSchemaObjects = AutoCreate.All;
             opts.Events.UseArchivedStreamPartitioning = true;
-            configure(opts, tenancy);
+            configure_6081(opts, tenancy);
         });
         v10.Options.Events.UseArchivedStreamPartitioning.ShouldBeTrue();
 

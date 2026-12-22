@@ -13,12 +13,21 @@ using Shouldly;
 using Weasel.Core;
 namespace LinqTests.ChildCollections;
 
-public class query_against_child_collections: OneOffConfigurationsContext
+public class query_against_child_collections: IntegrationContext
 {
-    public query_against_child_collections()
+    public query_against_child_collections(DefaultStoreFixture fixture): base(fixture)
     {
-        StoreOptions(_ => _.UseSystemTextJsonForSerialization(EnumStorage.AsString));
     }
+
+    protected override StorePermutation Permutation => StorePermutation.GuidStreamStringEnum;
+
+    // The enum theories switch to the default store, where only Target is used. The other types live on the
+    // string-enum store alone, and DocWithArrays and DocWithLists share their default alias with the
+    // LinqTests.Bugs types of the same names that other classes use on the default store.
+    protected override IEnumerable<Type> ClearedBeforeEachTest =>
+        theStore.Options.EnumStorage == EnumStorage.AsString
+            ? [typeof(Target), typeof(Article), typeof(Course), typeof(DocWithArrays), typeof(DocWithLists), typeof(Outer)]
+            : [typeof(Target)];
 
     private Target[] targets;
 
@@ -206,7 +215,7 @@ public class query_against_child_collections: OneOffConfigurationsContext
     [InlineData(EnumStorage.AsString)]
     public async Task can_query_on_enum_properties(EnumStorage enumStorage)
     {
-        StoreOptions(_ => _.UseSystemTextJsonForSerialization(enumStorage));
+        await UsePermutation(enumStorage == EnumStorage.AsString ? StorePermutation.GuidStreamStringEnum : StorePermutation.GuidStreamIntEnum);
         await buildUpTargetData();
 
         (await theSession.Query<Target>()
@@ -219,7 +228,7 @@ public class query_against_child_collections: OneOffConfigurationsContext
     [InlineData(EnumStorage.AsString)]
     public async Task can_query_on_deep_enum_properties(EnumStorage enumStorage)
     {
-        StoreOptions(_ => _.UseSystemTextJsonForSerialization(enumStorage));
+        await UsePermutation(enumStorage == EnumStorage.AsString ? StorePermutation.GuidStreamStringEnum : StorePermutation.GuidStreamIntEnum);
         await buildUpTargetData();
 
         (await theSession.Query<Target>()

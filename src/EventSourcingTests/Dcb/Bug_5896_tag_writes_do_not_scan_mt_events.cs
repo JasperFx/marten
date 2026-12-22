@@ -26,8 +26,7 @@ public record Bug5896Enrolled(string Name);
 /// whole table: a 62 ms decision at 1M events. The bulk function now writes HStore tags in its own insert,
 /// and what still finds an event by id does so within its stream.
 /// </summary>
-[Collection("OneOffs")]
-public class Bug_5896_tag_writes_do_not_scan_mt_events: OneOffConfigurationsContext
+public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
     private readonly SqlRecorder _sql = new();
 
@@ -52,7 +51,7 @@ public class Bug_5896_tag_writes_do_not_scan_mt_events: OneOffConfigurationsCont
         x.Contains("set tags", StringComparison.OrdinalIgnoreCase) ||
         x.Contains(".mt_event_tag_", StringComparison.OrdinalIgnoreCase) && x.StartsWith("insert", StringComparison.OrdinalIgnoreCase));
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_5896_tag_writes_do_not_scan_mt_events.hstore_tags_are_written_by_the_append_itself")]
     [InlineData(EventAppendMode.Quick)]
     [InlineData(EventAppendMode.QuickWithServerTimestamps)]
     public async Task hstore_tags_are_written_by_the_append_itself(EventAppendMode appendMode)
@@ -85,7 +84,7 @@ public class Bug_5896_tag_writes_do_not_scan_mt_events: OneOffConfigurationsCont
         events.Select(x => ((Bug5896Enrolled)x.Data).Name).ShouldBe(["first", "second"]);
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_5896_tag_writes_do_not_scan_mt_events.the_per_event_start_stream_route_finds_its_row_through_the_stream")]
     [InlineData(DcbStorageMode.HStore, false)]
     [InlineData(DcbStorageMode.HStore, true)]
     [InlineData(DcbStorageMode.TagTables, false)]
@@ -114,7 +113,7 @@ public class Bug_5896_tag_writes_do_not_scan_mt_events: OneOffConfigurationsCont
         events.Single().Data.ShouldBeOfType<Bug5896Enrolled>().Name.ShouldBe("started");
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_5896_tag_writes_do_not_scan_mt_events.surplus_tags_of_one_type_find_their_row_through_the_stream")]
     public async Task surplus_tags_of_one_type_find_their_row_through_the_stream()
     {
         StoreOptions(opts => Configure(opts, DcbStorageMode.TagTables, EventAppendMode.QuickWithServerTimestamps));

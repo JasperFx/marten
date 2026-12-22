@@ -11,8 +11,12 @@ using Xunit;
 
 namespace EventSourcingTests.FetchForWriting;
 
-public class fetch_latest_live_aggregate: OneOffConfigurationsContext
+public class fetch_latest_live_aggregate: IntegrationContext
 {
+    public fetch_latest_live_aggregate(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
     [Fact]
     public async Task from_no_current_activity_guid_centric()
     {
@@ -66,10 +70,7 @@ public class fetch_latest_live_aggregate: OneOffConfigurationsContext
     [Fact]
     public async Task from_no_current_activity_string_centric()
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-        });
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new CEvent(),
@@ -88,10 +89,7 @@ public class fetch_latest_live_aggregate: OneOffConfigurationsContext
     [Fact]
     public async Task from_no_current_activity_string_centric_in_batch()
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-        });
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
         theSession.Events.StartStream<SimpleAggregateAsString>(streamId, new AEvent(), new BEvent(), new BEvent(), new CEvent(),
@@ -148,7 +146,8 @@ public class fetch_latest_live_aggregate: OneOffConfigurationsContext
     [Fact]
     public async Task from_after_fetch_for_writing_guid_centric_brand_new_with_optimization()
     {
-        StoreOptions(opts => opts.Events.UseIdentityMapForAggregates = true);
+        // The shared store keeps the Marten default, which is this optimization on
+        theStore.Options.Events.UseIdentityMapForAggregates.ShouldBeTrue();
 
         var streamId = Guid.NewGuid();
 
@@ -190,7 +189,8 @@ public class fetch_latest_live_aggregate: OneOffConfigurationsContext
     [Fact]
     public async Task from_after_fetch_for_writing_guid_centric_brand_existing_with_optimization()
     {
-        StoreOptions(opts => opts.Events.UseIdentityMapForAggregates = true);
+        // The shared store keeps the Marten default, which is this optimization on
+        theStore.Options.Events.UseIdentityMapForAggregates.ShouldBeTrue();
 
         var streamId = Guid.NewGuid();
         theSession.Events.StartStream<SimpleAggregate>(streamId, new AEvent(), new BEvent(), new BEvent(), new CEvent(),
@@ -214,10 +214,7 @@ public class fetch_latest_live_aggregate: OneOffConfigurationsContext
     [Fact]
     public async Task from_after_fetch_for_writing_string_centric_brand_new()
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-        });
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
 
@@ -235,10 +232,7 @@ public class fetch_latest_live_aggregate: OneOffConfigurationsContext
     [Fact]
     public async Task from_after_fetch_for_writing_string_centric_existing()
     {
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-        });
+        await UsePermutation(StorePermutation.StringStreamIntEnum);
 
         var streamId = Guid.NewGuid().ToString();
         theSession.Events.StartStream<SimpleAggregate>(streamId, new AEvent(), new BEvent(), new BEvent(), new CEvent(),

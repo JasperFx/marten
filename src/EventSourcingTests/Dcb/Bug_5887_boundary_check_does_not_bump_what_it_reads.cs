@@ -38,10 +38,9 @@ public class ClassSeating
 // The store-agnostic facts that used to live here run for every Critter Stack store in
 // JasperFx.Events.ComplianceTests' DcbAppendConditionCompliance (dcb_append_condition_compliance).
 // What stays is Marten's own: the mt_dcb_tag_version rows a check does not move.
-[Collection("OneOffs")]
-public class Bug_5887_boundary_check_does_not_bump_what_it_reads: OneOffConfigurationsContext
+public partial class dcb_boundary_regressions: OneOffConfigurationsContext
 {
-    private void ConfigureStore()
+    private void ConfigureStore_5887()
     {
         StoreOptions(opts =>
         {
@@ -84,12 +83,12 @@ public class Bug_5887_boundary_check_does_not_bump_what_it_reads: OneOffConfigur
         await session.SaveChangesAsync();
     }
 
-    [Theory]
+    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_5887_boundary_check_does_not_bump_what_it_reads.the_check_leaves_the_version_of_a_row_it_only_read_alone")]
     [InlineData(true)]
     [InlineData(false)]
     public async Task the_check_leaves_the_version_of_a_row_it_only_read_alone(bool rowExists)
     {
-        ConfigureStore();
+        ConfigureStore_5887();
         var classId = Guid.NewGuid();
         if (rowExists) await SeedSeatAsync(classId);
 

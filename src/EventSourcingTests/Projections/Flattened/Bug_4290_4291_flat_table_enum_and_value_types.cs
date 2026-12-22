@@ -23,9 +23,9 @@ namespace EventSourcingTests.Projections.Flattened;
 /// for enum columns, supports nullable enums, and auto-unwraps registered
 /// value types (and nullable value types) to their inner primitive.
 /// </summary>
-public class Bug_4290_4291_flat_table_enum_and_value_types : OneOffConfigurationsContext
+public partial class flat_table_projection_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Projections.Flattened.Bug_4290_4291_flat_table_enum_and_value_types.enum_stored_as_string_when_DuplicatedFieldEnumStorage_is_AsString")]
     public async Task enum_stored_as_string_when_DuplicatedFieldEnumStorage_is_AsString()
     {
         StoreOptions(opts =>
@@ -51,7 +51,7 @@ public class Bug_4290_4291_flat_table_enum_and_value_types : OneOffConfiguration
         statusValue.ShouldBe(Bug4290Status.Active.ToString());
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Projections.Flattened.Bug_4290_4291_flat_table_enum_and_value_types.enum_stored_as_int_when_DuplicatedFieldEnumStorage_is_AsInteger")]
     public async Task enum_stored_as_int_when_DuplicatedFieldEnumStorage_is_AsInteger()
     {
         StoreOptions(opts =>
@@ -77,7 +77,7 @@ public class Bug_4290_4291_flat_table_enum_and_value_types : OneOffConfiguration
         statusValue.ShouldBe((int)Bug4290Status.Suspended);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Projections.Flattened.Bug_4290_4291_flat_table_enum_and_value_types.nullable_enum_stored_as_string_with_value_present")]
     public async Task nullable_enum_stored_as_string_with_value_present()
     {
         StoreOptions(opts =>
@@ -103,7 +103,7 @@ public class Bug_4290_4291_flat_table_enum_and_value_types : OneOffConfiguration
         previous.ShouldBe(Bug4290Status.Suspended.ToString());
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Projections.Flattened.Bug_4290_4291_flat_table_enum_and_value_types.nullable_enum_stored_as_dbnull_when_value_is_null")]
     public async Task nullable_enum_stored_as_dbnull_when_value_is_null()
     {
         StoreOptions(opts =>
@@ -129,7 +129,7 @@ public class Bug_4290_4291_flat_table_enum_and_value_types : OneOffConfiguration
         previous.ShouldBe(DBNull.Value);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Projections.Flattened.Bug_4290_4291_flat_table_enum_and_value_types.value_type_property_is_auto_unwrapped_to_inner_primitive")]
     public async Task value_type_property_is_auto_unwrapped_to_inner_primitive()
     {
         StoreOptions(opts =>
@@ -155,7 +155,7 @@ public class Bug_4290_4291_flat_table_enum_and_value_types : OneOffConfiguration
         primaryValue.ShouldBe(42);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Projections.Flattened.Bug_4290_4291_flat_table_enum_and_value_types.nullable_value_type_with_value_unwraps_to_inner_primitive")]
     public async Task nullable_value_type_with_value_unwraps_to_inner_primitive()
     {
         StoreOptions(opts =>
@@ -181,7 +181,7 @@ public class Bug_4290_4291_flat_table_enum_and_value_types : OneOffConfiguration
         secondaryValue.ShouldBe(99);
     }
 
-    [Fact]
+    [Fact(DisplayName = "EventSourcingTests.Projections.Flattened.Bug_4290_4291_flat_table_enum_and_value_types.nullable_value_type_with_null_writes_dbnull")]
     public async Task nullable_value_type_with_null_writes_dbnull()
     {
         StoreOptions(opts =>

@@ -149,6 +149,19 @@ session.DeleteExpectedVersion(shop, versionTheClientLoaded);
 await session.SaveChangesAsync();
 ```
 
+### Asserting an Expected Version without Writing
+
+When a command reads document A to decide whether it may change document B, register A's observed version
+with `AssertExpectedVersion()` or `AssertExpectedRevision()`. `SaveChangesAsync()` checks that value in the
+same transaction and throws `ConcurrencyException` if A has changed or been deleted. A successful check
+leaves A's version and last-modified timestamp unchanged.
+
+```cs
+session.AssertExpectedVersion(documentA, versionTheCommandRead);
+session.Store(documentB);
+await session.SaveChangesAsync();
+```
+
 ## Using IVersioned
 
 Marten has an `IVersioned` marker interface. If your document type implements this interface as shown below:

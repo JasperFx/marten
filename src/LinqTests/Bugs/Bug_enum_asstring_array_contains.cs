@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Marten;
@@ -31,8 +32,13 @@ namespace LinqTests.Bugs;
 /// when the enum isn't a registered Postgres enum type.
 /// </para>
 /// </summary>
-public class Bug_enum_asstring_array_contains: BugIntegrationContext
+public class Bug_enum_asstring_array_contains: IntegrationContext
 {
+    public Bug_enum_asstring_array_contains(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(Purchase)];
 
     public enum PurchaseStatus { Unpaid, Paid, Voided }
 
@@ -42,13 +48,9 @@ public class Bug_enum_asstring_array_contains: BugIntegrationContext
         public PurchaseStatus Status { get; set; }
     }
 
-    private void BuildAsStringStore()
+    private Task BuildAsStringStore()
     {
-        StoreOptions(opts =>
-        {
-            opts.UseSystemTextJsonForSerialization(enumStorage: EnumStorage.AsString);
-            opts.Schema.For<Purchase>();
-        });
+        return UsePermutation(StorePermutation.GuidStreamStringEnum);
     }
 
     private async Task seedAsync()
@@ -66,7 +68,7 @@ public class Bug_enum_asstring_array_contains: BugIntegrationContext
     [Fact]
     public async Task scalar_eq_on_AsString_enum_member_executes()
     {
-        BuildAsStringStore();
+        await BuildAsStringStore();
         await seedAsync();
 
         await using var query = theStore.QuerySession();
@@ -81,7 +83,7 @@ public class Bug_enum_asstring_array_contains: BugIntegrationContext
     [Fact]
     public async Task contains_array_on_AsString_enum_member_executes()
     {
-        BuildAsStringStore();
+        await BuildAsStringStore();
         await seedAsync();
 
         // The HotChocolate [UseFiltering] in-operator shape:
@@ -103,7 +105,7 @@ public class Bug_enum_asstring_array_contains: BugIntegrationContext
     public async Task contains_list_on_AsString_enum_member_executes()
     {
         // The List<> shape — HotChocolate sometimes hands a List rather than an array.
-        BuildAsStringStore();
+        await BuildAsStringStore();
         await seedAsync();
 
         var values = new System.Collections.Generic.List<PurchaseStatus>
@@ -125,7 +127,7 @@ public class Bug_enum_asstring_array_contains: BugIntegrationContext
     public async Task contains_single_element_on_AsString_enum_member_executes()
     {
         // Boundary: collection of one — the IN reduces to a single element.
-        BuildAsStringStore();
+        await BuildAsStringStore();
         await seedAsync();
 
         var values = new[] { PurchaseStatus.Paid };
@@ -143,7 +145,7 @@ public class Bug_enum_asstring_array_contains: BugIntegrationContext
     public async Task contains_empty_collection_on_AsString_enum_member_executes()
     {
         // Boundary: empty collection — IN of nothing matches no rows. Must not throw.
-        BuildAsStringStore();
+        await BuildAsStringStore();
         await seedAsync();
 
         var values = Array.Empty<PurchaseStatus>();
@@ -163,11 +165,7 @@ public class Bug_enum_asstring_array_contains: BugIntegrationContext
     {
         // Pin the AsInteger path so the fix to the AsString branch doesn't
         // accidentally break the existing integer-storage behavior.
-        StoreOptions(opts =>
-        {
-            opts.UseSystemTextJsonForSerialization(enumStorage: EnumStorage.AsInteger);
-            opts.Schema.For<Purchase>();
-        });
+        await UsePermutation(StorePermutation.GuidStreamIntEnum);
 
         await using (var session = theStore.LightweightSession())
         {
