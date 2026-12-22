@@ -98,6 +98,9 @@
         <Compile Include="..\Marten.Testing\Harness\MartenComplianceFixture.*.cs">
             <Link>Harness\%(Filename)%(Extension)</Link>
         </Compile>
+        <Compile Include="..\Marten.Testing\Harness\MartenComplianceKnownGaps.cs">
+            <Link>Harness\MartenComplianceKnownGaps.cs</Link>
+        </Compile>
         <Compile Include="..\Marten.Testing\Harness\MartenDocumentComplianceFixture.cs">
             <Link>Harness\MartenDocumentComplianceFixture.cs</Link>
         </Compile>

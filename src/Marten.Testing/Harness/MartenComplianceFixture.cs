@@ -680,7 +680,8 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
         await _store.Advanced.Clean.DeleteAllDocumentsAsync().ConfigureAwait(false);
 
         // jasperfx#1468: DeleteAllDocumentsAsync truncates every mt_% table, the managed tenant registry
-        // (mt_tenant_partitions) included, so a partitioned store forgets every tenant ConfigureAsync registered
+        // (mt_tenant_partitions) included, so a partitioned store forgets every tenant ConfigureAsync registered.
+        // marten#6396 tracks whether cleaning documents should leave the registry alone; drop this once it does.
         await reRegisterPartitionedTenantsAsync().ConfigureAwait(false);
     }
 

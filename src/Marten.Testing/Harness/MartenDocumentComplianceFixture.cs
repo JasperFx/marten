@@ -43,8 +43,8 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     public override IDocumentSessionFactory Sessions => _store;
 
     /// <summary>
-    /// jasperfx#1469: Marten's own type for an Update of a missing document, as document_updates.update_sad_path
-    /// asserts.
+    /// jasperfx#1469: Marten's own type for an Update of a missing document, as the shared
+    /// DocumentWriteContractCompliance update facts assert.
     /// </summary>
     public override Type NonExistentDocumentExceptionType => typeof(Marten.Exceptions.NonExistentDocumentException);
 
@@ -248,16 +248,16 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
 
     // jasperfx#1473: the shared LINQ suites. Flags left false, with what Marten does instead:
     //   SupportsLinqLast              -- Last()/LastOrDefault() throw NotSupportedException (last_operator.cs)
-    //   ComposesRepeatedPaging        -- Take(4).Take(8) returns 8 rows, the later operator wins (Bug_261)
+    //   ComposesRepeatedPaging        -- Take(4).Take(8) returns 8 rows, the later operator wins (Bug_261, marten#6386)
     //   SupportsDistinctByOnDocuments -- DistinctBy over whole documents is refused; Select first (#4565)
     //   LinqFollowsCSharpNullSemantics -- != and negated comparisons on nullable numbers and strings drop the null
-    //                                    rows (SQL semantics); only a nullable bool keeps them
-    //   SupportsDatePartMembers       -- DateTime.Year and friends are not translated
-    //   SupportsOperatorsAfterPaging  -- Where/OrderBy/Distinct after Take/Skip apply before the paging
-    //   SupportsAggregatesOverOrderedOrPagedQueries -- SumAsync over an ordered or paged query fails (42803)
-    //   SupportsSelectManyResultSelectors -- SelectMany(collection, resultSelector) is refused
-    //   SupportsOrderingGroupsBeforeTheSelect -- GroupBy(..).OrderBy(g => g.Key).Select(..) ignores the ordering
-    //   SupportsCountPredicatesInHaving -- .Where(g => g.Count(pred) >= 1) after GroupBy filters nothing
+    //                                    rows (SQL semantics); only a nullable bool keeps them (marten#6391, a design decision)
+    //   SupportsDatePartMembers       -- DateTime.Year and friends are not translated (marten#6390)
+    //   SupportsOperatorsAfterPaging  -- Where/OrderBy/Distinct after Take/Skip apply before the paging (marten#6386)
+    //   SupportsAggregatesOverOrderedOrPagedQueries -- SumAsync over an ordered or paged query fails (42803) (marten#6387)
+    //   SupportsSelectManyResultSelectors -- SelectMany(collection, resultSelector) is refused (marten#6390)
+    //   SupportsOrderingGroupsBeforeTheSelect -- GroupBy(..).OrderBy(g => g.Key).Select(..) ignores the ordering (marten#6388)
+    //   SupportsCountPredicatesInHaving -- .Where(g => g.Count(pred) >= 1) after GroupBy filters nothing (marten#6388)
     public override bool SupportsLinqTerminators => true;
 
     public override ComplianceLinqTerminators LinqTerminators { get; } = new MartenLinqTerminators();
