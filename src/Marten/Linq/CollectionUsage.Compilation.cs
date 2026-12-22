@@ -13,6 +13,7 @@ using Marten.Linq.Members;
 using Marten.Linq.Members.ValueCollections;
 using Marten.Linq.Parsing;
 using Marten.Linq.Parsing.Operators;
+using Marten.Linq.QueryHandlers;
 using Marten.Linq.SqlGeneration;
 using Marten.Linq.SqlGeneration.Filters;
 using System.Diagnostics.CodeAnalysis;
@@ -228,11 +229,31 @@ public partial class CollectionUsage
                 "continue in memory.");
         }
 
+        // marten#6405: QueryStatistics counts the rows the last Take()/Skip() paged through. When nothing after this
+        // page pages again, that is what this page was cut from, so the page counts its rows before its own paging
+        // (a window function runs before LIMIT) and the statement over the page reads that count back
+        var countsThisPage = statistics != null && overThePage._limit == null && overThePage._offset == null;
+
         // d.* so the operators after the paging can read any column the table has (duplicated fields too)
-        statement.SelectClause = new NewScalarStringSelectClause("d.*", statement.SelectClause.FromObject);
+        statement.SelectClause = new NewScalarStringSelectClause(
+            countsThisPage ? $"d.*, {LinqConstants.StatsColumn}" : "d.*", statement.SelectClause.FromObject);
         statement.ConvertToCommonTableExpression(session);
 
-        return overThePage.buildTopStatement(session, collection, storage, statistics, statement);
+        var top = overThePage.buildTopStatement(session, collection, storage, statistics, statement);
+
+        if (countsThisPage)
+        {
+            for (var next = statement.Next; next != null; next = next.Next)
+            {
+                if (next is SelectorStatement { SelectClause: IStatsSelectClause stats } selector &&
+                    selector.FromObject == statement.ExportName)
+                {
+                    stats.ReadsTheCountOfItsSource = true;
+                }
+            }
+        }
+
+        return top;
     }
 
     /// <summary>

@@ -83,6 +83,13 @@ select d.data, d.id, count(*) OVER() as total_rows from public.mt_doc_target as 
 where CAST(d.data ->> 'Number' as integer) > :arg0 LIMIT 5
 ```
 
+`TotalResults` is the number of rows the last `Take()` or `Skip()` paged through. For a query with a `Where()` after
+its paging, such as `Where(x => x.Number > 10).Take(20).Where(x => x.Flag)`, the `Where()` applies to the page (see
+[operators after paging](/documents/querying/linq/operators)), and `TotalResults` is still the number of documents
+matching `Number > 10`, not the rows left of the page <Badge type="tip" text="10.7" />. The count is read from the rows
+that come back, so it is 0 when the `Where()` after the paging leaves none. A `Take()` or `Skip()` after that `Where()`
+is the last paging, and then `TotalResults` counts the rows of the first page that the `Where()` kept.
+
 The `Stats()` Linq operator can be used in conjunction with `Include()` and within batch queries. Compiled queries also support `QueryStatistics` by declaring a `QueryStatistics Stats { get; } = new QueryStatistics()` property on the compiled query class.
 
 ## Streaming a Paged JSON Envelope <Badge type="tip" text="9.18" /> {#streaming-a-paged-json-envelope}

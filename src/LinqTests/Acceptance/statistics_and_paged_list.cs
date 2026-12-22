@@ -202,6 +202,53 @@ public class statistics_and_paged_list: IntegrationContext
         stats.TotalResults.ShouldBe(count);
     }
 
+    // #6405: a Where() written after the paging applies to the page (#6386). TotalResults is the size of the set the
+    // last Take()/Skip() paged through, here the 'Number > 10' match, not the rows left of the page
+    [Fact]
+    public async Task statistics_over_a_where_after_paging_count_what_the_page_was_cut_from()
+    {
+        var count = await theSession.Query<Target>().CountAsync(x => x.Number > 10);
+        var page = await theSession.Query<Target>().Where(x => x.Number > 10)
+            .OrderBy(x => x.Number).ThenBy(x => x.Id).Take(20).ToListAsync();
+        page.Count.ShouldBe(20);
+
+        var threshold = page[5].Number;
+
+        var list = await theSession.Query<Target>()
+            .Stats(out var stats)
+            .Where(x => x.Number > 10)
+            .OrderBy(x => x.Number).ThenBy(x => x.Id)
+            .Take(20)
+            .Where(x => x.Number >= threshold)
+            .ToListAsync();
+
+        list.Select(x => x.Id).ShouldBe(page.Where(x => x.Number >= threshold).Select(x => x.Id));
+        stats.TotalResults.ShouldBe(count);
+    }
+
+    // #6405: with a Take() after the Where() too, that later Take() is the last paging, so the total is the part of the
+    // first page the Where() kept
+    [Fact]
+    public async Task statistics_over_a_second_page_count_what_the_second_page_was_cut_from()
+    {
+        var page = await theSession.Query<Target>().Where(x => x.Number > 10)
+            .OrderBy(x => x.Number).ThenBy(x => x.Id).Take(20).ToListAsync();
+        var threshold = page[5].Number;
+        var kept = page.Where(x => x.Number >= threshold).ToList();
+
+        var list = await theSession.Query<Target>()
+            .Stats(out var stats)
+            .Where(x => x.Number > 10)
+            .OrderBy(x => x.Number).ThenBy(x => x.Id)
+            .Take(20)
+            .Where(x => x.Number >= threshold)
+            .Take(3)
+            .ToListAsync();
+
+        list.Select(x => x.Id).ShouldBe(kept.Take(3).Select(x => x.Id));
+        stats.TotalResults.ShouldBe(kept.Count);
+    }
+
      private async Task BuildUpDocumentWithZeroRecords()
     {
         var doc = new PaginationTestDocument();
