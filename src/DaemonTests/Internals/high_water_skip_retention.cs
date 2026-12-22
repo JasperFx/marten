@@ -263,4 +263,88 @@ public class high_water_skip_retention: DaemonContext
             daemon.Dispose();
         }
     }
+
+    [Fact]
+    public async Task the_first_owner_poll_purges_after_startup_polls_ran_before_any_shard_was_running()
+    {
+        // #6409: StartAllAsync polls high water before any shard is Running, so IsOwner() is false.
+        // Leave PurgeInterval at the default hour: a skipped first purge cannot hide behind a short interval.
+        await configure(lateEventDetection: false);
+        await skip(100, recordedDaysAgo: 10, closedDaysAgo: null);
+
+        var database = (MartenDatabase)theStore.Tenancy.Default.Database;
+        var daemon = (ProjectionDaemon)database.StartProjectionDaemon(theStore, NullLogger.Instance);
+        daemon.LateEvents!.PurgeInterval.ShouldBe(1.Hours());
+
+        daemon.LateEvents.IsOwner().ShouldBeFalse();
+        await daemon.LateEvents.PurgeIfDueAsync(TestContext.Current.CancellationToken);
+        daemon.LateEvents.Purges.ShouldBe(0);
+        (await skipExists(100)).ShouldBe(1);
+
+        await daemon.StartAllAsync();
+        try
+        {
+            var deadline = DateTimeOffset.UtcNow.Add(30.Seconds());
+            while (!daemon.LateEvents.IsOwner() || await skipExists(100) > 0)
+            {
+                if (DateTimeOffset.UtcNow > deadline)
+                {
+                    throw new TimeoutException(
+                        "The owner never purged the skip past the retention after acquiring the lead shard");
+                }
+
+                await Task.Delay(100, TestContext.Current.CancellationToken);
+            }
+
+            daemon.LateEvents.IsOwner().ShouldBeTrue();
+            daemon.LateEvents.Purges.ShouldBeGreaterThan(0);
+            (await skipExists(100)).ShouldBe(0);
+        }
+        finally
+        {
+            await daemon.StopAllAsync();
+            daemon.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task purge_runs_as_soon_as_ownership_is_acquired_rather_than_waiting_the_purge_interval()
+    {
+        // #6409: a poll while this node is not yet the owner must not consume the first owner slot.
+        await configure(lateEventDetection: false);
+        await skip(100, recordedDaysAgo: 10, closedDaysAgo: null);
+
+        var database = (MartenDatabase)theStore.Tenancy.Default.Database;
+        var daemon = (ProjectionDaemon)database.StartProjectionDaemon(theStore, NullLogger.Instance);
+        daemon.LateEvents!.PurgeInterval = 1.Hours();
+
+        await daemon.LateEvents.PurgeIfDueAsync(TestContext.Current.CancellationToken);
+        daemon.LateEvents.IsOwner().ShouldBeFalse();
+        daemon.LateEvents.Purges.ShouldBe(0);
+
+        await daemon.StartAgentAsync("LateTally:All", TestContext.Current.CancellationToken);
+        try
+        {
+            var deadline = DateTimeOffset.UtcNow.Add(30.Seconds());
+            while (!daemon.LateEvents.IsOwner())
+            {
+                if (DateTimeOffset.UtcNow > deadline)
+                {
+                    throw new TimeoutException("The lead shard never reached Running");
+                }
+
+                await Task.Delay(50, TestContext.Current.CancellationToken);
+            }
+
+            await daemon.LateEvents.PurgeIfDueAsync(TestContext.Current.CancellationToken);
+
+            daemon.LateEvents.Purges.ShouldBe(1);
+            (await skipExists(100)).ShouldBe(0);
+        }
+        finally
+        {
+            await daemon.StopAllAsync();
+            daemon.Dispose();
+        }
+    }
 }

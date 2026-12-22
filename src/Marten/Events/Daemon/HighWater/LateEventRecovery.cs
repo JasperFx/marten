@@ -167,9 +167,13 @@ internal sealed class LateEventRecovery
         var due = Interlocked.Read(ref _nextPurgeTicks);
         if (due != 0 && now < due) return;
 
-        // A node that is not the owner checks again an interval later rather than on every poll
-        if (Interlocked.CompareExchange(ref _nextPurgeTicks, now + PurgeInterval.Ticks, due) != due) return;
+        // #6409: claim the slot only as the owner. High water detection starts before any shard is
+        // Running, so IsOwner() is false on the daemon's first poll. Advancing _nextPurgeTicks then
+        // would skip the documented first-owner purge and wait a full PurgeInterval. A later poll
+        // that finds this node owning the lead shard still sees the unclaimed slot and purges.
+        // CompareExchange keeps concurrent polls from both running the purge.
         if (!IsOwner()) return;
+        if (Interlocked.CompareExchange(ref _nextPurgeTicks, now + PurgeInterval.Ticks, due) != due) return;
 
         try
         {
@@ -430,7 +434,11 @@ limit {PendingRepairBatchSize};";
         {
             await conn.OpenAsync(token).ConfigureAwait(false);
 
-            await using var cmd = conn.CreateCommand(sql);
+            // #6408: the probe runs with JIT off, in a transaction of its own so the setting ends with it
+            await using var tx = await conn.BeginTransactionAsync(token).ConfigureAwait(false);
+
+            await using var cmd = conn.CreateCommand($"{ProbeSettingsSql};\n{sql}");
+            cmd.Transaction = tx;
             cmd.Parameters.Add(new NpgsqlParameter("repairs", NpgsqlDbType.Array | NpgsqlDbType.Varchar)
             {
                 Value = repairable
@@ -477,6 +485,9 @@ limit {PendingRepairBatchSize};";
                         ? []
                         : await reader.GetFieldValueAsync<string[]>(4, token).ConfigureAwait(false)));
             }
+
+            await reader.CloseAsync().ConfigureAwait(false);
+            await tx.CommitAsync(token).ConfigureAwait(false);
         }
 
         // What this store still owes each event
@@ -495,6 +506,13 @@ limit {PendingRepairBatchSize};";
             startRepairs(pending, token);
         }
     }
+
+    /// <summary>
+    ///     #6408: what the probe sets for its own transaction before it runs. The planner cannot know the gaps'
+    ///     bounds, so it estimates the recording statement far past <c>jit_above_cost</c> even when it reads
+    ///     nothing, and PostgreSQL spent ~150 ms compiling it on every probe for well under a millisecond of work.
+    /// </summary>
+    internal const string ProbeSettingsSql = "set local jit = off";
 
     /// <summary>
     ///     Closes the open skips that are past the window or have no gaps to check. Parameter: <c>window</c>.

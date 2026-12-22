@@ -456,6 +456,72 @@ public class late_events_in_skipped_ranges: DaemonContext
     }
 
     [Fact]
+    public async Task the_probe_runs_without_jit_compilation()
+    {
+        // #6408: the planner estimates the recording statement far past jit_above_cost however little it reads, so
+        // PostgreSQL JIT-compiled it on every probe: ~150 ms of compilation for under a millisecond of work. Make
+        // every statement worth compiling here, and check the probe's own settings switch that off.
+        StoreOptions(opts => opts.Projections.EnableLateEventDetection = true);
+        await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+
+        await using (var session = theStore.LightweightSession())
+        {
+            session.Events.StartStream(Guid.NewGuid(), new LateTallyStarted(), new LateTallyTicked(1));
+            await session.SaveChangesAsync();
+        }
+
+        await execute($@"insert into {Schema}.{EventProgressionSkippingTable.Name}
+(ending_sequence, tenant_id, starting_sequence, reason, gaps) values (20, '', 5, 'Stale', '{{10,10}}')");
+
+        var record = LateEventRecovery.RecordLateEventsSql(theStore.Events);
+
+        // What the probe compiled before: the same statement with no settings of its own
+        (await jitFunctionsCompiledBy(record, settings: null)).ShouldBeGreaterThan(0);
+
+        // The probe's own settings
+        (await jitFunctionsCompiledBy(record, LateEventRecovery.ProbeSettingsSql)).ShouldBe(0);
+
+        // And the probe still runs and closes nothing it should keep open
+        var detector = new HighWaterDetector((MartenDatabase)theStore.Tenancy.Default.Database, theStore.Events,
+            new CapturingLogger(_output));
+        await detector.LateEvents.ProbeAsync(CancellationToken.None);
+        (await scalar($"select count(*) from {Schema}.{EventProgressionSkippingTable.Name} where closed_at is null"))
+            .ShouldBe(1);
+    }
+
+    // How many functions PostgreSQL JIT-compiled for the statement, on a connection where everything is worth it
+    private async Task<long> jitFunctionsCompiledBy(string sql, string? settings)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(ConnectionSource.ConnectionString)
+        {
+            Options = "-c jit=on -c jit_above_cost=0"
+        };
+
+        await using var conn = new NpgsqlConnection(builder.ConnectionString);
+        await conn.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+
+        if (settings != null)
+        {
+            var set = conn.CreateCommand(settings);
+            set.Transaction = tx;
+            await set.ExecuteNonQueryAsync();
+        }
+
+        var cmd = conn.CreateCommand($"explain (analyze, format json) {sql}");
+        cmd.Transaction = tx;
+        var json = (string)(await cmd.ExecuteScalarAsync())!;
+        await tx.RollbackAsync();
+
+        _output.WriteLine(json);
+
+        using var plan = System.Text.Json.JsonDocument.Parse(json);
+        return plan.RootElement[0].TryGetProperty("JIT", out var jit)
+            ? jit.GetProperty("Functions").GetInt64()
+            : 0;
+    }
+
+    [Fact]
     public async Task with_no_open_skip_holding_gaps_the_probe_still_closes_skips_and_hands_out_repairs()
     {
         // #6309: the pre-check gates only the recording statement. Closing skips and reading the repairs owed must

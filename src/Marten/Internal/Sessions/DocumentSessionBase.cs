@@ -215,6 +215,11 @@ public abstract partial class DocumentSessionBase: QuerySession, IDocumentSessio
 
     void IDocumentWriteOperations.Update<T>(T entity) => Update(new[] { entity });
 
+    // #6367 (jasperfx#1202): the contract's ForTenant(string) has a throwing default, and Marten's own ForTenant returns
+    // ITenantOperations, which does not implement it (no return-type covariance on interface members). A store-agnostic
+    // caller holding an IDocumentWriteOperations got NotSupportedException instead of the tenant's operations.
+    IDocumentWriteOperations IDocumentWriteOperations.ForTenant(string tenantId) => ForTenant(tenantId);
+
     /// <summary>
     ///     #4685 PR 3 — chokepoint for queueing document insert operations. When the session's
     ///     work tracker is a rebuild-mode <see cref="ProjectionUpdateBatch"/> with

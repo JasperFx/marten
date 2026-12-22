@@ -321,6 +321,11 @@ case, the probe doesn't read `mt_events` at all. Otherwise it reads `mt_events` 
 the primary key. If the lead shard is stopped or paused, nothing records late events or closes skips until it runs
 again.
 
+The probe runs in a short transaction of its own with PostgreSQL's JIT compilation turned off (`set local jit = off`)
+<Badge type="tip" text="10.7" />. The planner can't know how many events a missing range holds, so it estimated the
+probe far above `jit_above_cost` even when it read nothing, and PostgreSQL spent about 150 ms compiling every probe
+for under a millisecond of work ([#6408](https://github.com/JasperFx/marten/issues/6408)).
+
 **How long the rows are kept** <Badge type="tip" text="10.2" />. The same node, the one running the lead shard,
 deletes old rows from `mt_high_water_skips` and `mt_high_water_late_events` about once an hour, whether detection is on
 or off:

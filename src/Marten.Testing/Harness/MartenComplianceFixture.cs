@@ -1179,6 +1179,13 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
     public override bool SupportsUpcasting => false;
 
     /// <summary>
+    ///     #6367: Marten's masking pass reads archived events too, so the archived facts of EventDataMaskingCompliance
+    ///     run. Upcasting above stays off: Marten's upcasters are its own, not the shared JasperFx.Events.Upcasting
+    ///     registry that UpcastingCompliance asserts on.
+    /// </summary>
+    public override bool SupportsMaskingArchivedEvents => true;
+
+    /// <summary>
     ///     marten#5476: <c>IEventStoreOperations.UnArchiveStream</c> calls <c>mt_unarchive_stream</c>, the
     ///     reverse of <c>mt_archive_stream</c>, so the unarchive facts of <c>StreamArchivingCompliance</c> run.
     ///     Since JasperFx 3.3.0 (jasperfx#1186) the members are on the shared <c>IEventStoreOperations</c> and the

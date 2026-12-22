@@ -364,7 +364,11 @@ public class document_store_diagnostics_criteria_tests
 
         var refused = await Should.ThrowAsync<DocumentCriteriaNotSupportedException>(() =>
             ((IDocumentStoreDiagnostics)store).QueryDocumentsAsync(OrderType,
-                new DocumentQueryOptions(1, 10) { Where = "PlacedAt.Year = @0", Arguments = [2025] }));
+                new DocumentQueryOptions(1, 10)
+                {
+                    // marten#6390 translates Year, Month and Day; DateTime.Date is still refused
+                    Where = "PlacedAt.Date = @0", Arguments = [new DateTime(2025, 2, 3, 0, 0, 0, DateTimeKind.Utc)]
+                }));
 
         refused.Criterion.ShouldBe(nameof(DocumentQueryOptions.Where));
         // Marten's BadLinqExpressionException stays on Marten's hierarchy (marten#5346), so it is the store,

@@ -48,6 +48,7 @@ projection: a `Select()` into an object that SQL can't build is completed on the
 | A local array, `List<T>` or `HashSet<T>`: `ids.Contains(x.Id)`, a SQL `IN` | [Contains() over a Local Collection](/documents/querying/linq/operators#contains-over-a-local-collection) |
 | `IsOneOf()` and `In()` | [IsOneOf](/documents/querying/linq/child-collections#isoneof) |
 | `CompareTo()` compared with 0, on numbers, dates and `Guid` | [CompareTo()](/documents/querying/linq/operators#compareto) |
+| Date parts: `Year`, `Month`, `Day`, `Hour`, `Minute` and `Second` of `DateTime`, `DateTimeOffset`, `DateOnly` and `TimeOnly` members <Badge type="tip" text="10.7" /> | [Date Parts](/documents/querying/linq/operators#date-parts) |
 | Raw SQL with `MatchesSql()` and `MatchesJsonPath()` | [Mixing Raw SQL with Linq](/documents/querying/linq/sql) |
 | Full-text search: `Search()`, `PlainTextSearch()`, `PhraseSearch()`, `WebStyleSearch()`, `NgramSearch()` | [Text Search](/documents/full-text#text-search) |
 | Soft-deleted documents: `MaybeDeleted()` and the other soft-delete filters | [Querying a Soft Deleted Document Type](/documents/deletes#querying-a-soft-deleted-document-type) |

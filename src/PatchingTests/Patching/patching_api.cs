@@ -500,6 +500,50 @@ public class patching_api: OneOffConfigurationsContext
         (await query.LoadAsync<Target>(target.Id)).TagsArray.ShouldBe(["reborn"]);
     }
 
+    [Fact]
+    public async Task remove_all_from_an_absent_member_leaves_document_unchanged()
+    {
+        var target = Target.Random();
+        target.Number = 42;
+        target.TagsArray = ["dun"];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Delete(x => x.TagsArray);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Remove(x => x.TagsArray, "dun", RemoveAction.RemoveAll);
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        var loaded = await query.LoadAsync<Target>(target.Id);
+        loaded.ShouldNotBeNull();
+        loaded.Number.ShouldBe(42);
+    }
+
+    [Fact]
+    public async Task remove_by_predicate_from_an_absent_member_leaves_document_unchanged()
+    {
+        var target = Target.Random();
+        target.Number = 43;
+        target.TagsArray = ["dun"];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Delete(x => x.TagsArray);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Remove(x => x.TagsArray, t => t == "dun", RemoveAction.RemoveAll);
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        var loaded = await query.LoadAsync<Target>(target.Id);
+        loaded.ShouldNotBeNull();
+        loaded.Number.ShouldBe(43);
+    }
+
     //[Fact] -- this is just barely flaky. Probably want to address this soon some how
     public async Task remove_simple_element_by_predicate(){
         var target = Target.Random();

@@ -16,6 +16,13 @@ internal interface IStatsSelectClause
     // clause. The statistics column is read back at Inner.SelectFields().Length, so swapping
     // Inner for one that selects more columns moves that index along with it.
     ISelectClause Inner { get; set; }
+
+    /// <summary>
+    ///     marten#6405: read the count the source already carries in its <see cref="LinqConstants.StatsColumnName" />
+    ///     column instead of counting the rows here. Set over the CTE of a page, whose count is what the page was cut
+    ///     from, when nothing after the page pages again.
+    /// </summary>
+    bool ReadsTheCountOfItsSource { get; set; }
 }
 
 internal class StatsSelectClause<T>: ISelectClause, IModifyableFromObject, IStatsSelectClause, ISelectFieldsFragment
@@ -31,6 +38,12 @@ internal class StatsSelectClause<T>: ISelectClause, IModifyableFromObject, IStat
     }
 
     public ISelectClause Inner { get; set; }
+
+    public bool ReadsTheCountOfItsSource { get; set; }
+
+    private string statsColumn => ReadsTheCountOfItsSource
+        ? $"d.{LinqConstants.StatsColumnName}"
+        : LinqConstants.StatsColumn;
 
     public Type SelectedType => Inner.SelectedType;
 
@@ -49,12 +62,12 @@ internal class StatsSelectClause<T>: ISelectClause, IModifyableFromObject, IStat
     {
         Inner.ApplySelectFields(sql);
         sql.Append(", ");
-        sql.Append(LinqConstants.StatsColumn);
+        sql.Append(statsColumn);
     }
 
     public string[] SelectFields()
     {
-        return Inner.SelectFields().Concat(new[] { LinqConstants.StatsColumn }).ToArray();
+        return Inner.SelectFields().Concat(new[] { statsColumn }).ToArray();
     }
 
     public ISelector BuildSelector(IStorageSession session)

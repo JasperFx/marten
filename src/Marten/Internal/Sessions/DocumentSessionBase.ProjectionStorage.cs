@@ -9,6 +9,7 @@ using JasperFx.Events;
 using JasperFx.Events.Aggregation;
 using JasperFx.Events.Daemon;
 using Marten.Events.Archiving;
+using Marten.Events.Daemon.Internals;
 using Marten.Internal.Operations;
 using Marten.Internal.Storage;
 using Marten.Linq.SqlGeneration;
@@ -192,9 +193,16 @@ internal class ProjectionStorage<TDoc, TId>: IProjectionStorage<TDoc, TId> where
         // preserves the inline-projection identity-map semantics by falling
         // through to the session-aware LoadManyAsync — at the cost of the
         // race the flag's design note already documents.
+        //
+        // #6411: a connection of its own cannot see what this session already wrote inside a transaction that
+        // outlives SaveChangesAsync() (SessionOptions.ForTransaction, an ambient TransactionScope). The second
+        // save in such a transaction then folded its events onto the snapshot from before the transaction, so
+        // read through the session's own connection instead, with the query-only storage, which tracks nothing.
         var docs = ((IMartenSession)_session).Options.EventGraph.UseIdentityMapForAggregates
             ? await _storage.LoadManyAsync(identities, _session, cancellationToken).ConfigureAwait(false)
-            : await _storage.LoadManyProjectedAsync(identities, _session.Database, TenantId, cancellationToken).ConfigureAwait(false);
+            : readsInsideTheSessionTransaction()
+                ? await _session.QueryStorageFor<TDoc, TId>().LoadManyAsync(identities, _session, cancellationToken).ConfigureAwait(false)
+                : await _storage.LoadManyProjectedAsync(identities, _session.Database, TenantId, cancellationToken).ConfigureAwait(false);
         return docs.ToDictionary(doc => _storage.Identity(doc));
     }
 
@@ -300,6 +308,16 @@ internal class ProjectionStorage<TDoc, TId>: IProjectionStorage<TDoc, TId> where
         // #4667 Phase 2 — see LoadManyAsync above for rationale.
         return ((IMartenSession)_session).Options.EventGraph.UseIdentityMapForAggregates
             ? _storage.LoadAsync(id, _session, cancellation)
-            : _storage.LoadProjectedAsync(id, _session.Database, TenantId, cancellation);
+            : readsInsideTheSessionTransaction()
+                ? _session.QueryStorageFor<TDoc, TId>().LoadAsync(id, _session, cancellation)
+                : _storage.LoadProjectedAsync(id, _session.Database, TenantId, cancellation);
     }
+
+    /// <summary>
+    ///     #6411: true when the session holds a transaction that outlives each SaveChangesAsync(), so a baseline
+    ///     read on another connection would miss this session's earlier, uncommitted writes. Never for the async
+    ///     daemon's sessions, whose parallel slice workers must not share one connection (#4667).
+    /// </summary>
+    private bool readsInsideTheSessionTransaction()
+        => _session is not ProjectionDocumentSession && _session.HasSurvivingTransaction;
 }
