@@ -1651,19 +1651,19 @@ public partial class CollectionUsage
                     break;
 
                 case Marten.Linq.Parsing.SingleValueMode.Average:
-                    statement.ApplyAggregateOperator("AVG");
+                    applyAggregate(statement, session, "AVG");
                     break;
 
                 case Marten.Linq.Parsing.SingleValueMode.Max:
-                    statement.ApplyAggregateOperator("MAX");
+                    applyAggregate(statement, session, "MAX");
                     break;
 
                 case Marten.Linq.Parsing.SingleValueMode.Min:
-                    statement.ApplyAggregateOperator("MIN");
+                    applyAggregate(statement, session, "MIN");
                     break;
 
                 case Marten.Linq.Parsing.SingleValueMode.Sum:
-                    statement.ApplyAggregateOperator("SUM");
+                    applyAggregate(statement, session, "SUM");
                     break;
 
                 default:
@@ -1728,6 +1728,41 @@ public partial class CollectionUsage
     }
 
     private static bool isPaged(SelectorStatement statement) => statement.Limit.HasValue || statement.Offset.HasValue;
+
+    /// <summary>
+    /// marten#6387: <c>Sum</c>, <c>Min</c>, <c>Max</c> and <c>Average</c> over an ordered or paged query. An ORDER BY
+    /// next to an aggregate fails in PostgreSQL (42803, the ordered column is not grouped), and a LIMIT/OFFSET would
+    /// page the single aggregate row instead of the rows. An unpaged query drops its ordering, which cannot change
+    /// the aggregate; a paged one becomes a CTE of the page (keeping the ordering that decides it), and the
+    /// aggregate runs over that CTE.
+    /// </summary>
+    private static void applyAggregate(SelectorStatement statement, IStorageSession session, string databaseOperator)
+    {
+        if (statement.GroupByColumns.Count == 0 && !statement.IsDistinct)
+        {
+            if (isPaged(statement) && statement.SelectClause is IModifyableFromObject)
+            {
+                var projection = statement.SelectClause;
+
+                // d.* so the projection reads every column it could read from the table (duplicated fields too)
+                statement.SelectClause = new NewScalarStringSelectClause("d.*", projection.FromObject);
+                statement.ConvertToCommonTableExpression(session);
+
+                ((IModifyableFromObject)projection).FromObject = statement.ExportName;
+                var aggregate = new SelectorStatement { SelectClause = projection };
+                statement.AddToEnd(aggregate);
+                aggregate.ApplyAggregateOperator(databaseOperator);
+                return;
+            }
+
+            if (!isPaged(statement))
+            {
+                statement.Ordering.Expressions.Clear();
+            }
+        }
+
+        statement.ApplyAggregateOperator(databaseOperator);
+    }
 
     /// <summary>
     /// Counts the elements of a SelectMany() target as SUM(jsonb_array_length(collection)) over the parent
