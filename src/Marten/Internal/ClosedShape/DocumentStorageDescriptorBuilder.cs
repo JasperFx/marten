@@ -249,7 +249,8 @@ internal static class DocumentStorageDescriptorBuilder
 
         // #6351: the payload of an IBinaryDocument. Last in both lists, matching DocumentTable, which adds the
         // mt_binary column after every other one so it is also the last column of the SELECT. Selected by every
-        // storage style (BinaryDataColumn.ShouldSelect), so the QueryOnly read set carries it as well.
+        // storage style (BinaryDataColumn.ShouldSelect), so the QueryOnly read set carries it as well. The binder
+        // is Weasel.Storage's, shared with Polecat and Fisher (weasel#956).
         if (mapping.StoresBinaryData)
         {
             var binary = new DocumentBinaryDataBinder<TDoc>(SchemaConstants.BinaryDataColumn, dialect);

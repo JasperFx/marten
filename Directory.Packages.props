@@ -1379,9 +1379,12 @@
     <!-- Weasel 10.2.0 (from 10.1.0). weasel#948 (PR weasel#949): DocumentStorageDescriptor.BindsStreamVersionTenant,
          which the closed-shape builder sets so the inline snapshot's existing-row stream-version lookups bind the tenant
          and prune mt_streams partitions (#6317). -->
-    <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.3.0" />
-    <PackageVersion Include="Weasel.Postgresql" Version="10.3.0" />
-    <PackageVersion Include="Weasel.Storage" Version="10.3.0" />
+    <!-- weasel#956: a LOCAL pack of Weasel 10.4.0 with the shared binary-document binder, ChangeTracker<T> comparing
+         an IBinaryDocument's bytes and Weasel.Core's BinaryDocumentTypeInfoResolver. Moves to the real 10.4.0 once it
+         is published. -->
+    <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.4.0-local.gh-956-shared-binary-documents" />
+    <PackageVersion Include="Weasel.Postgresql" Version="10.4.0-local.gh-956-shared-binary-documents" />
+    <PackageVersion Include="Weasel.Storage" Version="10.4.0-local.gh-956-shared-binary-documents" />
     <PackageVersion Include="WolverineFx.Marten" Version="4.2.0" />
     <!-- The whole test suite is on xunit v3. VSTest stays the execution mode, so the
          Nuke targets and the GitHub workflows are unaffected. -->
