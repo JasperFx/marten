@@ -28,7 +28,8 @@ BEGIN
         IF tmp_value IS NULL THEN
             tmp_value = '[]'::jsonb;
         END IF;
+        RETURN jsonb_set(retval, location, tmp_value, FALSE);
     END IF;
-    RETURN jsonb_set(retval, location, tmp_value, FALSE);
+    RETURN retval;
 END;
 $function$;
