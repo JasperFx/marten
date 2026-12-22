@@ -21,9 +21,9 @@ public class EmptyPatchTarget
 /// it, and Npgsql refused the whole save with "CommandText property has not been initialized". An empty patch
 /// is a no-op, and the rest of the save goes ahead.
 /// </summary>
-public class Bug_6361_an_empty_patch_is_a_no_op: BugIntegrationContext
+public partial class patching_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_6361_an_empty_patch_is_a_no_op.an_empty_patch_by_id_alone")]
     public async Task an_empty_patch_by_id_alone()
     {
         var target = new EmptyPatchTarget { Id = Guid.NewGuid(), Name = "original", Count = 1 };
@@ -40,7 +40,7 @@ public class Bug_6361_an_empty_patch_is_a_no_op: BugIntegrationContext
         (await query.LoadAsync<EmptyPatchTarget>(target.Id))!.Name.ShouldBe("original");
     }
 
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_6361_an_empty_patch_is_a_no_op.an_empty_patch_by_filter_alone")]
     public async Task an_empty_patch_by_filter_alone()
     {
         await using var session = theStore.LightweightSession();
@@ -48,7 +48,7 @@ public class Bug_6361_an_empty_patch_is_a_no_op: BugIntegrationContext
         await session.SaveChangesAsync();
     }
 
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_6361_an_empty_patch_is_a_no_op.an_empty_patch_beside_other_work")]
     public async Task an_empty_patch_beside_other_work()
     {
         var target = new EmptyPatchTarget { Id = Guid.NewGuid(), Name = "original", Count = 1 };
@@ -70,7 +70,7 @@ public class Bug_6361_an_empty_patch_is_a_no_op: BugIntegrationContext
         (await query.LoadAsync<EmptyPatchTarget>(other.Id))!.Name.ShouldBe("other");
     }
 
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_6361_an_empty_patch_is_a_no_op.empty_patches_spanning_more_than_one_page")]
     public async Task empty_patches_spanning_more_than_one_page()
     {
         StoreOptions(opts => opts.UpdateBatchSize = 3);

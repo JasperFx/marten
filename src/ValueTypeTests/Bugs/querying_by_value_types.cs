@@ -7,9 +7,9 @@ using Shouldly;
 
 namespace ValueTypeTests.Bugs;
 
-public class querying_by_value_types : BugIntegrationContext
+public partial class value_type_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "ValueTypeTests.Bugs.querying_by_value_types.run_queries")]
     public async Task run_queries()
     {
         StoreOptions(opts =>

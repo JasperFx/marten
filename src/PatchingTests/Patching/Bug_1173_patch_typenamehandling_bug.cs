@@ -19,9 +19,9 @@ public class PatchTypeB
     public string Name { get; set; }
 }
 
-public class Bug_1173_patch_typenamehandling_bug: BugIntegrationContext
+public partial class patching_regressions: OneOffConfigurationsContext
 {
-    [Fact]
+    [Fact(DisplayName = "PatchingTests.Patching.Bug_1173_patch_typenamehandling_bug.can_support_typenamehandling")]
     public async Task can_support_typenamehandling()
     {
         using var store = SeparateStore(_ =>

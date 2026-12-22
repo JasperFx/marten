@@ -38,10 +38,9 @@ namespace ContainerScopedProjectionTests;
 /// conventional fallback cannot accidentally produce a correct-looking answer -- the
 /// projection's Evolve override is the only thing that can build them.
 /// </summary>
-[Collection("ioc")]
-public class Bug_5095_scoped_projection_live_aggregation
+public partial class scoped_projection_regressions
 {
-    [Theory]
+    [Theory(DisplayName = "ContainerScopedProjectionTests.Bug_5095_scoped_projection_live_aggregation.live_aggregation_uses_the_registered_projection")]
     [InlineData(ServiceLifetime.Singleton)]
     [InlineData(ServiceLifetime.Scoped)]
     [InlineData(ServiceLifetime.Transient)]
@@ -66,7 +65,7 @@ public class Bug_5095_scoped_projection_live_aggregation
         tally.Total.ShouldBe(50);
     }
 
-    [Theory]
+    [Theory(DisplayName = "ContainerScopedProjectionTests.Bug_5095_scoped_projection_live_aggregation.rebuild_single_stream_uses_the_registered_projection")]
     [InlineData(ServiceLifetime.Singleton)]
     [InlineData(ServiceLifetime.Scoped)]
     [InlineData(ServiceLifetime.Transient)]
@@ -91,7 +90,7 @@ public class Bug_5095_scoped_projection_live_aggregation
         tally.Total.ShouldBe(50);
     }
 
-    [Theory]
+    [Theory(DisplayName = "ContainerScopedProjectionTests.Bug_5095_scoped_projection_live_aggregation.invalid_projection_is_rejected_at_configuration_regardless_of_lifetime")]
     [InlineData(ServiceLifetime.Singleton)]
     [InlineData(ServiceLifetime.Scoped)]
     [InlineData(ServiceLifetime.Transient)]
