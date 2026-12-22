@@ -1004,6 +1004,12 @@
     -->
     <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.35.0" />
     <!--
+      jasperfx#1475: the shared suites for Marten's .NET integrations (ASP.NET Core streaming results, EF Core
+      projections, vector projections). Source-only like the package above; enrolled by Marten.AspNetCore.Testing,
+      Marten.EntityFrameworkCore.Tests and Marten.PgVector.Tests.
+    -->
+    <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.34.1" />
+    <!--
       No longer ahead of the rest of the JasperFx line. As of the 2.59.0 bump (marten#5305) the
       whole family moves together, and this note is kept for the history below. This package is
       analyzer-only,
