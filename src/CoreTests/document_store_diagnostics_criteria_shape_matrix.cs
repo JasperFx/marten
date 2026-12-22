@@ -115,8 +115,12 @@ public class document_store_diagnostics_criteria_shape_matrix
     /// The C# answer, for the one kind of shape LINQ to objects cannot evaluate: a string method on a null
     /// member throws there, where the text's intent (null contains nothing) is unambiguous.
     /// </param>
+    /// <param name="WhenDuplicated">
+    /// The verdict under the <c>duplicated_fields</c> configuration, where it differs: a date part of a member duplicated
+    /// into its own column is refused (marten#6390 translates the parts of a member read from the JSON only).
+    /// </param>
     public sealed record Shape(string Name, string? Where, object?[]? Args, Verdict Expected, string? OrderBy = null,
-        Verdict? WhenEnumsAreNames = null, Func<CriteriaOrder, bool>? Oracle = null)
+        Verdict? WhenEnumsAreNames = null, Func<CriteriaOrder, bool>? Oracle = null, Verdict? WhenDuplicated = null)
     {
         public override string ToString() => Name;
     }
@@ -127,11 +131,11 @@ public class document_store_diagnostics_criteria_shape_matrix
     public static readonly Shape[] Shapes =
     [
         // dates: member access
-        new("date .Year", "PlacedAt.Year = @0", [2025], Verdict.Refused),
-        new("date .Month", "PlacedAt.Month = @0", [3], Verdict.Refused),
-        new("date .Day", "PlacedAt.Day = @0", [5], Verdict.Refused),
+        new("date .Year", "PlacedAt.Year = @0", [2025], Verdict.Correct, WhenDuplicated: Verdict.Refused), // marten#6390
+        new("date .Month", "PlacedAt.Month = @0", [3], Verdict.Correct, WhenDuplicated: Verdict.Refused), // marten#6390
+        new("date .Day", "PlacedAt.Day = @0", [5], Verdict.Correct, WhenDuplicated: Verdict.Refused), // marten#6390
         new("date .Date", "PlacedAt.Date = @0", [Feb3], Verdict.Refused),
-        new("DateTimeOffset .Month", "ShippedAt.Month = @0", [3], Verdict.Refused),
+        new("DateTimeOffset .Month", "ShippedAt.Month = @0", [3], Verdict.Correct), // marten#6390
 
         // dates: comparisons
         new("DateTime > @0", "PlacedAt > @0", [new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc)], Verdict.Correct),
@@ -235,7 +239,7 @@ public class document_store_diagnostics_criteria_shape_matrix
         new("order bool", null, null, Verdict.Correct, "IsPriority desc"),
         new("order Guid", null, null, Verdict.Correct, "CustomerId"),
         new("order DateTime", null, null, Verdict.Correct, "PlacedAt"),
-        new("order date .Year", null, null, Verdict.Refused, "PlacedAt.Year desc"),
+        new("order date .Year", null, null, Verdict.Correct, "PlacedAt.Year desc", WhenDuplicated: Verdict.Refused), // marten#6390
         new("order collection Count", null, null, Verdict.Correct, "Items.Count desc"),
         new("where + order", "Total > @0", [50m], Verdict.Correct, "Score desc, Total"),
         new("collection Any + order", "Items.Any(Quantity > @0)", [1], Verdict.Correct, "Total desc"),
@@ -385,7 +389,12 @@ public class document_store_diagnostics_criteria_shape_matrix
             table.AppendLine(
                 $"| {shape.Name} | `{text}` | {oracleIds?.Count.ToString() ?? oracleNote} | {storeNote} | {verdict} |");
 
-            var expected = configuration == "camel_string_enums" ? shape.WhenEnumsAreNames ?? shape.Expected : shape.Expected;
+            var expected = configuration switch
+            {
+                "camel_string_enums" => shape.WhenEnumsAreNames ?? shape.Expected,
+                "duplicated_fields" => shape.WhenDuplicated ?? shape.Expected,
+                _ => shape.Expected
+            };
             if (verdict != expected)
             {
                 mismatches.Add($"{shape.Name}: expected {expected}, measured {verdict} ({storeNote})");

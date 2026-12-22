@@ -65,9 +65,9 @@ public partial class DocumentStore
     /// allowed.</item>
     /// </list>
     /// <para>
-    /// What did NOT need a rule, against the jasperfx#869 spike's findings on Polecat and Fisher: date member
-    /// access (<c>PlacedAt.Year</c>, <c>.Month</c>, <c>.Day</c>, <c>.Date</c>) and <c>string.Length</c> throw
-    /// honestly here; <c>Items.Count</c>, <c>Tags.Length</c>, <c>Count()</c>, <c>Any(…)</c>,
+    /// What did NOT need a rule, against the jasperfx#869 spike's findings on Polecat and Fisher: <c>.Date</c> of a
+    /// date throws honestly here, and date parts (<c>PlacedAt.Year</c>, <c>.Month</c>, <c>.Day</c>, marten#6390) and
+    /// <c>string.Length</c> translate; <c>Items.Count</c>, <c>Tags.Length</c>, <c>Count()</c>, <c>Any(…)</c>,
     /// <c>Tags.Any(it = …)</c>, decimals, nested members, nulls and inline <c>in (1, 2, 3)</c> (an array
     /// literal to LINQ) translate correctly. Two further differences are corrected rather than
     /// refused, so they cost the operator nothing: null placement in an ordering (PostgreSQL puts nulls last
