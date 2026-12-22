@@ -129,16 +129,14 @@ public class start_and_append_basics_string
         // partition as the first. Under #4614, StartStream is routed through the
         // bulk mt_quick_append_events function with expected_version = 0 (the
         // StartStream contract — "this is a new stream"). The stream already
-        // exists at version 1, so the function raises MT003, which TryTransform
-        // surfaces as EventStreamUnexpectedMaxEventIdException — semantically a
-        // ConcurrencyException about the "starting" version, not the
-        // non-partitioned path's ExistingStreamIdCollisionException. Pin the
-        // partitioned-path divergence so a future contract-unification gets
-        // intentional review rather than accidental drift.
+        // exists at version 1, so the function raises MT003. #6394: TryTransform
+        // surfaces a Start's MT003 as ExistingStreamIdCollisionException, the
+        // exception every other configuration (and Polecat and Fisher) throws for
+        // a reused stream key, where it used to be EventStreamUnexpectedMaxEventIdException.
         await using (var second = _fixture.Store.LightweightSession(tenant))
         {
             second.Events.StartStream<StringTripSnapshot>(streamId, new StringTripStarted(streamId));
-            await Should.ThrowAsync<EventStreamUnexpectedMaxEventIdException>(async () => await second.SaveChangesAsync());
+            await Should.ThrowAsync<ExistingStreamIdCollisionException>(async () => await second.SaveChangesAsync());
         }
     }
 

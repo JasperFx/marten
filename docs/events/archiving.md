@@ -514,6 +514,11 @@ Some details worth knowing:
 
 * **It is queued.** Like every other `IDocumentSession` operation, nothing happens until you call
   `SaveChangesAsync()`, and the delete commits or rolls back with the rest of the unit of work.
+* **It runs after the session's appends.** <Badge type="tip" text="10.6" /> Every event appended in the same
+  `SaveChangesAsync()` is written first, whether you called `Append()` before or after `TombstoneStream()`, so an
+  append to the stream you tombstone in the same save is deleted with it, DCB tags and all. Before 10.6 the delete
+  ran first and such an append put the stream's events and tags back
+  ([#6393](https://github.com/JasperFx/marten/issues/6393)). Polecat orders them the same way.
 * **Tag rows go too.** For every registered DCB tag type, the stream's rows in that type's
   `mt_event_tag_*` table are deleted along with the events, so tag queries and
   `EventsExistAsync()` no longer find them. In `DcbStorageMode.HStore` the tags live on the event

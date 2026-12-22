@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using ImTools;
 using JasperFx;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
@@ -463,6 +464,30 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     ///     first fetches can't both find no projection and both register one.
     /// </summary>
     internal readonly System.Threading.Lock RuntimeRegistrationLock = new();
+
+    // #6404: the aggregate types registered after the store was built. Swapped with a full fence BEFORE the
+    // registration publishes the projection, so a fetch that finds the projection and then reads this (after a fence
+    // of its own) knows another thread registered it and may still be inside RuntimeRegistrationLock.
+    private ImHashMap<Type, bool> _runtimeRegisteredAggregates = ImHashMap<Type, bool>.Empty;
+
+    internal void MarkRegisteredAtRuntime(Type aggregateType)
+    {
+        System.Threading.Interlocked.Exchange(ref _runtimeRegisteredAggregates,
+            _runtimeRegisteredAggregates.AddOrUpdate(aggregateType, true));
+    }
+
+    internal bool WasRegisteredAtRuntime(Type aggregateType)
+    {
+        System.Threading.Interlocked.MemoryBarrier();
+        return _runtimeRegisteredAggregates.TryFind(aggregateType, out _);
+    }
+
+    /// <summary>
+    ///     #6404: called inside <see cref="RuntimeRegistrationLock" /> after a runtime registration publishes its
+    ///     projection and before the schema checks are reset. Lets a test hold a registration at the one point where
+    ///     another fetch can already see the projection but its table may not exist yet.
+    /// </summary>
+    internal Action<Type>? AfterRuntimeRegistrationForTesting { get; set; }
 
 
     /// <summary>

@@ -96,20 +96,7 @@ public class hstore_single_tag_projection_compliance
     : SingleTagProjectionCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class hstore_dcb_tag_lifecycle_compliance
-    : DcbTagLifecycleCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6393: after Append and TombstoneStream of one stream in one save, its DCB tag stays queryable
-    private static readonly Dictionary<string, string> KnownGaps = new()
-    {
-        [nameof(an_append_to_the_tombstoned_stream_in_the_same_save_does_not_keep_the_tag)] = "marten#6393"
-    };
-
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(KnownGaps);
-    }
-}
+    : DcbTagLifecycleCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class hstore_dcb_conjoined_tenancy_compliance
     : DcbConjoinedTenancyCompliance<MartenHStoreComplianceFixture, IDocumentOperations, IQuerySession>;
@@ -129,36 +116,10 @@ public class hstore_dcb_conjoined_tenancy_compliance
 // partitioning a rewrite runs per tenant against each tenant's own sequence, so rewriting_stored_events_per_tenant
 // stays until a per-tenant rewrite suite exists.
 public class partitioned_conjoined_event_tenancy_compliance
-    : ConjoinedEventTenancyCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6395: under partitioning a projection side effect's appended event never arrives
-    private static readonly Dictionary<string, string> KnownGaps = new()
-    {
-        [nameof(projection_side_effect_messages_carry_the_event_tenant)] = "marten#6395"
-    };
-
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(KnownGaps);
-    }
-}
+    : ConjoinedEventTenancyCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class partitioned_fetch_for_writing_compliance
-    : FetchForWritingCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6394: under partitioning a colliding start throws EventStreamUnexpectedMaxEventIdException, not ExistingStreamIdCollisionException
-    private static readonly Dictionary<string, string> KnownGaps = new()
-    {
-        [nameof(starting_a_stream_a_write_handle_already_created_collides)] = "marten#6394"
-    };
-
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(KnownGaps);
-    }
-}
+    : FetchForWritingCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class partitioned_fetch_latest_compliance
     : FetchLatestCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;

@@ -256,17 +256,7 @@ internal partial class QueryEventStore: IEventIdentityStrategy<Guid>, IEventIden
         {
             // Auto-discover natural key from [NaturalKey] attribute on the aggregate type
             // BEFORE iterating planners, so the projection is registered and available
-            if (tryAutoRegisterNaturalKeyProjection<TDoc, TId>(options))
-            {
-                // The projection was just auto-registered, which adds a NaturalKeyTable
-                // to the IEvent feature schema. Reset the schema existence check so
-                // EnsureStorageExistsAsync(typeof(IEvent)) will re-evaluate and create
-                // the natural key table.
-                if (_session.Database is MartenDatabase martenDb)
-                {
-                    martenDb.ResetSchemaExistenceChecks();
-                }
-            }
+            tryAutoRegisterNaturalKeyProjection<TDoc, TId>(options, _session.Database);
 
             foreach (var planner in options.Projections.allPlanners())
             {
@@ -363,12 +353,24 @@ internal partial class QueryEventStore: IEventIdentityStrategy<Guid>, IEventIden
     /// without requiring explicit projection registration.
     /// </summary>
     /// <returns>True if a projection was newly registered</returns>
-    private static bool tryAutoRegisterNaturalKeyProjection<TDoc, TId>(StoreOptions options)
+    private static bool tryAutoRegisterNaturalKeyProjection<TDoc, TId>(StoreOptions options, IMartenDatabase database)
         where TDoc : class where TId : notnull
     {
         // Skip if a projection is already registered for this aggregate type
         if (options.Projections.TryFindAggregate(typeof(TDoc), out _))
         {
+            // #6404: another fetch registered it at runtime and may still be inside the lock, between publishing the
+            // projection and resetting the schema checks. Until that reset the IEvent check still says the storage
+            // exists, so this fetch would query the natural key table before anything created it (42P01). Taking
+            // the lock waits for that registration to finish; the schema itself is then created (or waited for,
+            // behind Weasel's migration lock) by this fetch's own EnsureStorageExistsAsync(typeof(IEvent)).
+            if (options.Projections.WasRegisteredAtRuntime(typeof(TDoc)))
+            {
+                lock (options.Projections.RuntimeRegistrationLock)
+                {
+                }
+            }
+
             return false;
         }
 
@@ -391,9 +393,23 @@ internal partial class QueryEventStore: IEventIdentityStrategy<Guid>, IEventIden
                 return false;
             }
 
+            // #6404: marked before the projection is published, so a fetch that sees the projection sees this too
+            options.Projections.MarkRegisteredAtRuntime(typeof(TDoc));
+
             // Register an Inline snapshot projection so the natural key infrastructure
             // (natural key table, inline projection, NaturalKeyFetchPlanner) all activate
             options.Projections.Snapshot<TDoc>(SnapshotLifecycle.Inline);
+
+            options.Projections.AfterRuntimeRegistrationForTesting?.Invoke(typeof(TDoc));
+
+            // The projection adds a NaturalKeyTable to the IEvent feature schema. Reset the schema existence checks
+            // so EnsureStorageExistsAsync(typeof(IEvent)) re-evaluates and creates the natural key table. #6404: inside
+            // the lock, so a fetch that found the projection waits for this before it can query the table.
+            if (database is MartenDatabase martenDb)
+            {
+                martenDb.ResetSchemaExistenceChecks();
+            }
+
             return true;
         }
     }
