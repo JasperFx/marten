@@ -30,7 +30,7 @@ namespace Marten.Testing.Harness;
 /// Marten's implementation of the cross-store event sourcing compliance seam, closing it over
 /// Marten's <c>IEventStore&lt;IDocumentOperations, IQuerySession&gt;</c> session pair.
 /// </summary>
-public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOperations, IQuerySession>
+public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOperations, IQuerySession>
 {
     private readonly List<object> _disposables = new();
     private DocumentStore _store = null!;
@@ -259,6 +259,12 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
         options.Events.MetadataConfig.CausationIdEnabled = config.EnableCorrelationTracking;
         options.Events.MetadataConfig.UserNameEnabled = config.EnableUserNameTracking;
         options.Events.MetadataConfig.HeadersEnabled = config.EnableHeaders;
+
+        // jasperfx#1472: EventSkippingCompliance
+        options.Events.EnableEventSkippingInProjectionsOrSubscriptions = config.EnableEventSkipping;
+
+        // jasperfx#1467 / jasperfx#1468: the fixture axes, see MartenComplianceFixture.Axes.cs
+        applyAxisOptions(options, config);
 
         if (config.ConjoinedEventTenancy)
         {
@@ -672,6 +678,10 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
     {
         await _store.Advanced.Clean.DeleteAllEventDataAsync().ConfigureAwait(false);
         await _store.Advanced.Clean.DeleteAllDocumentsAsync().ConfigureAwait(false);
+
+        // jasperfx#1468: DeleteAllDocumentsAsync truncates every mt_% table, the managed tenant registry
+        // (mt_tenant_partitions) included, so a partitioned store forgets every tenant ConfigureAsync registered
+        await reRegisterPartitionedTenantsAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1321,6 +1331,19 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
         public void AddEventType(Type eventType) => _options.Events.AddEventType(eventType);
 
         /// <summary>
+        ///     jasperfx#1472: <c>Events.MapEventType</c>, for <c>EventTypeMappingCompliance</c>'s alias facts.
+        /// </summary>
+        public void MapEventType(Type eventType, string eventTypeName)
+            => _options.EventGraph.MapEventType(eventType, eventTypeName);
+
+        /// <summary>
+        ///     jasperfx#1472: the explicit, trim and AOT safe registration.
+        /// </summary>
+        public ITagTypeRegistration RegisterTagType<TTag, TInner>(Func<TTag, TInner> unwrapper, string tableSuffix)
+            where TTag : notnull where TInner : notnull
+            => _options.Events.RegisterTagType(unwrapper, tableSuffix);
+
+        /// <summary>
         ///     jasperfx#1215: named transforms live on the shared <c>EventRegistry</c>.
         /// </summary>
         public void AddRewriteTransform<TEvent>(string name, Func<TEvent, TEvent> transform) where TEvent : class
@@ -1520,6 +1543,12 @@ public class MartenComplianceFixture: EventStoreComplianceFixture<IDocumentOpera
             => _batch.Events.FetchForExclusiveWriting<T>(key);
 
         public Task<T?> FetchLatest<T>(string key) where T : class => _batch.Events.FetchLatest<T>(key);
+
+        // jasperfx#1472: the batched tag reads, under the same names on Marten's IBatchEvents
+        public Task<IReadOnlyList<IEvent>> QueryByTags(EventTagQuery query) => _batch.Events.QueryByTags(query);
+
+        public Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class
+            => _batch.Events.AggregateByTags<T>(query);
 
         public Task Execute(CancellationToken token = default) => _batch.Execute(token);
     }
