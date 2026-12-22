@@ -116,20 +116,7 @@ public class hstore_dcb_conjoined_tenancy_compliance
 // partitioning a rewrite runs per tenant against each tenant's own sequence, so rewriting_stored_events_per_tenant
 // stays until a per-tenant rewrite suite exists.
 public class partitioned_conjoined_event_tenancy_compliance
-    : ConjoinedEventTenancyCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6395: under partitioning a projection side effect's appended event never arrives
-    private static readonly Dictionary<string, string> KnownGaps = new()
-    {
-        [nameof(projection_side_effect_messages_carry_the_event_tenant)] = "marten#6395"
-    };
-
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(KnownGaps);
-    }
-}
+    : ConjoinedEventTenancyCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class partitioned_fetch_for_writing_compliance
     : FetchForWritingCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;

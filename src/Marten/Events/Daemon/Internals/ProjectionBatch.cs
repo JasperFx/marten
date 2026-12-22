@@ -72,14 +72,30 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
         await _session.ExecuteBatchAsync(_batch, token).ConfigureAwait(true);
     }
 
+    // marten#6395: a side effect that appends to the stream its slice started comes here, one call per event and then
+    // UpdateStreamVersion. The per-event insert draws its seq_id from the global mt_events_sequence, which under
+    // UseTenantPartitionedEvents is not the tenant's sequence, so those appends never arrived. Partitioning sends every
+    // append through mt_quick_append_events (as QuickEventAppender does), so there the events wait for
+    // UpdateStreamVersion and go through the function together, which also checks the version the slice expects.
+    private bool appendsThroughTheFunction =>
+        ((IMartenSession)_session).Options.EventGraph.UseTenantPartitionedEvents;
+
     public void QuickAppendEventWithVersion(StreamAction action, IEvent @event)
     {
+        if (appendsThroughTheFunction) return;
+
         var op = _eventStorage.QuickAppendEventWithVersion(action, @event);
         _batch.Queue.Post(op);
     }
 
     public void UpdateStreamVersion(StreamAction action)
     {
+        if (appendsThroughTheFunction)
+        {
+            QuickAppendEvents(action);
+            return;
+        }
+
         var op = _eventStorage.UpdateStreamVersion(action);
         _batch.Queue.Post(op);
     }
