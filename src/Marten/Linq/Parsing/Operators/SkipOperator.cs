@@ -13,7 +13,10 @@ public class SkipOperator: LinqOperator
 
     public override void Apply(ILinqQuery query, MethodCallExpression expression)
     {
-        var usage = query.CollectionUsageFor(expression);
+        // marten#6386: operators after the paging apply to the page
+        var usage = query is LinqQueryParser parser
+            ? parser.UsageForPaging(expression)
+            : query.CollectionUsageFor(expression);
         usage.WriteOffset(expression.Arguments.Last().Value().As<int>());
     }
 }

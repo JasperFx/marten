@@ -39,6 +39,15 @@ internal partial class LinqQueryParser
         }
 
         var statement = top.BuildTopStatement(Session, collection, documentStorage, _provider.Statistics);
+        // marten#6386: operators written after a Take()/Skip() that no page was compiled for would be dropped
+        if (_collectionUsages.Any(x => x.AppliesToPage && !x.WasCompiledOverAPage))
+        {
+            throw Marten.Exceptions.MartenErrorReference.BadLinq(
+                "Marten cannot translate operators applied after a Take() or Skip() in this query: the paging is " +
+                "part of a projection, a SelectMany(), a GroupBy() or a join. Apply the Where(), OrderBy() or " +
+                "Distinct() before the paging, or materialize the page with ToListAsync() and continue in memory.");
+        }
+
         var selectionStatement = statement.SelectorStatement();
 
         // Deal with query statistics at the last minute

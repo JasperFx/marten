@@ -353,6 +353,30 @@ public class long_based_document_operations_with_non_nullable_id: IntegrationCon
 
     #endregion
 
+    // marten#6382: Contains() over a captured array, List or HashSet of long-backed ids binds the wrapped values.
+    // The shared StrongTypedDocumentIdCompliance covers the int- and string-backed arrays.
+    [Fact]
+    public async Task contains_over_a_captured_collection_of_ids()
+    {
+        var issues = Enumerable.Range(0, 4).Select(i => new Issue3 { Name = "I" + i }).ToArray();
+        theSession.Store(issues);
+        await theSession.SaveChangesAsync();
+
+        var array = new[] { issues[0].Id, issues[2].Id };
+        (await theSession.Query<Issue3>().Where(x => array.Contains(x.Id)).ToListAsync())
+            .Select(x => x.Name).OrderBy(x => x).ShouldBe(["I0", "I2"]);
+
+        var list = new List<Issue2Id> { issues[1].Id, issues[3].Id };
+        (await theSession.Query<Issue3>().Where(x => list.Contains(x.Id)).ToListAsync())
+            .Select(x => x.Name).OrderBy(x => x).ShouldBe(["I1", "I3"]);
+
+        var set = new HashSet<Issue2Id> { issues[3].Id };
+        (await theSession.Query<Issue3>().Where(x => set.Contains(x.Id)).ToListAsync())
+            .Select(x => x.Name).ShouldBe(["I3"]);
+
+        (await theSession.Query<Issue3>().Where(x => !array.Contains(x.Id)).CountAsync()).ShouldBe(2);
+    }
+
     [Fact]
     public async Task delete_by_id()
     {
