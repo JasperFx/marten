@@ -515,6 +515,44 @@ public static class QueryableExtensions
         await writeLatestAsync(context, stream, found, contentType, onFoundStatus).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Write the raw JSON of the latest projected aggregate T by any key <c>FetchLatest&lt;T, TKey&gt;</c> takes
+    /// directly to the HttpContext response (GH-6322): a natural key (<c>[NaturalKey]</c>), a strong-typed
+    /// identifier wrapping the stream id, or the stream id itself. The key is resolved to its stream exactly as
+    /// <c>FetchLatest&lt;T, TKey&gt;</c> resolves it, including the session's tenant. Avoids
+    /// deserialization/serialization round-trips when possible. Returns 404 if no live stream has the key,
+    /// including for a null key.
+    /// </summary>
+    /// <param name="events"><c>session.Events</c> of an <see cref="IQuerySession"/> or <see cref="IDocumentSession"/></param>
+    /// <param name="key">The natural key, strong-typed identifier or stream id</param>
+    /// <param name="context"></param>
+    /// <param name="contentType"></param>
+    /// <param name="onFoundStatus">Defaults to 200</param>
+    /// <typeparam name="T">The aggregate type</typeparam>
+    /// <typeparam name="TKey">The key type</typeparam>
+    public static async Task WriteLatest<T, TKey>(
+        this IQueryEventStore events,
+        TKey key,
+        HttpContext context,
+        string contentType = "application/json",
+        int onFoundStatus = 200
+    ) where T : class where TKey : notnull
+    {
+        if (events == null) throw new ArgumentNullException(nameof(events));
+        if (context == null) throw new ArgumentNullException(nameof(context));
+
+        await using var stream = Marten.Internal.SharedMemoryStreamManager.GetStream();
+        var found = await events.AsMartenEventStore().StreamLatestJson<T, TKey>(key, stream, context.RequestAborted)
+            .ConfigureAwait(false);
+        await writeLatestAsync(context, stream, found, contentType, onFoundStatus).ConfigureAwait(false);
+    }
+
+    internal static QueryEventStore AsMartenEventStore(this IQueryEventStore events)
+    {
+        return events as QueryEventStore ?? throw new ArgumentOutOfRangeException(nameof(events),
+            $"Expected the Events of a Marten session, but got {events.GetType().FullName}");
+    }
+
     private static async Task writeLatestAsync(HttpContext context, System.IO.MemoryStream stream, bool found,
         string contentType, int onFoundStatus)
     {

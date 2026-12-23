@@ -61,11 +61,14 @@ internal partial class FetchLivePlan<TDoc, TId>
         var handler = _identityStrategy.BuildEventQueryHandler(IsGlobal, id, selector);
         handler.ConfigureCommand(builder, session);
 
-        var batch = builder.Compile();
-        await using var reader =
-            await session.ExecuteReaderAsync(batch, cancellation).ConfigureAwait(false);
+        // The reader is closed before the fold, see StreamRead
+        IReadOnlyList<IEvent> events;
+        await using (var reader =
+                         await session.ExecuteReaderAsync(builder.Compile(), cancellation).ConfigureAwait(false))
+        {
+            events = await handler.HandleAsync(reader, session, cancellation).ConfigureAwait(false);
+        }
 
-        var events = await handler.HandleAsync(reader, session, cancellation).ConfigureAwait(false);
         return await _aggregator.BuildAsync(events, session, default, id, _documentStorage, cancellation).ConfigureAwait(false);
     }
 

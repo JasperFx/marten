@@ -75,7 +75,7 @@ internal partial class FetchLivePlan<TDoc, TId>
     ///     Reads what <see cref="ForWritingQueryHandler" /> asked for with a cached aggregate: the stream version,
     ///     then the events with the floor <see cref="writeCachedEventsStatement" /> chose.
     /// </summary>
-    private async Task<IEventStream<TDoc>> readCachedIntoStream(DocumentSessionBase session, TId id,
+    private async Task<StreamRead> readCachedStream(DocumentSessionBase session, TId id,
         CancellationToken cancellation, DbDataReader reader, IEventStorage selector,
         AggregateWriteBaseline<TDoc> baseline, long? expectedStartingVersion)
     {
@@ -113,8 +113,7 @@ internal partial class FetchLivePlan<TDoc, TId>
 
             _telemetry.RecordEventsReplayed(events.Count, _aggregateTypeName, OpenTelemetryOptions.LivePlan);
 
-            return await completeStream(session, id, events, baseline, version, expectedStartingVersion, cancellation)
-                .ConfigureAwait(false);
+            return new StreamRead(version, events, baseline);
         }
         catch (Exception e)
         {

@@ -197,6 +197,42 @@ internal partial class QueryEventStore: IEventIdentityStrategy<Guid>, IEventIden
         return plan.StreamForReading(_session, id, destination, cancellation);
     }
 
+    /// <summary>
+    ///     GH-6322: stream the raw JSON of the latest aggregate by any key <c>FetchLatest&lt;T, TId&gt;</c> takes: a
+    ///     stream id, a strong-typed identifier wrapping one, or a natural key. Returns false when the key names no
+    ///     stream. Used by Marten.AspNetCore's <c>WriteLatest&lt;T, TKey&gt;</c>.
+    /// </summary>
+    internal Task<bool> StreamLatestJson<T, TKey>(TKey key, Stream destination, CancellationToken cancellation = default)
+        where T : class where TKey : notnull
+    {
+        var plan = FindFetchPlan<T, TKey>();
+        return plan.StreamForReading(_session, key, destination, cancellation);
+    }
+
+    /// <summary>
+    ///     GH-6322: the stream a key addresses and its version, or null when the key names no stream, for
+    ///     Marten.AspNetCore's <c>StreamAggregate&lt;T, TKey&gt;</c> to derive its ETag from.
+    /// </summary>
+    internal async Task<ResolvedStream?> ResolveStreamAsync<T, TKey>(TKey key, CancellationToken cancellation = default)
+        where T : class where TKey : notnull
+    {
+        if (FindFetchPlan<T, TKey>() is IResolvesStreamByKey<TKey> resolver)
+        {
+            return await resolver.ResolveStreamAsync(_session, key, cancellation).ConfigureAwait(false);
+        }
+
+        // Otherwise the key is the stream id itself
+        var state = key switch
+        {
+            Guid id => await FetchStreamStateAsync(id, cancellation).ConfigureAwait(false),
+            string id => await FetchStreamStateAsync(id, cancellation).ConfigureAwait(false),
+            _ => throw new ArgumentOutOfRangeException(nameof(key),
+                $"{typeof(TKey).FullNameInCode()} does not identify a stream of {typeof(T).FullNameInCode()}")
+        };
+
+        return state == null ? null : new ResolvedStream(key, state.Version);
+    }
+
     internal IAggregateFetchPlan<TDoc, TId> FindFetchPlan<TDoc, TId>() where TDoc : class where TId : notnull
     {
         var options = ((IMartenSession)_session).Options;

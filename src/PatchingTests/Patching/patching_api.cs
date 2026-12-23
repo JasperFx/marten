@@ -396,6 +396,7 @@ public class patching_api: OneOffConfigurationsContext
         target2.Children.ShouldNotContain(t => t.Id == child.Id);
     }
 
+    // GH-6406: a predicate honours the RemoveAction, so taking out every match needs RemoveAll
     [Fact]
     public async Task remove_complex_elements_by_predicate()
     {
@@ -409,7 +410,7 @@ public class patching_api: OneOffConfigurationsContext
         theSession.Store(target);
         await theSession.SaveChangesAsync();
 
-        theSession.Patch<Target>(target.Id).Remove(x => x.Children, x => x.Id != child.Id);
+        theSession.Patch<Target>(target.Id).Remove(x => x.Children, x => x.Id != child.Id, RemoveAction.RemoveAll);
         await theSession.SaveChangesAsync();
 
         await using var query = theStore.QuerySession();
@@ -439,6 +440,131 @@ public class patching_api: OneOffConfigurationsContext
         await using var query = theStore.QuerySession();
         var target2 = await query.LoadAsync<Target>(target.Id);
         target2.Children.Select(x => x.Id).ShouldBe([other.Id, repeated.Id]);
+    }
+
+    #region sample_patching_remove_by_predicate_honours_the_remove_action
+
+    // GH-6406: removing by predicate honours the RemoveAction just like removing by value does. The default,
+    // RemoveAction.RemoveFirst, takes out only the first element the predicate matches
+    [Fact]
+    public async Task remove_by_predicate_takes_only_the_first_match_by_default()
+    {
+        var keep = Target.Random();
+        var firstMatch = Target.Random();
+        var secondMatch = Target.Random();
+        keep.Number = 1;
+        firstMatch.Number = 7;
+        secondMatch.Number = 7;
+
+        var target = Target.Random();
+        target.Children = [keep, firstMatch, secondMatch];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Remove(x => x.Children, x => x.Number == 7);
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        var target2 = await query.LoadAsync<Target>(target.Id);
+        target2.Children.Select(x => x.Id).ShouldBe([keep.Id, secondMatch.Id]);
+    }
+
+    // RemoveAction.RemoveAll takes out every element the predicate matches
+    [Fact]
+    public async Task remove_by_predicate_with_remove_all_takes_every_match()
+    {
+        var keep = Target.Random();
+        var firstMatch = Target.Random();
+        var secondMatch = Target.Random();
+        keep.Number = 1;
+        firstMatch.Number = 7;
+        secondMatch.Number = 7;
+
+        var target = Target.Random();
+        target.Children = [firstMatch, keep, secondMatch];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Remove(x => x.Children, x => x.Number == 7, RemoveAction.RemoveAll);
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        var target2 = await query.LoadAsync<Target>(target.Id);
+        target2.Children.Select(x => x.Id).ShouldBe([keep.Id]);
+    }
+
+    #endregion
+
+    [Fact]
+    public async Task remove_by_predicate_with_an_explicit_remove_first_takes_only_the_first_primitive_match()
+    {
+        var target = Target.Random();
+        target.TagsArray = ["red", "dun", "blue", "dun"];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Remove(x => x.TagsArray, t => t == "dun", RemoveAction.RemoveFirst);
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        (await query.LoadAsync<Target>(target.Id)).TagsArray.ShouldBe(["red", "blue", "dun"]);
+    }
+
+    [Fact]
+    public async Task remove_by_predicate_with_remove_all_takes_every_primitive_match()
+    {
+        var target = Target.Random();
+        target.TagsArray = ["red", "dun", "blue", "dun"];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Remove(x => x.TagsArray, t => t == "dun", RemoveAction.RemoveAll);
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        (await query.LoadAsync<Target>(target.Id)).TagsArray.ShouldBe(["red", "blue"]);
+    }
+
+    [Fact]
+    public async Task remove_first_by_predicate_with_no_match_leaves_the_collection_unchanged()
+    {
+        var target = Target.Random();
+        target.TagsArray = ["red", "blue"];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Remove(x => x.TagsArray, t => t == "dun");
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        (await query.LoadAsync<Target>(target.Id)).TagsArray.ShouldBe(["red", "blue"]);
+    }
+
+    [Fact]
+    public async Task remove_first_by_predicate_from_an_absent_member_leaves_document_unchanged()
+    {
+        var target = Target.Random();
+        target.Number = 44;
+        target.TagsArray = ["dun"];
+
+        theSession.Store(target);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Delete(x => x.TagsArray);
+        await theSession.SaveChangesAsync();
+
+        theSession.Patch<Target>(target.Id).Remove(x => x.TagsArray, t => t == "dun");
+        await theSession.SaveChangesAsync();
+
+        await using var query = theStore.QuerySession();
+        var loaded = await query.LoadAsync<Target>(target.Id);
+        loaded.ShouldNotBeNull();
+        loaded.Number.ShouldBe(44);
     }
 
     // GH-6384: the shared insert_into_an_absent_member covers Insert into a deleted member. Append and

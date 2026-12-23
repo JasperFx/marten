@@ -89,7 +89,7 @@ internal class ChildDocumentAtIndex: QueryableMember, IQueryableMemberCollection
         }
 
         var innerType = ElementType == typeof(string) ? null : ElementType.DetermineElementType();
-        if (innerType == null || ElementType.Closes(typeof(IDictionary<,>)))
+        if (innerType == null || ElementType.IsDictionaryType())
         {
             throw Marten.Exceptions.MartenErrorReference.BadLinq(
                 $"Marten cannot index into an element of type {ElementType.FullNameInCode()}");

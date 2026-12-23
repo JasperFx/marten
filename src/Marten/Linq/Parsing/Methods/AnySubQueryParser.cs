@@ -108,7 +108,7 @@ internal class AnySubQueryParser: IMethodCallParser
 
         if (type.Closes(typeof(ICollection<>))) return true;
 
-        if (type.Closes(typeof(IDictionary<,>)))
+        if (type.IsDictionaryType())
         {
             return true;
         }
