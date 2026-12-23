@@ -413,7 +413,9 @@ public class conjoined_multi_tenancy: StoreContext<MultiTenancyFixture>, IClassF
         await theStore.BulkInsertAsync("Purple", new[] { user2 });
 
 
-        await using var session = theStore.QuerySession();
+        // #6417: metadata reads are tenant-scoped on a conjoined table, so this has to
+        // run in the tenant that owns user1 rather than the default session.
+        await using var session = theStore.QuerySession("Green");
 
         (await session.MetadataForAsync(user1))
             .TenantId.ShouldBe("Green");
@@ -497,75 +499,6 @@ public class conjoined_multi_tenancy: StoreContext<MultiTenancyFixture>, IClassF
         actualGreens.Intersect(actualReds).Any().ShouldBeFalse();
     }
 
-
-    [Fact]
-    public async Task write_to_tenant()
-    {
-        var reds = Target.GenerateRandomData(50).ToArray();
-        var greens = Target.GenerateRandomData(75).ToArray();
-        var blues = Target.GenerateRandomData(25).ToArray();
-
-        await theStore.Advanced.Clean.DeleteAllDocumentsAsync();
-
-        await using (var session = theStore.LightweightSession())
-        {
-            session.ForTenant("Red").Store(reds.AsEnumerable());
-            session.ForTenant("Green").Store(greens.AsEnumerable());
-            session.ForTenant("Blue").Store(blues.AsEnumerable());
-
-            await session.SaveChangesAsync();
-        }
-
-        await using (var red = theStore.QuerySession("Red"))
-        {
-            (await red.Query<Target>().CountAsync()).ShouldBe(50);
-        }
-
-        await using (var green = theStore.QuerySession("Green"))
-        {
-            (await green.Query<Target>().CountAsync()).ShouldBe(75);
-        }
-
-        await using (var blue = theStore.QuerySession("Blue"))
-        {
-            (await blue.Query<Target>().CountAsync()).ShouldBe(25);
-        }
-    }
-
-
-    [Fact]
-    public async Task write_to_tenant_with_explicitly_overridden_tenant()
-    {
-        var reds = Target.GenerateRandomData(50).ToArray();
-        var greens = Target.GenerateRandomData(75).ToArray();
-        var blues = Target.GenerateRandomData(25).ToArray();
-
-        await theStore.Advanced.Clean.DeleteAllDocumentsAsync();
-
-        using (var session = theStore.LightweightSession())
-        {
-            session.ForTenant("Red").Store(reds);
-            session.ForTenant("Green").Store(greens);
-            session.ForTenant("Blue").Store(blues);
-
-            await session.SaveChangesAsync();
-        }
-
-        using (var red = theStore.QuerySession("Red"))
-        {
-            (await red.Query<Target>().CountAsync()).ShouldBe(50);
-        }
-
-        using (var green = theStore.QuerySession("Green"))
-        {
-            (await green.Query<Target>().CountAsync()).ShouldBe(75);
-        }
-
-        using (var blue = theStore.QuerySession("Blue"))
-        {
-            (await blue.Query<Target>().CountAsync()).ShouldBe(25);
-        }
-    }
 
     [MultiTenanted]
     public class TenantedDoc

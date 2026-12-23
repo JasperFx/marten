@@ -30,7 +30,7 @@ namespace Marten.Events.Fetching;
 /// the identity as input, which is what makes a pure forwarder sufficient.
 /// </para>
 /// </remarks>
-internal class UnwrappedIdentityFetchPlan<TDoc, TId, TInner>: IAggregateFetchPlan<TDoc, TId>
+internal class UnwrappedIdentityFetchPlan<TDoc, TId, TInner>: IAggregateFetchPlan<TDoc, TId>, IResolvesStreamByKey<TId>
     where TDoc : notnull
     where TId : notnull
     where TInner : notnull
@@ -67,6 +67,21 @@ internal class UnwrappedIdentityFetchPlan<TDoc, TId, TInner>: IAggregateFetchPla
     public Task<bool> StreamForReading(QuerySession session, TId id, Stream destination,
         CancellationToken cancellation)
         => _inner.StreamForReading(session, _unwrap(id), destination, cancellation);
+
+    // GH-6322: the unwrapped value is the stream id
+    async Task<ResolvedStream?> IResolvesStreamByKey<TId>.ResolveStreamAsync(QuerySession session, TId key,
+        CancellationToken cancellation)
+    {
+        object? streamId = _unwrap(key);
+        var state = streamId switch
+        {
+            Guid id => await session.Events.FetchStreamStateAsync(id, cancellation).ConfigureAwait(false),
+            string id => await session.Events.FetchStreamStateAsync(id, cancellation).ConfigureAwait(false),
+            _ => null
+        };
+
+        return state == null ? null : new ResolvedStream(streamId!, state.Version);
+    }
 
     public IQueryHandler<IEventStream<TDoc>> BuildQueryHandler(QuerySession session, TId id,
         long expectedStartingVersion)

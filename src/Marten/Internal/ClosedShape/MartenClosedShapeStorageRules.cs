@@ -171,6 +171,33 @@ internal sealed class MartenClosedShapeStorageRules<TDoc, TId>: IClosedShapeStor
 
     public IOperationFragment BuildHardDeleteFragment(IDocumentStorage<TDoc, TId> storage) => new HardDelete(storage);
 
+    /// <summary>
+    ///     #6285 (weasel#962): the statement behind <c>DeleteExpectedVersion</c> / <c>DeleteExpectedRevision</c>.
+    ///     Both kinds check <c>mt_version</c>, which holds the Guid version or the numeric revision. A type that
+    ///     soft-deletes is soft deleted, the way its ordinary <c>Delete()</c> is, and only a row that is not deleted
+    ///     yet matches; on a conjoined table only the session's tenant's row matches. Weasel binds it and records
+    ///     JasperFx's <c>ConcurrencyException</c> when nothing matched.
+    /// </summary>
+    public Weasel.Storage.VersionCheckedDeleteStatement BuildVersionCheckedDeleteStatement(
+        IDocumentStorage<TDoc, TId> storage, Weasel.Storage.ExpectedVersionKind kind)
+    {
+        var softDeletes = _deleteStyle == DeleteStyle.SoftDelete;
+
+        var table = new Weasel.Storage.VersionCheckedDeleteTable(TableName.QualifiedName)
+        {
+            GuidVersionColumn = SchemaConstants.VersionColumn,
+            RevisionColumn = SchemaConstants.VersionColumn,
+            TenantIdColumn = TenancyStyle == TenancyStyle.Conjoined ? TenantIdColumn.Name : null,
+            DeletedColumn = softDeletes ? SchemaConstants.DeletedColumn : null,
+            DeletedAtColumn = softDeletes ? SchemaConstants.DeletedAtColumn : null
+        };
+
+        return new Weasel.Storage.VersionCheckedDeleteStatement(
+            Weasel.Storage.PostgresqlVersionCheckedDeleteDialect.Instance, table,
+            softDeletes ? Weasel.Storage.VersionCheckedDeleteStyle.Soft : Weasel.Storage.VersionCheckedDeleteStyle.Hard,
+            kind);
+    }
+
     public IDeletion BuildDeletion(IDocumentStorage<TDoc, TId> storage, IOperationFragment fragment, TId id,
         Weasel.Core.SqlGeneration.ISqlFragment byIdFilter, string tenantId)
     {

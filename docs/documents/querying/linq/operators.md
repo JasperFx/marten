@@ -140,6 +140,46 @@ wrapping one of those. A collection of strong-typed identifiers is sent as an ar
 C# 14 on .NET 10, `ids.Contains(x.Id)` on an array binds to `MemoryExtensions.Contains()` instead of
 `Enumerable.Contains()`. Marten translates both.
 
+### Comparisons Follow SQL Null Semantics <Badge type="tip" text="10.7" /> {#null-semantics}
+
+Marten translates a comparison in `Where()` to a SQL comparison, and keeps SQL's rules for null. In SQL, comparing a
+null with a value gives neither true nor false but unknown, and a row is only returned when its condition is true. So
+`x.Name != "a"` doesn't match a document whose `Name` is null, even though the same expression is true for that
+document in C#. The same goes for `!(x.Rank > 1)` and any other negated comparison on a nullable member. To include
+the null members, ask for them explicitly with `x.Name == null || x.Name != "a"`:
+
+<!-- snippet: sample_linq_comparisons_follow_sql_null_semantics -->
+<a id='snippet-sample_linq_comparisons_follow_sql_null_semantics'></a>
+```cs
+[Fact]
+public async Task not_equals_does_not_match_a_null_member()
+{
+    await storeDocumentsAsync();
+
+    // The document whose Name is null is not returned: in SQL, null != 'a' is unknown, not true
+    var names = await theSession.Query<NullSemanticsDoc>()
+        .Where(x => x.Name != "a")
+        .Select(x => x.Name)
+        .ToListAsync();
+
+    names.ShouldBe(["b"]);
+
+    // Ask for the null members explicitly to include them
+    var withNulls = await theSession.Query<NullSemanticsDoc>()
+        .Where(x => x.Name == null || x.Name != "a")
+        .Select(x => x.Name)
+        .ToListAsync();
+
+    withNulls.OrderBy(x => x).ShouldBe([null, "b"]);
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Operators/sql_null_semantics_in_comparisons.cs#L30-L50' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_linq_comparisons_follow_sql_null_semantics' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Comparing with `null` itself, as in `x.Name == null` or `x.Name != null`, becomes `IS NULL` or `IS NOT NULL` and works
+as you'd expect. Inside a child collection predicate, `!=` follows C# semantics instead; see
+[Searching for NULL Values](/documents/querying/linq/nulls).
+
 ### CompareTo() {#compareto}
 
 `CompareTo()` compared with 0 becomes the matching comparison operator. It works on numbers, dates, `Guid` and
@@ -563,6 +603,22 @@ var biggestFirst = await session.Query<Target>()
 
 When there is an ordering after the `Select()` as well, that one decides the order, and the ordering before the
 `Select()` breaks its ties.
+
+`Take()` and `Skip()` between the `GroupBy()` and the `Select()` page the groups <Badge type="tip" text="10.7" />:
+
+```cs
+// The two biggest colors by total
+var topTwo = await session.Query<Target>()
+    .GroupBy(x => x.Color)
+    .OrderByDescending(g => g.Sum(x => x.Number))
+    .Take(2)
+    .Select(g => g.Key)
+    .ToListAsync();
+```
+
+Before 10.7 that paging was ignored. Once the groups are paged before the `Select()`, an `OrderBy()`, `Distinct()`,
+`Take()` or `Skip()` after the `Select()` would have to work on the page, and Marten throws
+`BadLinqExpressionException` for it. Page after the `Select()` instead, or materialize the page first.
 
 ### Counting Groups {#counting-groups}
 

@@ -169,7 +169,9 @@ internal class DictionaryValuesMember : QueryableMember, ICollectionMember, IVal
             return new DictionaryValuesContainFilter(_parent, options.Serializer(), constant);
         }
 
-        if (body.Arguments.First().TryToParseConstant(out var constant2))
+        // marten#6419: IReadOnlyDictionary<,>.Values is an IEnumerable<T>, so its Contains() is Enumerable.Contains(source,
+        // value), whose value is the second argument
+        if (body.ContainsValueArgument().TryToParseConstant(out var constant2))
         {
             return new DictionaryValuesContainFilter(_parent, options.Serializer(), constant2);
         }

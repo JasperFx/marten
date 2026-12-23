@@ -151,7 +151,8 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
 
     ISqlFragment ICollectionMember.ParseWhereForContains(MethodCallExpression body, IReadOnlyStoreOptions options)
     {
-        var constant = body.Arguments.Single().ReduceToConstant();
+        // marten#6419: on an IReadOnlyDictionary<,> member this is Enumerable.Contains(source, pair)
+        var constant = body.ContainsValueArgument().ReduceToConstant();
 
         return new ContainmentWhereFilter(this, constant, options.Serializer());
     }

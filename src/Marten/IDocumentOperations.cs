@@ -88,6 +88,119 @@ public interface IDocumentOperations: IQuerySession, IStorageOperations, IDocume
     void DeleteObjects(IEnumerable<object> documents);
 
     /// <summary>
+    ///     Mark this entity for deletion upon the next call to SaveChanges(), but only if the stored Guid
+    ///     version still matches <paramref name="version" /> (#6285). A different version, a missing row or a
+    ///     row that is already (soft) deleted makes SaveChanges() throw <see cref="ConcurrencyException" />
+    ///     and roll the unit of work back. A soft-deleted type is soft deleted, without changing its version.
+    ///     <see cref="Delete{T}(T)" /> is unchanged and checks nothing.
+    /// </summary>
+    /// <remarks>
+    ///     The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />. The check runs even when the session was opened with
+    ///     <see cref="ConcurrencyChecks.Disabled" />. Added in 10.7 with a default body, so an implementation
+    ///     outside Marten still compiles.
+    /// </remarks>
+    void DeleteExpectedVersion<T>(T entity, Guid version) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedVersion. Use a Marten session.");
+
+    /// <summary>
+    ///     Mark the document of type T with this id for deletion upon the next call to SaveChanges(), but only if the stored
+    ///     Guid version still matches <paramref name="version" />. See <see cref="DeleteExpectedVersion{T}(T, Guid)" />.
+    /// </summary>
+    void DeleteExpectedVersion<T>(object id, Guid version) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedVersion. Use a Marten session.");
+
+    /// <summary>
+    ///     Mark the document of type T with this Guid id for deletion upon the next call to SaveChanges(), but only if the stored
+    ///     Guid version still matches <paramref name="version" />. See <see cref="DeleteExpectedVersion{T}(T, Guid)" />.
+    /// </summary>
+    void DeleteExpectedVersion<T>(Guid id, Guid version) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedVersion. Use a Marten session.");
+
+    /// <summary>
+    ///     Mark the document of type T with this string id for deletion upon the next call to SaveChanges(), but only if the stored
+    ///     Guid version still matches <paramref name="version" />. See <see cref="DeleteExpectedVersion{T}(T, Guid)" />.
+    /// </summary>
+    void DeleteExpectedVersion<T>(string id, Guid version) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedVersion. Use a Marten session.");
+
+    /// <summary>
+    ///     Mark the document of type T with this int id for deletion upon the next call to SaveChanges(), but only if the stored
+    ///     Guid version still matches <paramref name="version" />. See <see cref="DeleteExpectedVersion{T}(T, Guid)" />.
+    /// </summary>
+    void DeleteExpectedVersion<T>(int id, Guid version) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedVersion. Use a Marten session.");
+
+    /// <summary>
+    ///     Mark the document of type T with this long id for deletion upon the next call to SaveChanges(), but only if the stored
+    ///     Guid version still matches <paramref name="version" />. See <see cref="DeleteExpectedVersion{T}(T, Guid)" />.
+    /// </summary>
+    void DeleteExpectedVersion<T>(long id, Guid version) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedVersion. Use a Marten session.");
+
+    /// <summary>
+    ///     Mark this entity for deletion upon the next call to SaveChanges(), but only if the stored numeric
+    ///     revision still equals <paramref name="revision" /> (#6285). The check is equality: a stored revision
+    ///     above or below the expected one fails it. A different revision, a missing row or a row that is
+    ///     already (soft) deleted makes SaveChanges() throw <see cref="ConcurrencyException" /> and roll the unit
+    ///     of work back.
+    /// </summary>
+    /// <remarks>
+    ///     The document type must use numeric revisions, or this throws <see cref="InvalidOperationException" />.
+    ///     The check runs even when the session was opened with <see cref="ConcurrencyChecks.Disabled" />. Added
+    ///     in 10.7 with a default body, so an implementation outside Marten still compiles.
+    /// </remarks>
+    void DeleteExpectedRevision<T>(T entity, long revision) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedRevision. Use a Marten session.");
+
+    /// <summary>
+    ///     Mark the document of type T with this id for deletion upon the next call to SaveChanges(), but only if the stored
+    ///     numeric revision still equals <paramref name="revision" />. See <see cref="DeleteExpectedRevision{T}(T, long)" />.
+    /// </summary>
+    void DeleteExpectedRevision<T>(object id, long revision) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedRevision. Use a Marten session.");
+
+    /// <summary>
+    ///     Mark the document of type T with this Guid id for deletion upon the next call to SaveChanges(), but only if the stored
+    ///     numeric revision still equals <paramref name="revision" />. See <see cref="DeleteExpectedRevision{T}(T, long)" />.
+    /// </summary>
+    void DeleteExpectedRevision<T>(Guid id, long revision) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedRevision. Use a Marten session.");
+
+    /// <summary>
+    ///     Mark the document of type T with this string id for deletion upon the next call to SaveChanges(), but only if the stored
+    ///     numeric revision still equals <paramref name="revision" />. See <see cref="DeleteExpectedRevision{T}(T, long)" />.
+    /// </summary>
+    void DeleteExpectedRevision<T>(string id, long revision) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedRevision. Use a Marten session.");
+
+    /// <summary>
+    ///     Mark the document of type T with this int id for deletion upon the next call to SaveChanges(), but only if the stored
+    ///     numeric revision still equals <paramref name="revision" />. See <see cref="DeleteExpectedRevision{T}(T, long)" />.
+    /// </summary>
+    void DeleteExpectedRevision<T>(int id, long revision) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedRevision. Use a Marten session.");
+
+    /// <summary>
+    ///     Mark the document of type T with this long id for deletion upon the next call to SaveChanges(), but only if the stored
+    ///     numeric revision still equals <paramref name="revision" />. See <see cref="DeleteExpectedRevision{T}(T, long)" />.
+    /// </summary>
+    void DeleteExpectedRevision<T>(long id, long revision) where T : notnull
+        => throw new NotSupportedException(
+            $"{GetType().FullName} does not implement DeleteExpectedRevision. Use a Marten session.");
+
+    /// <summary>
     ///     Explicitly marks multiple documents as needing to be inserted or updated upon the next call to SaveChanges()
     /// </summary>
     /// <typeparam name="T"></typeparam>

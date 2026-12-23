@@ -206,6 +206,29 @@ public static class LinqInternalExtensions
     }
 
     /// <summary>
+    ///     marten#6419: does LINQ translate <paramref name="type" /> as a dictionary? That is any type closing
+    ///     <c>IDictionary&lt;,&gt;</c>, and a member declared as <c>IReadOnlyDictionary&lt;,&gt;</c> itself, which the
+    ///     serializer stores the same way. A class that implements only <c>IReadOnlyDictionary&lt;,&gt;</c> is left alone:
+    ///     it can carry other members, and it was never read as a dictionary.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2072",
+        Justification = "Closes() only asks whether a type that a LINQ expression tree uses implements IDictionary<,> (or IReadOnlyDictionary<,>). Those interfaces are named statically here, so the trimmer keeps their implementations on every type it keeps; a type that lost one is not used as a dictionary, and false is the right answer.")]
+    internal static bool IsDictionaryType(this Type? type)
+    {
+        if (type == null) return false;
+
+        return type.Closes(typeof(IDictionary<,>)) || type.IsReadOnlyDictionaryInterface();
+    }
+
+    /// <summary>
+    ///     marten#6419: is <paramref name="type" /> the <c>IReadOnlyDictionary&lt;,&gt;</c> interface itself, closed?
+    /// </summary>
+    internal static bool IsReadOnlyDictionaryInterface(this Type? type)
+    {
+        return type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>);
+    }
+
+    /// <summary>
     ///     #5949: is <paramref name="call" /> a positional read of a collection element, <c>x.List[1]</c> or
     ///     <c>x.Values.ElementAt(1)</c>? A dictionary indexer reads by key and is not.
     /// </summary>

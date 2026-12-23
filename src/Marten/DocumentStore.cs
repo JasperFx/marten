@@ -74,6 +74,9 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 
         StorageFeatures.PostProcessConfiguration();
         Events.Initialize(this);
+
+        // marten#6416 (jasperfx#1501): once per process, the same delegate every time
+        ProgressionConflicts.AddClassifier(IsProgressionFirstInsertConflict);
         // #4294 Lens-1 Row 1: discovery is gated on an opt-out flag and consumes a
         // process-wide cached assembly snapshot to keep multi-tenanted host
         // construction off the hot path. JasperFx already caches per-assembly
