@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using JasperFx;
 using Marten.Internal;
 using Marten.Internal.Storage;
 using Marten.Linq.QueryHandlers;
@@ -50,6 +51,16 @@ internal class EntityMetadataQueryHandler: IQueryHandler<DocumentMetadata>
         sql.Append(_storage.TableName.QualifiedName);
         sql.Append(" where id = ");
         sql.AppendParameter(_id);
+
+        // #6417: a conjoined table can hold the same id under more than one tenant, so the
+        // metadata read has to stay inside the session's tenant the way other by-id queries do.
+        if (_storage.TenancyStyle == TenancyStyle.Conjoined)
+        {
+            sql.Append(" and ");
+            sql.Append(TenantIdColumn.Name);
+            sql.Append(" = ");
+            sql.AppendParameter(session.TenantId);
+        }
     }
 
     public async Task<DocumentMetadata> HandleAsync(DbDataReader reader, IStorageSession session,
