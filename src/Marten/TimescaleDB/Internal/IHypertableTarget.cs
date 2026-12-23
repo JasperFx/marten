@@ -130,7 +130,7 @@ internal sealed class DocumentHypertableTarget: IHypertableTarget
         var mapping = options.Storage.MappingFor(_documentType);
 
         // marten#6420: the table of the prior version is never altered, and a continuous aggregate has one name
-        if (mapping.NewVersion != null)
+        if (mapping.IsKeptPriorVersion)
         {
             throw new InvalidOperationException(
                 $"The projection of '{_documentType.Name}' keeps its prior version, and its document table is a TimescaleDB hypertable. KeepPriorVersion() is not supported there.");

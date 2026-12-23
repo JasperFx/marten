@@ -63,11 +63,25 @@ internal sealed class NewProjectionVersionProviders: IProviderGraph
     public DocumentMapping? NewVersionOf(Type documentType)
     {
         // The event mappings have no document mapping as their root
-        return _options.Storage.FindMapping(documentType).Root is DocumentMapping { NewVersion: { } mapping } &&
-               _documentTypes.Contains(mapping.DocumentType)
-            ? mapping
-            : null;
+        if (_options.Storage.FindMapping(documentType).Root is not DocumentMapping root ||
+            !_documentTypes.Contains(root.DocumentType))
+        {
+            return null;
+        }
+
+        if (root.IsKeptPriorVersion && root.NewVersion == null)
+        {
+            throw new InvalidOperationException(
+                $"{documentType.FullNameInCode()} is not part of the new version of its projection any more. Read it with a session that uses the prior version.");
+        }
+
+        return root.IsOnlyInNewVersion ? root : root.NewVersion;
     }
+
+    /// <summary>
+    ///     Whether these providers are about the new version of the projection of a document type
+    /// </summary>
+    public bool Uses(Type documentType) => _documentTypes.Contains(documentType);
 
     private DocumentProvider<T> buildProvider<T>() where T : notnull
     {

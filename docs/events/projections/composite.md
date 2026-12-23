@@ -540,6 +540,8 @@ composite batch, so any entity the upstream just produced is reachable by id reg
 * In the event progression table, you will see rows for both the parent projection and all constituent projections -- but they should never be different values. This is so that you can later de-couple the projections and also to...
 * The child parts of composite projections play nicely with `FetchForWriting`, `FetchLatest`, and `QueryForNonStaleData<T>()` operators
 * You can apply versions to the composite projection itself, and that will overwrite the version of each child projection within the composite
+* You can deploy a new version of a composite [next to the prior version](/events/projections/rebuilding#keep-prior-version-composite),
+  with `KeepPriorVersion()`. Everybody reads the prior version until the new one is ready
 * You can use as many stages as you wish, but we're not sure why you would need to use more than 2 or 3
 * Side effects will work with composite projections, but they will be executed after the entire batch of changes are made for all constituent projections
 * If you rebuild a composite projection, you will have to rebuild all constituent projections

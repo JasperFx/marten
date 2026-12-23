@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using EventSourcingTests.FetchForWriting;
 using JasperFx.Events;
 using JasperFx.Events.Aggregation;
 using JasperFx.Events.Projections;
@@ -40,6 +41,40 @@ public class fetching_by_natural_key_with_two_versions: KeepPriorVersionContext
 
         (await fetch()).ShouldBe("release 1");
         (await fetch(ProjectionVersionSelector.New("Coupon"))).ShouldBe("release 2");
+    }
+
+    // The cache is about an aggregate, and doesn't know which version of the projection made it
+    [Fact]
+    public async Task the_write_cache_is_only_for_the_version_that_is_served()
+    {
+        var cache = new MartenTestAggregateWriteCache();
+
+        void cached(StoreOptions opts, CouponProjection projection)
+        {
+            opts.Projections.Add(projection, ProjectionLifecycle.Async);
+            opts.Events.AggregateWriteCaching.Cache = cache;
+            opts.Events.CacheAggregatesForWriting<Coupon>();
+        }
+
+        StoreOptions(opts => cached(opts, new CouponProjection("release 1", 1, null)));
+        await Append(_stream, new CouponIssued("ABC"));
+        await CatchUp();
+        NextRelease(opts => cached(opts, new CouponProjection("release 2", 2, 1)));
+        await CatchUp();
+
+        // Puts the coupon of release 1 in the cache
+        await using (var session = theStore.LightweightSession())
+        {
+            (await session.Events.FetchForWriting<Coupon, CouponCode>(new CouponCode("ABC"))).AppendOne(new CouponUsed());
+            await session.SaveChangesAsync();
+        }
+
+        await CatchUp();
+
+        (await fetch(ProjectionVersionSelector.New("Coupon"))).ShouldBe("release 2");
+        var hits = cache.Hits;
+        (await fetch()).ShouldBe("release 1");
+        cache.Hits.ShouldBeGreaterThan(hits);
     }
 
     private async Task<string> fetch(params ProjectionVersionSelector[] versions)

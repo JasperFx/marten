@@ -74,7 +74,7 @@ internal class NaturalKeyFetchPlanner: IFetchPlanner
         {
             // Never through the identity map, as for AsyncFetchPlanner: the events are folded onto this document
             return new FetchNaturalKeyAsyncPlan<TDoc, TNaturalKey, TStreamId>(events, naturalKey, builder,
-                options.ResolveCorrectedDocumentStorage<TDoc, TStreamId>(providers, DocumentTracking.None));
+                options.ResolveCorrectedDocumentStorage<TDoc, TStreamId>(providers, DocumentTracking.None), providers);
         }
 
         IIdentitySetter<TDoc, TStreamId> identitySetter = new NulloIdentitySetter<TDoc, TStreamId>();

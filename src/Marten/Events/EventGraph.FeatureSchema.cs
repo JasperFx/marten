@@ -177,7 +177,10 @@ public partial class EventGraph: IFeatureSchema
 
         yield return new QuickAppendEventFunction(this);
 
-        foreach (var schemaSource in Options.Projections.All.OfType<IProjectionSchemaSource>())
+        // #6420: a member of a composite has its tables too, and so has the member of the version before it
+        var members = Options.Projections.All.OfType<CompositeProjection>()
+            .SelectMany(x => x.AllProjections().Concat(x.PriorProjections()));
+        foreach (var schemaSource in Options.Projections.All.Concat(members).Distinct().OfType<IProjectionSchemaSource>())
         {
             var objects = schemaSource.CreateSchemaObjects(this);
             foreach (var schemaObject in objects) yield return schemaObject;

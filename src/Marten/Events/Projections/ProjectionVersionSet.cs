@@ -64,5 +64,14 @@ internal sealed class ProjectionVersionSet
 /// <param name="Name"></param>
 /// <param name="Version">The version the code is moving to</param>
 /// <param name="PriorVersion">The version that is served meanwhile</param>
-/// <param name="DocumentTypes">Every document that has a table for each of the two versions</param>
-internal sealed record KeptProjection(string Name, uint Version, uint PriorVersion, IReadOnlyList<Type> DocumentTypes);
+/// <param name="DocumentTypes">
+///     Every document that has a table for each of the two versions, or for only one of them when a member of a composite is
+///     new or gone
+/// </param>
+internal sealed record KeptProjection(string Name, uint Version, uint PriorVersion, IReadOnlyList<Type> DocumentTypes)
+{
+    /// <summary>
+    ///     The members in either version, when this is a composite. They have progression of their own, and no shard.
+    /// </summary>
+    public IReadOnlyList<string> MemberNames { get; init; } = [];
+}

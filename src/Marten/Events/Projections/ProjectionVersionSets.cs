@@ -9,6 +9,7 @@ using JasperFx.Core;
 using JasperFx.Events.Aggregation;
 using JasperFx.Events.Projections;
 using Marten.Exceptions;
+using Marten.Internal;
 using Marten.Services;
 using Marten.Storage;
 using Npgsql;
@@ -28,6 +29,10 @@ internal sealed class ProjectionVersionSets
     private readonly DocumentStore _store;
     private readonly ProjectionRollouts _rollouts;
     private readonly Dictionary<string, KeptProjection> _projections;
+
+    // The same, also by the names of the members of a composite, which have their own progression, documents and parked
+    // identities, but no shard and no version of their own
+    private readonly Dictionary<string, KeptProjection> _byMember = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _lock = new();
     private ImHashMap<string, ProjectionVersionSet> _sets = ImHashMap<string, ProjectionVersionSet>.Empty;
     private Task? _starting;
@@ -42,27 +47,44 @@ internal sealed class ProjectionVersionSets
         _projections = store.Options.Projections.KeptProjections()
             .ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
         if (_projections.Count == 0) _servedNew = [];
+
+        foreach (var projection in _projections.Values)
+        {
+            foreach (var member in projection.MemberNames) _byMember.TryAdd(member, projection);
+        }
+
+        foreach (var projection in _projections.Values) _byMember[projection.Name] = projection;
+
+        ((ProviderGraph)store.Options.Providers).IsReady = isReady;
+    }
+
+    // For a document type that only the new version of a projection has
+    private bool isReady(Type documentType, out KeptProjection projection)
+    {
+        projection = _projections.Values.First(x => x.DocumentTypes.Contains(documentType));
+        return isKnownToBeReady(projection);
     }
 
     /// <summary>
-    ///     Whether this process has two versions of a projection
+    ///     Whether this process has two versions of a projection, or of the composite it is a member of
     /// </summary>
     public bool IsKept(string projectionName)
-        => _projections.TryGetValue(projectionName, out var projection) && !servedNew().Contains(projection);
+        => _byMember.TryGetValue(projectionName, out var projection) && !servedNew().Contains(projection);
 
     /// <summary>
     ///     The set the daemon runs a shard with. Null for a shard that needs no new version of anything.
     /// </summary>
     public ProjectionVersionSet? ForShard(ShardName shard)
-        => _projections.TryGetValue(shard.Name, out var projection) && shard.Version == projection.Version
+        => _byMember.TryGetValue(shard.Name, out var projection) && shard.Version == projection.Version
             ? setOf([projection])
             : setOf([]);
 
     /// <summary>
-    ///     The set to rebuild a projection with, since a rebuild is of the version the code moves to.
+    ///     The set to rebuild a projection with, since a rebuild is of the version the code moves to. A member of a
+    ///     composite is rebuilt with that composite.
     /// </summary>
     public ProjectionVersionSet? ForRebuild(string projectionName)
-        => _projections.TryGetValue(projectionName, out var projection) ? setOf([projection]) : setOf([]);
+        => _byMember.TryGetValue(projectionName, out var projection) ? setOf([projection]) : setOf([]);
 
     /// <summary>
     ///     What a session that asks for certain versions works with. Null when that is the prior version of everything.
@@ -181,17 +203,25 @@ internal sealed class ProjectionVersionSets
         await _rollouts.StartAsync(CancellationToken.None).ConfigureAwait(false);
 
         var servedNew = _projections.Values.Where(x => _rollouts.ServedVersionOf(x.Name) == x.Version).ToArray();
-        await fitPriorVersionsAsync(_projections.Values.Except(servedNew).ToArray()).ConfigureAwait(false);
+        var servedPrior = _projections.Values.Except(servedNew).ToArray();
+        await fitPriorVersionsAsync(servedPrior).ConfigureAwait(false);
 
         _servedNew = servedNew;
+
+        // A later release removes the version it does not know any more, and has to know what that consisted of
+        if (servedPrior.Length > 0 && ProjectionVersionCleanup.For(_store) is { } cleanup)
+        {
+            await cleanup.RecordContentsAsync(CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     internal static bool IsVersioned(IProjectionSource<IDocumentOperations, IQuerySession> source)
-        => source is IAggregateProjection { Version: > 1, Lifecycle: ProjectionLifecycle.Async };
+        => source is { Version: > 1, Lifecycle: ProjectionLifecycle.Async } and (IAggregateProjection or CompositeProjection);
 
     private async Task fitPriorVersionsAsync(IReadOnlyList<KeptProjection> projections)
     {
-        var missing = projections.SelectMany(x => x.DocumentTypes).ToHashSet();
+        var missing = projections.SelectMany(x => x.DocumentTypes)
+            .Where(x => _store.Options.Storage.MappingFor(x).IsKeptPriorVersion).ToHashSet();
         if (missing.Count == 0) return;
 
         var databases = await _store.Storage.AllDatabases().ConfigureAwait(false);

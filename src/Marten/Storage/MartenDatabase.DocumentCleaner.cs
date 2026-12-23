@@ -90,10 +90,14 @@ WHERE  s.sequence_name like 'mt_%' and s.sequence_schema = ANY(:schemas);";
 
     private async Task truncateDocumentsAsync(Type documentType, CancellationToken ct)
     {
-        await Providers.StorageFor(documentType).TruncateDocumentStorageAsync(this, ct).ConfigureAwait(false);
+        var root = Options.Storage.FindMapping(documentType).Root as DocumentMapping;
+        if (root is not { IsOnlyInNewVersion: true })
+        {
+            await Providers.StorageFor(documentType).TruncateDocumentStorageAsync(this, ct).ConfigureAwait(false);
+        }
 
         // marten#6420: a projection that keeps its prior version has its documents in two tables
-        if (Options.Storage.FindMapping(documentType).Root is DocumentMapping { NewVersion: not null } root)
+        if (root is { NewVersion: not null } or { IsOnlyInNewVersion: true })
         {
             await new NewProjectionVersionProviders(Options, new HashSet<Type> { root.DocumentType })
                 .StorageFor(documentType)

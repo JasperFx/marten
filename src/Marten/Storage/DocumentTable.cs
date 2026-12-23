@@ -176,7 +176,7 @@ internal class DocumentTable: Table
     {
         var delta = await base.CreateDeltaAsync(reader, ct).ConfigureAwait(false);
 
-        return _mapping.NewVersion != null && delta is TableDelta { Actual: not null }
+        return _mapping.IsKeptPriorVersion && delta is TableDelta { Actual: not null }
             ? new SchemaObjectDelta(this, SchemaPatchDifference.None)
             : delta;
     }

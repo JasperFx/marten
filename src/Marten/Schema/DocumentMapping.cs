@@ -296,6 +296,31 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
     internal DocumentMapping? NewVersion { get; set; }
 
     /// <summary>
+    ///     marten#6420: whether this mapping is about the table of a prior version that a projection keeps. The release
+    ///     that built that table decided what it looks like, so it is never altered.
+    /// </summary>
+    internal bool IsKeptPriorVersion { get; set; }
+
+    /// <summary>
+    ///     marten#6420: whether a composite that keeps its prior version has these documents in its new version only
+    /// </summary>
+    internal bool IsOnlyInNewVersion { get; set; }
+
+    /// <summary>
+    ///     marten#6420: a projection that was replaced by one with another document type keeps the table it had, and that
+    ///     table was named after the document type that the current code has there. An alias of its own wins.
+    /// </summary>
+    internal void TakeTableNameOf(Type current, StoreOptions options)
+    {
+        if (Alias != defaultDocumentAliasName(DocumentType)) return;
+
+        // Not the mapping of the store, which may be waiting for this one
+        var mapping = options.Storage.BuildWithoutVersion(current);
+        Alias = mapping.Alias;
+        _databaseSchemaName ??= mapping._databaseSchemaName;
+    }
+
+    /// <summary>
     ///     marten#6420: whether this mapping of a prior version was compared with the table it is about
     /// </summary>
     internal bool FitsItsTable { get; set; }

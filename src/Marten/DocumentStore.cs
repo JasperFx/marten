@@ -676,6 +676,7 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 
         // marten#6420: done already for a store that was started by its host
         await ProjectionVersions.StartAsync(CancellationToken.None).ConfigureAwait(false);
+        await PriorCompositeMembers.AssertMatchAsync(this, database, CancellationToken.None).ConfigureAwait(false);
 
         return database.As<MartenDatabase>().StartProjectionDaemon(this, logger);
     }
@@ -690,6 +691,7 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 
         // marten#6420: done already for a store that was started by its host
         await ProjectionVersions.StartAsync(CancellationToken.None).ConfigureAwait(false);
+        await PriorCompositeMembers.AssertMatchAsync(this, database, CancellationToken.None).ConfigureAwait(false);
 
         return database.As<MartenDatabase>().StartProjectionDaemon(this, logger);
     }

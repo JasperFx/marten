@@ -55,9 +55,7 @@ internal class AsyncFetchPlanner: IFetchPlanner
                     // second fetch the folded document, to fold the same events onto again, and would hand the
                     // first fetch a document the caller loaded, to be changed under them.
                     plan = new FetchAsyncPlan<TDoc, TId>(options.EventGraph, identity,
-                        options.ResolveCorrectedDocumentStorage<TDoc, TId>(providers, DocumentTracking.None),
-                        // The write cache is keyed by aggregate, and holds what the version that is served produced
-                        useWriteCache: ReferenceEquals(providers, options.Providers));
+                        options.ResolveCorrectedDocumentStorage<TDoc, TId>(providers, DocumentTracking.None), providers);
                     return true;
                 }
             }

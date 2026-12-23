@@ -358,20 +358,42 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
     internal bool IsBuildingNewVersionOf(Type documentType) => _newVersionBeingBuilt.Value == documentType;
 
     /// <summary>
-    ///     marten#6420: whether a document type has a mapping already, and one without a new version next to it
+    ///     marten#6420: whether a document type has a mapping already, and one that knows nothing about the versions of
+    ///     its projection
     /// </summary>
-    internal bool IsMappedWithoutNewVersion(Type documentType) =>
-        _documentMappings.Value.TryFind(documentType, out var mapping) && mapping.NewVersion == null;
+    internal bool IsMappedWithoutVersions(Type documentType) =>
+        _documentMappings.Value.TryFind(documentType, out var mapping) &&
+        mapping is { IsKeptPriorVersion: false, IsOnlyInNewVersion: false };
+
+    /// <summary>
+    ///     marten#6420: a mapping as the configuration has it, before a version is added to the name of its table
+    /// </summary>
+    internal DocumentMapping BuildWithoutVersion(Type documentType)
+    {
+        var before = _withoutVersion.Value;
+        _withoutVersion.Value = documentType;
+        try
+        {
+            return Build(documentType, _options);
+        }
+        finally
+        {
+            _withoutVersion.Value = before;
+        }
+    }
+
+    private readonly ThreadLocal<Type?> _withoutVersion = new();
+
+    internal bool IsBuildingWithoutVersion(Type documentType) => _withoutVersion.Value == documentType;
 
     // marten#6420: built from the same configuration as the type's own mapping, except for the name of the table
     private void addNewVersion(DocumentMapping mapping)
     {
-        if (_options.Projections == null ||
-            !_options.Projections.TryFindAggregate(mapping.DocumentType, out var projection) ||
-            projection.PriorVersion is not { } priorVersion)
-        {
-            return;
-        }
+        if (_options.Projections?.FindKeptDocument(mapping.DocumentType) is not { } kept) return;
+
+        mapping.IsOnlyInNewVersion = kept.Prior == null;
+        mapping.IsKeptPriorVersion = kept.Prior != null;
+        if (kept.Prior == null || kept.Current == null) return;
 
         _newVersionBeingBuilt.Value = mapping.DocumentType;
         try
@@ -384,7 +406,7 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
             _newVersionBeingBuilt.Value = null;
         }
 
-        PriorVersionMapping.SeparateIndexNames(mapping, mapping.NewVersion, priorVersion, projection.Version);
+        PriorVersionMapping.SeparateIndexNames(mapping, mapping.NewVersion, kept.PriorVersion, kept.Version);
     }
 
     /// <summary>
@@ -420,7 +442,7 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
     internal void EnsurePriorVersionFitsItsTable(DocumentMapping mapping)
     {
         // With several databases there is no telling which one to ask here
-        if (mapping.NewVersion == null || mapping.FitsItsTable || _options.Tenancy is not DefaultTenancy tenancy) return;
+        if (!mapping.IsKeptPriorVersion || mapping.FitsItsTable || _options.Tenancy is not DefaultTenancy tenancy) return;
 
         var table = new Table(mapping.TableName);
         using var conn = tenancy.Default.Database.CreateConnection();

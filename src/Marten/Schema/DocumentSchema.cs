@@ -79,7 +79,7 @@ internal class DocumentSchema: IFeatureSchema
             var (enabled, settingName) = _mapping.ResolveRowLevelSecurity();
             yield return new RlsPolicySchemaObject(
                 _mapping.TableName,
-                enabled ? settingName : null) { OnlyForNewTable = _mapping.NewVersion != null };
+                enabled ? settingName : null) { OnlyForNewTable = _mapping.IsKeptPriorVersion };
         }
 
         // marten#6420: one document type, and two tables while its projection keeps the prior version

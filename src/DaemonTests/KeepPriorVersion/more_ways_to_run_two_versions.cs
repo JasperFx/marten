@@ -601,6 +601,9 @@ public class two_versions_in_several_databases: IAsyncLifetime
         await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
         await conn.OpenAsync();
 
+        // Where the store keeps the state of the versions
+        await conn.DropSchemaAsync(Schema);
+
         foreach (var name in new[] { "kept_one", "kept_two" })
         {
             await conn.CreateCommand($"drop database if exists {name} with (force)").ExecuteNonQueryAsync();

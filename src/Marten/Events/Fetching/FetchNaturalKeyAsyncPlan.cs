@@ -42,11 +42,13 @@ internal class FetchNaturalKeyAsyncPlan<TDoc, TNaturalKey, TId>: FetchNaturalKey
     /// every fold gets its own document, and the selector records the snapshot's revision, which the snapshot race
     /// detection reads.</param>
     public FetchNaturalKeyAsyncPlan(EventGraph events, NaturalKeyDefinition naturalKey,
-        NaturalKeyQueryBuilder lookup, IDocumentStorage<TDoc, TId> storage): base(events, naturalKey, lookup)
+        NaturalKeyQueryBuilder lookup, IDocumentStorage<TDoc, TId> storage, IProviderGraph providers)
+        // marten#6420: the cache holds what the version that is served produced
+        : base(events, naturalKey, lookup, ReferenceEquals(providers, events.Options.Providers))
     {
         _storage = storage;
 
-        var raw = events.Options.Projections.AggregatorFor<TDoc>();
+        var raw = events.Options.Projections.AggregatorFor<TDoc>(providers);
         _aggregator = raw as IAggregator<TDoc, TId, IQuerySession>
                       ?? typeof(IdentityForwardingAggregator<,,,>)
                           .CloseAndBuildAs<IAggregator<TDoc, TId, IQuerySession>>(raw, _storage, typeof(TDoc),
@@ -54,8 +56,6 @@ internal class FetchNaturalKeyAsyncPlan<TDoc, TNaturalKey, TId>: FetchNaturalKey
     }
 
     public override ProjectionLifecycle Lifecycle => ProjectionLifecycle.Async;
-
-    protected override bool UsesWriteCache => true;
 
     // As FetchAsyncPlan: a snapshot behind the stream is caught up by the delta, one ahead of it is wrong
     protected override bool cachedSnapshotFits(long cachedVersion, long streamVersion) =>

@@ -52,7 +52,12 @@ internal abstract class FetchNaturalKeyPlan<TDoc, TNaturalKey, TId>: IAggregateF
     protected readonly NaturalKeyQueryBuilder _lookup;
     private readonly IAggregateWriteCache? _cache;
 
-    protected FetchNaturalKeyPlan(EventGraph events, NaturalKeyDefinition naturalKey, NaturalKeyQueryBuilder lookup)
+    /// <param name="events"></param>
+    /// <param name="naturalKey"></param>
+    /// <param name="lookup"></param>
+    /// <param name="usesWriteCache">Whether FetchForWriting uses the aggregate write cache, as the stream-id plans do</param>
+    protected FetchNaturalKeyPlan(EventGraph events, NaturalKeyDefinition naturalKey, NaturalKeyQueryBuilder lookup,
+        bool usesWriteCache)
     {
         _events = events;
         _naturalKey = naturalKey;
@@ -60,7 +65,7 @@ internal abstract class FetchNaturalKeyPlan<TDoc, TNaturalKey, TId>: IAggregateF
         IsGlobal = events.GlobalAggregates.Contains(typeof(TDoc));
 
         // Resolved once per plan, as for the stream-id plans
-        if (UsesWriteCache && events.AggregateWriteCaching.IsEnabled(typeof(TDoc)))
+        if (usesWriteCache && events.AggregateWriteCaching.IsEnabled(typeof(TDoc)))
         {
             _cache = events.AggregateWriteCaching.ResolveCache(typeof(TDoc));
         }
@@ -75,12 +80,6 @@ internal abstract class FetchNaturalKeyPlan<TDoc, TNaturalKey, TId>: IAggregateF
     /// the Async and Live stream plans do.
     /// </summary>
     protected virtual bool RemembersStreamInIdentityMap => true;
-
-    /// <summary>
-    /// Whether FetchForWriting uses the aggregate write cache, as the Inline and Async stream-id plans do.
-    /// Constant per subclass: it is read from the base constructor.
-    /// </summary>
-    protected virtual bool UsesWriteCache => false;
 
     /// <summary>
     /// A snapshot claimed from the aggregate write cache through <see cref="NaturalKeyStreamIndex"/>, for the

@@ -35,7 +35,7 @@ internal class FetchNaturalKeyLivePlan<TDoc, TNaturalKey, TId>: FetchNaturalKeyP
     private readonly string _aggregateTypeName = typeof(TDoc).FullNameInCode();
 
     public FetchNaturalKeyLivePlan(EventGraph events, NaturalKeyDefinition naturalKey, NaturalKeyQueryBuilder lookup,
-        IIdentitySetter<TDoc, TId> identitySetter): base(events, naturalKey, lookup)
+        IIdentitySetter<TDoc, TId> identitySetter): base(events, naturalKey, lookup, true)
     {
         _identitySetter = identitySetter;
 
@@ -63,8 +63,6 @@ internal class FetchNaturalKeyLivePlan<TDoc, TNaturalKey, TId>: FetchNaturalKeyP
         // No document table to ensure for a live aggregate
         await identityStrategy(session).EnsureEventStorageExists<TDoc>(session, cancellation).ConfigureAwait(false);
     }
-
-    protected override bool UsesWriteCache => true;
 
     // As FetchLivePlan: a cached aggregate behind the stream is caught up by the events after it, one ahead of it is
     // wrong

@@ -587,21 +587,23 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             await queueProgressDeletionAsync(session, agent.Name, token).ConfigureAwait(false);
         }
 
-        // Rewind previous DeadLetterEvents because you're going to replay them all anyway
-        session.DeleteWhere<DeadLetterEvent>(x => x.ProjectionName == source.Name);
-
         // marten#6003: a rebuild re-folds every identity, so nothing stays parked, and it writes the slice index
         // again from its start
         // marten#6420: the prior version that is kept is not rebuilt, so what it parked stays parked
         var keepsPriorVersion = ProjectionVersions.IsKept(source.Name);
         if (keepsPriorVersion)
         {
+            // One without a version was recorded before there was a new version
+            var version = source.Version;
+            session.DeleteWhere<DeadLetterEvent>(x => x.ProjectionName == source.Name && x.ProjectionVersion == version);
             session.QueueSqlCommand(
                 $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and projection_version = ?",
                 source.Name, (int)source.Version);
         }
         else
         {
+            // Rewind previous DeadLetterEvents because you're going to replay them all anyway
+            session.DeleteWhere<DeadLetterEvent>(x => x.ProjectionName == source.Name);
             session.QueueSqlCommand(
                 $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ?",
                 source.Name);

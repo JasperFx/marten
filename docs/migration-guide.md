@@ -81,6 +81,11 @@ the check `ck_mt_event_progression_side_effects`. They stay empty until a projec
 before the first node with this version starts. An older version of Marten that migrates the schema drops them again, so in a
 rolling upgrade run those nodes with `AutoCreate.None`.
 
+The table of a `FlatTableProjection`, or the `SchemaObjects` of an `EventProjection`, that is a member of a
+[composite projection](/events/projections/composite) is part of the schema of the store now, like that of a projection that is
+registered on its own. Marten didn't create or check it before. If you have made such a table yourself, compare it with the
+generated patch before you apply that.
+
 ## Key Changes in 10.0.0
 
 Several of the changes below add tables or columns to an existing Marten 9 schema. Under `AutoCreate.None`, apply the

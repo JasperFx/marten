@@ -340,8 +340,9 @@ data. Going back to the release before step 1 is possible at any time, because i
 [going back](#keep-prior-version-going-back).
 
 `KeepPriorVersion()` is available for single-stream and multi-stream projections with the `Async` lifecycle that are
-registered on their own. It is not supported for a member of a composite projection, for a projection to EF Core or other
-storage of its own, or for a document in a TimescaleDB hypertable. A projection can keep one prior version.
+registered on their own, and for a [composite projection](#keep-prior-version-composite) as a whole. It is not supported for
+a projection to EF Core or other storage of its own, or for a document in a TimescaleDB hypertable. A projection can keep one
+prior version.
 
 ::: warning
 The code of the release runs **both** versions. Only the new version processes history again. The prior version goes on
@@ -350,7 +351,8 @@ every document that gets a new event is written by the new code.
 
 That is what you want for a bug fix, a new index, or a new member, which is absent from documents that get no new events. It
 is not what you want when an existing member gets another meaning or type, or when events are grouped in another way. Use two
-separate deployments for that.
+separate deployments for that, or give the prior version of a member of a [composite](#keep-prior-version-composite) its own
+code with `Replace`.
 :::
 
 #### Which Version Does a Session Read? {#keep-prior-version-reading}
@@ -456,6 +458,88 @@ An index that you give a name yourself needs the number of the version in that n
 because both tables exist at the same time and an index name is unique in a schema. The same name for both is a configuration
 error.
 
+Configuration that already does this with a constant, such as `c.Name = $"idx_invoice_{Version}_customer"`, needs no change:
+Marten looks for the number of the new version in the name, and uses the number of the prior version there for the table of the
+prior version. So the prior version keeps the index that it has. It works for every kind of index, and for `Duplicate()`.
+
+#### Composite Projections {#keep-prior-version-composite}
+
+A [composite projection](/events/projections/composite) keeps its prior version as a whole. The members have no version of
+their own:
+
+<!-- snippet: sample_keep_prior_version_composite -->
+<a id='snippet-sample_keep_prior_version_composite'></a>
+```cs
+opts.Projections.CompositeProjectionFor("Orders", projection =>
+{
+    projection.Version = 53;
+    projection.Add(new OrderProjection("53"));
+    projection.Add(new OrderDetailProjection("53"), 2);
+    projection.Add(new CustomerTotalProjection("53"), 3);
+
+    // Every member runs in both versions, until a later release removes this line
+    projection.KeepPriorVersion(52);
+});
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_composite_samples.cs#L14-L27' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_keep_prior_version_composite' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+- Every member runs in both versions, with its own table and its own progression row. A stage reads what the stages before it
+  made in the same version: `Updated<T>`, `AllReferenced<T>` and everything that a member loads from the session.
+- One agent runs all members of a version. They commit together, so they are always equally far, they become ready together,
+  and the side effects of all of them go over together.
+- A session selects the version of the composite by its name, `ProjectionVersionSelector.New("Orders")`, and then reads that
+  version of all of its documents.
+
+The members can differ between the versions. Say what is different about the prior version:
+
+<!-- snippet: sample_keep_prior_version_composite_members -->
+<a id='snippet-sample_keep_prior_version_composite_members'></a>
+```cs
+opts.Projections.CompositeProjectionFor("Orders", projection =>
+{
+    projection.Version = 53;
+    projection.Add(new OrderProjection("53"));
+    projection.Add(new OrderDetailProjection("53"), 2);
+    projection.Add(new CustomerTotalProjection("53"), 3);
+
+    projection.KeepPriorVersion(52, prior =>
+    {
+        // New in version 53
+        prior.Without<CustomerTotalProjection>();
+
+        // The code of version 53 does not fit the documents of version 52
+        prior.Replace<OrderDetailProjection>(new OrderDetailProjection("52"));
+
+        // Version 53 does not have this member any more
+        prior.Add(new OrderCountProjection("52"));
+    });
+});
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_composite_samples.cs#L32-L54' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_keep_prior_version_composite_members' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+| | Use it for |
+| --- | --- |
+| `Without<T>()` | A member that is new. The prior version does not have it. Reading its document throws a `ProjectionVersionNotReadyException` until the new version is ready |
+| `Replace<TNew>(old)`, `Replace<TNew, TOld>()` | A member with code that does not fit the documents of the prior version. The old code can write another .NET type, which then uses the table that was already there |
+| `Add(old, stage)` | A member that the new version does not have any more. Everybody keeps reading its document until `KeepPriorVersion()` is removed. Leave the document type in the code until then |
+
+Marten compares the members with the progression table when it starts the daemon for a database. A member that is new and
+not mentioned, or that is gone and not mentioned, is a `PriorProjectionMembersException` that says what to add. Without that,
+the prior version would stop, or a member that is still being read would silently stay as it was.
+
+There are a few things to know about members:
+
+- `Add<T>()`, `Snapshot<T>()` and `AddProjectionWithServices<T>()` make an object for each version, also when the service is a
+  singleton in the container. `Add(new SomeProjection())` gives both versions the same object, which is only a
+  problem for a projection that keeps something in its fields. Use `Replace<T>()` with a second object for that.
+- Only the documents of aggregates have a table for each version by themselves. For a document that an `EventProjection` writes,
+  add `projection.VersionDocument<T>(53)` once, with the first version that gets a table of its own, and leave it there.
+- A `FlatTableProjection` needs another table name for the new version, and `Replace<T>()` with the old name.
+- `prior.Without("SomeMember")`, with a name, drops a member that the new version does not have either, from that release on.
+  Going back is limited then: the release before it can't continue the prior version, because that member missed events.
+
 #### Side Effects {#keep-prior-version-side-effects}
 
 One of the two versions performs the [side effects](/events/projections/side-effects): appending events, publishing messages
@@ -548,6 +632,54 @@ already. What was built stays in its table, so `projections release` continues f
   meantime, so the application goes on with the new version and does not run the prior one. Only if the last node that ran the
   prior version was killed less than two minutes ago can it take the prior version for current. It is read then, and
   catches up while it is.
+
+#### Removing a Retired Version {#removing-a-retired-version}
+
+The tables of a version stay in the database when `KeepPriorVersion()` is removed. That is what makes going back possible.
+Nothing removes them by itself, and a deployment never does. Remove a version when you are sure that you don't go back to it:
+
+```bash
+dotnet run -- projections cleanup Orders --version 52
+```
+
+The command shows for each database what it is going to remove, and asks before it does anything: the tables with their
+size, the progression, the dead letters and the [parked identities](/events/projections/async-daemon#parking-a-failing-identity)
+of that version. For a composite, that is everything of all members, including a member that later releases don't have any more.
+Add `--yes` to run it without the question, and `--database` for one database. The same in code:
+
+<!-- snippet: sample_remove_a_retired_projection_version -->
+<a id='snippet-sample_remove_a_retired_projection_version'></a>
+```cs
+var cleanup = store.Advanced.ProjectionCleanup;
+
+// Changes nothing. Says what is there of version 52, and whether anything still needs it
+var plan = await cleanup.PlanAsync("Orders", 52, token: token);
+
+foreach (var database in plan.Databases)
+{
+    foreach (var item in database.Remains.Items) Console.WriteLine($"{item.Kind} {item.Name}: {item.Size}");
+}
+
+if (plan.Objections.Count == 0)
+{
+    await cleanup.ExecuteAsync(plan, token: token);
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_composite_samples.cs#L59-L76' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_remove_a_retired_projection_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+It refuses when:
+
+- the version is the one that is registered, a newer one, or one that `KeepPriorVersion()` keeps
+- the version after it is not `Retired` yet, so it has not taken over in every database, or something still has this version
+- an application that runs it was seen in the last five minutes, or its progress still moved in that time
+
+The databases are done one at a time. A database with a problem, such as a view that somebody made on a table, is reported and
+does not stop the others. Run the command again to do what is left.
+
+A dead letter that was stored before Marten recorded the version with it is not removed, because it could belong to either
+version. The same goes for a table that looks like it is of that version, but that no release recorded: the command names it and
+leaves it alone.
 
 ### Starting a New Version Where the Prior Version Left Off {#starting-a-new-version-where-the-prior-version-left-off}
 
