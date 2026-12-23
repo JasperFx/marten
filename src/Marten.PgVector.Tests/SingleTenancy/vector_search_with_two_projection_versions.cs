@@ -67,17 +67,47 @@ public class vector_search_with_two_projection_versions
             session.VectorSearchAsync<SearchableNote>(x => x.Embedding, tooShort))).Message.ShouldContain("declares 3");
     }
 
-    [Fact]
-    public void a_vector_index_before_the_projection_is_refused()
+    // Which tables there are is not known yet while the store is being configured
+    [Theory]
+    [InlineData(1u, true)]
+    [InlineData(1u, false)]
+    [InlineData(SearchableNoteProjection.WhicheverIsServed, true)]
+    [InlineData(SearchableNoteProjection.WhicheverIsServed, false)]
+    public async Task a_vector_index_goes_with_every_version_in_any_order(uint prior, bool isFirst)
     {
-        // One mapping would be used for both versions then, and one table
-        Should.Throw<InvalidProjectionException>(() => DocumentStore.For(opts =>
+        var token = TestContext.Current.CancellationToken;
+        await using (var release1 = store(1, null))
+        {
+            await release1.Advanced.Clean.CompletelyRemoveAllAsync(token);
+            await release1.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+            await using var writing = release1.LightweightSession();
+            writing.Events.StartStream(Guid.NewGuid(), new SearchableNoteWritten("a note about boats"));
+            await writing.SaveChangesAsync(token);
+            await catchUp(release1);
+        }
+
+        await using var release2 = store(2, prior);
+        await release2.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        await release2.Storage.Database.AssertDatabaseMatchesConfigurationAsync(token);
+        (await search(release2)).ShouldBe("release 1");
+
+        await using var session = release2.QuerySession();
+        (await session.QueryAsync<string>(
+                "select indexname from pg_indexes where schemaname = 'pgvector_two_versions' and indexname like '%embedding%' order by 1",
+                token))
+            .ShouldBe(["idx_mt_doc_searchablenote_2_embedding_cosine", "idx_mt_doc_searchablenote_embedding_cosine"]);
+
+        DocumentStore store(uint version, uint? priorVersion) => DocumentStore.For(opts =>
         {
             opts.Connection(ConnectionSource.ConnectionString);
+            opts.DatabaseSchemaName = "pgvector_two_versions";
+            opts.AutoCreateSchemaObjects = AutoCreate.All;
             opts.UsePgVector();
-            opts.VectorIndex<SearchableNote>(x => x.Embedding, 3);
-            opts.Projections.Add(new SearchableNoteProjection("release 2", 2, 1), ProjectionLifecycle.Async);
-        })).Message.ShouldContain("Register the projection first");
+            if (isFirst) opts.VectorIndex<SearchableNote>(x => x.Embedding, 3);
+            opts.Projections.Add(new SearchableNoteProjection($"release {version}", version, priorVersion),
+                ProjectionLifecycle.Async);
+            if (!isFirst) opts.VectorIndex<SearchableNote>(x => x.Embedding, 3);
+        });
     }
 
     [Fact]
@@ -145,6 +175,8 @@ public class SearchableNote
 
 public partial class SearchableNoteProjection: SingleStreamProjection<SearchableNote, Guid>
 {
+    public const uint WhicheverIsServed = 0;
+
     private readonly string _release;
 
     public SearchableNoteProjection(string release, uint version, uint? priorVersion = null)
@@ -152,7 +184,8 @@ public partial class SearchableNoteProjection: SingleStreamProjection<Searchable
         _release = release;
         Name = "SearchableNote";
         Version = version;
-        if (priorVersion is { } prior) KeepPriorVersion(prior);
+        if (priorVersion == WhicheverIsServed) KeepPriorVersion();
+        else if (priorVersion is { } prior) KeepPriorVersion(prior);
     }
 
     public override SearchableNote? Evolve(SearchableNote? snapshot, Guid id, IEvent e) => new()
