@@ -44,7 +44,8 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
         _services = services;
 
         // marten#6420: a member that only the prior version has needs them too
-        foreach (var source in AllProjections().Concat(PriorProjections()).OfType<ICompositeProjectionServiceSource>())
+        foreach (var source in AllProjections().Concat(PriorProjections()).Concat(DescribedPriorProjections()).Distinct()
+                     .OfType<ICompositeProjectionServiceSource>())
         {
             source.AttachServiceProvider(services);
         }
@@ -70,6 +71,24 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
         var prior = new PriorCompositeVersion(_options, () => _services);
         configure?.Invoke(prior);
         keepPriorVersion(version, prior);
+    }
+
+    /// <summary>
+    ///     marten#6420: the members of this composite changed after <paramref name="version" />. It says what was different in
+    ///     that version and in every version before it, so one release fits environments that serve different versions. Use it
+    ///     once for each version after which something changed, and remove it when nothing serves that version anymore.
+    /// </summary>
+    /// <remarks>
+    ///     It is about the members as they were in the version right after it. It only matters while a prior version is kept,
+    ///     see <see cref="CompositeProjection{TOperations,TQuerySession}.KeepPriorVersion()" />.
+    /// </remarks>
+    /// <param name="version">The last version with these differences</param>
+    /// <param name="configure">What was different about the members</param>
+    public void UpToVersion(uint version, Action<PriorCompositeVersion> configure)
+    {
+        var prior = new PriorCompositeVersion(_options, () => _services);
+        configure(prior);
+        upToVersion(version, prior);
     }
 
     private readonly Dictionary<Type, uint> _versionedDocuments = new();

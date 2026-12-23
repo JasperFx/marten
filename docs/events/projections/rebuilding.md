@@ -634,6 +634,24 @@ public partial class InvoiceTotalProjection: SingleStreamProjection<InvoiceSumma
 - **Raising `Version` again before that is `Promoted`** makes the application refuse to start, as it does with a number. Wait
   for it, or [give it up](#keep-prior-version-pipeline).
 
+A [composite projection](#keep-prior-version-composite) has the same line, for all of its members at once:
+
+<!-- snippet: sample_keep_prior_version_composite_without_number -->
+<!-- endSnippet -->
+
+When a member is new, gone or replaced, say up to which version that was different:
+
+<!-- snippet: sample_keep_prior_version_composite_up_to_version -->
+<!-- endSnippet -->
+
+- **One release fits every environment.** One that serves version 53 uses the first difference, and one that serves version 52
+  uses both. Each is about the members of the version right after it. One that serves version 54 uses neither.
+- **They can stay for as long as you like.** Remove one when nothing serves that version anymore.
+- **A member that is new or gone and not mentioned** is an error that says what to add.
+- **What two versions can't have apart is an error from the start**, and not only where there is a version to keep. For the
+  document of an `EventProjection`, add `projection.VersionDocument<T>(54)` with the next version: nothing changes until then.
+  A `FlatTableProjection` needs another table name in each version, and `Replace<T>()` with the old name.
+
 What it means for how you deploy:
 
 - **The database has to be there when the store is built**, because the number decides which tables there are. An application

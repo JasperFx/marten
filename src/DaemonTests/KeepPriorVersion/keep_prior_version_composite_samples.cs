@@ -27,6 +27,46 @@ public static class KeepPriorVersionCompositeSamples
         #endregion
     }
 
+    public static void KeepWhicheverIsServed(StoreOptions opts)
+    {
+        #region sample_keep_prior_version_composite_without_number
+
+        opts.Projections.CompositeProjectionFor("Orders", projection =>
+        {
+            // Raise this whenever the documents of a member have to be built again
+            projection.Version = 53;
+            projection.Add(new OrderProjection("53"));
+            projection.Add(new OrderDetailProjection("53"), 2);
+
+            // Never changes
+            projection.KeepPriorVersion();
+        });
+
+        #endregion
+    }
+
+    public static void DifferUpToAVersion(StoreOptions opts)
+    {
+        #region sample_keep_prior_version_composite_up_to_version
+
+        opts.Projections.CompositeProjectionFor("Orders", projection =>
+        {
+            projection.Version = 54;
+            projection.Add(new OrderProjection("54"));
+            projection.Add(new OrderDetailProjection("54"), 2);
+            projection.Add(new CustomerTotalProjection("54"), 3);
+            projection.KeepPriorVersion();
+
+            // Version 54 does not have this member any more
+            projection.UpToVersion(53, prior => prior.Add(new OrderCountProjection("53")));
+
+            // New in version 53
+            projection.UpToVersion(52, prior => prior.Without<CustomerTotalProjection>());
+        });
+
+        #endregion
+    }
+
     public static void Differ(StoreOptions opts)
     {
         #region sample_keep_prior_version_composite_members

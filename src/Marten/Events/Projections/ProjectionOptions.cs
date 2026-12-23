@@ -781,9 +781,20 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
                     $"{subject} the storage of {x.FullNameInCode()} was configured before the projection was registered, so it has no table for version {kept.Version}. Register the projection first."));
         }
 
-        foreach (var composite in All.OfType<CompositeProjection>().Where(x => x.PriorVersion.HasValue))
+        foreach (var composite in All.OfType<CompositeProjection>().Where(x => x.PriorVersion.HasValue || x.KeepsServedVersion))
         {
             messages.AddRange(findSharedStorage(composite));
+        }
+
+        // Without a number there may be nothing to keep yet, or nothing in this environment. What would be refused as soon as
+        // the version is raised is refused now, everywhere, and not for the first time in production
+        foreach (var source in All.Where(x => x is { KeepsServedVersion: true, PriorVersion: null }))
+        {
+            var members = source is CompositeProjection composite ? composite.AllProjections() : [source];
+            messages.AddRange(members.SelectMany(DocumentTypesOf).Distinct()
+                .Where(x => _options.CustomProjectionStorageProviders.ContainsKey(x))
+                .Select(x =>
+                    $"Projection '{source.Name}' keeps its prior version, but {x.FullNameInCode()} is stored outside of the document tables of Marten. KeepPriorVersion() is not supported there."));
         }
 
         if (messages.Count > 0) throw new InvalidProjectionException(messages.ToArray());
@@ -793,29 +804,55 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     // the configuration says so, and otherwise the version that is built would write over the version that is served.
     private static IEnumerable<string> findSharedStorage(CompositeProjection composite)
     {
-        var subject = $"Composite projection '{composite.Name}' keeps prior version {composite.PriorVersion}, but both versions";
         var current = composite.AllProjections();
-        var prior = composite.PriorProjections();
-
-        foreach (var documentType in documentsBesidesAggregates(current).Intersect(documentsBesidesAggregates(prior)))
+        if (composite.PriorVersion is { } priorVersion)
         {
-            if (composite.HasOwnTableFor(documentType, composite.Version)) continue;
+            var subject = $"Composite projection '{composite.Name}' keeps prior version {priorVersion}, but both versions";
+            var difference = composite.KeepsServedVersion
+                ? $"UpToVersion({priorVersion}, prior => prior.Replace<...>(...))"
+                : $"KeepPriorVersion({priorVersion}, prior => prior.Replace<...>(...))";
+            var prior = composite.PriorProjections();
 
-            yield return composite.IsVersioned(documentType)
-                ? $"{subject} would write {documentType.FullNameInCode()} to the same table, because VersionDocument<{documentType.NameInCode()}>() says that a table for each version starts later than version {composite.Version}."
-                : $"{subject} would write {documentType.FullNameInCode()} to the same table, because it is not the document of an aggregate projection. Give it a table for each version from now on with VersionDocument<{documentType.NameInCode()}>({composite.Version}) on the composite, and keep that in the configuration.";
+            foreach (var documentType in documentsBesidesAggregates(current).Intersect(documentsBesidesAggregates(prior)))
+            {
+                if (composite.HasOwnTableFor(documentType, composite.Version)) continue;
+
+                yield return composite.IsVersioned(documentType)
+                    ? $"{subject} would write {documentType.FullNameInCode()} to the same table, because VersionDocument<{documentType.NameInCode()}>() says that a table for each version starts later than version {composite.Version}."
+                    : $"{subject} would write {documentType.FullNameInCode()} to the same table, because it is not the document of an aggregate projection. Give it a table for each version from now on with VersionDocument<{documentType.NameInCode()}>({composite.Version}) on the composite, and keep that in the configuration.";
+            }
+
+            foreach (var table in tablesOf(current).Intersect(tablesOf(prior), StringComparer.OrdinalIgnoreCase))
+            {
+                yield return
+                    $"{subject} would write to the table {table}. Give the projection of version {composite.Version} another table, and use {difference} for the projection with the table of version {priorVersion}.";
+            }
+
+            foreach (var member in current.Where(x => writesUnknown(x) && prior.Any(other => runsTheSame(x, other))))
+            {
+                yield return
+                    $"{subject} would run '{member.Name}', and that does not say what it writes. Both versions may write to the same place. Declare its document types, with RegisterPublishedType() or with Options.DeleteViewTypeOnTeardown(), or use {difference} to say what the prior version runs instead.";
+            }
+
+            yield break;
         }
 
-        foreach (var table in tablesOf(current).Intersect(tablesOf(prior), StringComparer.OrdinalIgnoreCase))
+        // There is nothing to keep yet, or nothing in this environment. What the version before this one or the one after it
+        // could not have next to it is refused now, everywhere, and not for the first time where that matters
+        foreach (var documentType in documentsBesidesAggregates(current).Where(x => !composite.HasOwnTableFor(x, composite.Version + 1)))
         {
             yield return
-                $"{subject} would write to the table {table}. Give the projection of version {composite.Version} another table, and use KeepPriorVersion({composite.PriorVersion}, prior => prior.Replace<...>(...)) for the projection with the table of version {composite.PriorVersion}.";
+                $"Composite projection '{composite.Name}' keeps its prior version when there is one, but both versions would write {documentType.FullNameInCode()} to the same table, because it is not the document of an aggregate projection. Give it a table for each version with VersionDocument<{documentType.NameInCode()}>({composite.Version + 1}) on the composite, or {composite.Version} if this release raises the version, and keep that in the configuration.";
         }
 
-        foreach (var member in current.Where(x => writesUnknown(x) && prior.Any(other => runsTheSame(x, other))))
+        if (composite.Version == 1) yield break;
+
+        var before = composite.PriorProjectionsOf(composite.Version - 1);
+        foreach (var member in current.Where(x => before.Any(other => ReferenceEquals(x, other)) &&
+                                                  (TablesOf(x).Any() || writesUnknown(x))))
         {
             yield return
-                $"{subject} would run '{member.Name}', and that does not say what it writes. Both versions may write to the same place. Declare its document types, with RegisterPublishedType() or with Options.DeleteViewTypeOnTeardown(), or use KeepPriorVersion({composite.PriorVersion}, prior => prior.Replace<...>(...)) to say what the prior version runs instead.";
+                $"Composite projection '{composite.Name}' keeps its prior version when there is one, but both versions would run '{member.Name}', and Marten can't give what it writes a table for each version. Give the table another name in version {composite.Version}, and use UpToVersion({composite.Version - 1}, prior => prior.Replace<...>(...)) for the projection with the table before that.";
         }
     }
 

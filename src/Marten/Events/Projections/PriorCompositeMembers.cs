@@ -51,6 +51,7 @@ internal static class PriorCompositeMembers
         IReadOnlySet<string> known)
     {
         var version = composite.PriorVersion!.Value;
+        var method = composite.KeepsServedVersion ? nameof(composite.UpToVersion) : nameof(composite.KeepPriorVersion);
         var ofVersion = rows.Where(x => x.Name.Version == version).ToArray();
         var members = composite.PriorProjections();
         var isNew = composite.AllProjections().Select(x => x.Name)
@@ -66,7 +67,7 @@ internal static class PriorCompositeMembers
             foreach (var member in members.Where(x => others.All(row => !row.Name.Name.EqualsIgnoreCase(x.Name))))
             {
                 yield return
-                    $"Member '{member.Name}' is not in version {version}. Say that it is new with KeepPriorVersion({version}, prior => prior.Without<{member.ImplementationType.NameInCode()}>()).";
+                    $"Member '{member.Name}' is not in version {version}. Say that it is new with {method}({version}, prior => prior.Without<{member.ImplementationType.NameInCode()}>()).";
             }
 
             foreach (var other in others.Where(x => x.Sequence == parent.Sequence && x.At == parent.At))
@@ -80,7 +81,7 @@ internal static class PriorCompositeMembers
                 else if (!known.Contains(name))
                 {
                     yield return
-                        $"Version {version} has a member '{name}' that this release does not have. Keep it up to date for as long as version {version} is served with KeepPriorVersion({version}, prior => prior.Add(...)) and the projection it had, or say with prior.Without(\"{name}\") that nobody needs it any more. After that an earlier release can't continue version {version}.";
+                        $"Version {version} has a member '{name}' that this release does not have. Keep it up to date for as long as version {version} is served with {method}({version}, prior => prior.Add(...)) and the projection it had, or say with prior.Without(\"{name}\") that nobody needs it any more. After that an earlier release can't continue version {version}.";
                 }
             }
         }

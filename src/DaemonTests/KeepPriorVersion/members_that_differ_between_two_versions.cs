@@ -423,7 +423,7 @@ public class members_that_differ_between_two_versions: CompositeContext
         })));
     }
 
-    private class SilentProjection: IProjection
+    internal class SilentProjection: IProjection
     {
         public Task ApplyAsync(IDocumentOperations operations, IReadOnlyList<IEvent> events, CancellationToken cancellation) =>
             Task.CompletedTask;

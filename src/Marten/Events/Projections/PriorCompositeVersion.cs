@@ -29,11 +29,8 @@ public class PriorCompositeVersion: PriorCompositeVersion<IDocumentOperations, I
     ///     The prior version has a snapshot of <typeparamref name="T" />, and the new version does not
     /// </summary>
     /// <param name="stageNumber">The stage it ran in</param>
-    public void Snapshot<T>(int stageNumber = 1)
-    {
-        _options.Schema.For<T>();
+    public void Snapshot<T>(int stageNumber = 1) =>
         Add(CompositeProjection.SnapshotOf<T>(new DocumentMapping(typeof(T), _options).IdType), stageNumber);
-    }
 
     /// <summary>
     ///     The prior version has a custom projection that the new version does not have
