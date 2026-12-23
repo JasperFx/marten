@@ -9,6 +9,7 @@ using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using JasperFx.Descriptors;
 using JasperFx.MultiTenancy;
+using Marten.Events.Schema;
 using Marten.Schema;
 using Npgsql;
 using Weasel.Core.Migrations;
@@ -347,8 +348,12 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
             await base.FindOrCreateDatabase(databaseName).ConfigureAwait(false);
         }
 
-        return AllDatabases();
+        return [..masterDatabase(), ..AllDatabases()];
     }
+
+    // #6420: the tools that migrate a store have to see the master database, but only when there is something in it
+    private IEnumerable<IDatabase> masterDatabase()
+        => _options.Projections.UsesRollouts ? [TenantDatabase] : [];
 
     /// <summary>
     ///     #6229: the read-only twin of <see cref="BuildDatabases" />, for the command line and the stateful resources.
@@ -377,7 +382,7 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
             notYetCreated.Add(notYetCreatedDatabase(databaseName));
         }
 
-        return (AllDatabases().Cast<IDatabase>().Concat(notYetCreated).ToList(), missing);
+        return ([..masterDatabase(), ..AllDatabases(), ..notYetCreated], missing);
     }
 
     /// <summary>
@@ -426,7 +431,7 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
     {
         get
         {
-            _tenantDatabase ??= new MasterDatabase(_masterDataSource.Value);
+            _tenantDatabase ??= new MasterDatabase(_masterDataSource.Value, _options);
             return _tenantDatabase;
         }
     }
@@ -482,14 +487,18 @@ internal class SingleServerMultiTenancy: SingleServerDatabaseCollection<MartenDa
 
     internal class MasterDatabase: PostgresqlDatabase
     {
-        public MasterDatabase(NpgsqlDataSource dataSource): base(new DefaultMigrationLogger(), AutoCreate.None,
-            new PostgresqlMigrator(), "MartenMaster", dataSource)
+        private readonly StoreOptions _options;
+
+        public MasterDatabase(NpgsqlDataSource dataSource, StoreOptions options): base(new DefaultMigrationLogger(),
+            AutoCreate.None, new PostgresqlMigrator(), "MartenMaster", dataSource)
         {
+            _options = options;
         }
 
+        // #6420: the one thing Marten can have in this database, and only for a store that uses it
         public override IFeatureSchema[] BuildFeatureSchemas()
         {
-            return Array.Empty<IFeatureSchema>();
+            return _options.Projections.UsesRollouts ? [new ProjectionRolloutSchema(_options)] : [];
         }
     }
 }

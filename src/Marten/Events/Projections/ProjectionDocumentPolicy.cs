@@ -35,9 +35,16 @@ internal class ProjectionVersionAliasPolicy : IDocumentPolicy
 
         if (mapping.StoreOptions.Projections.TryFindAggregate(mapping.DocumentType, out var projection))
         {
-            if (projection.Version > 1)
+            // marten#6420: while the prior version is kept, a type's mapping is that version's, and the version the
+            // code moves to has a mapping of its own next to it
+            var version = projection.PriorVersion is { } prior &&
+                          !mapping.StoreOptions.Storage.IsBuildingNewVersionOf(mapping.DocumentType)
+                ? prior
+                : projection.Version;
+
+            if (version > 1)
             {
-                var suffix = "_" + projection.Version;
+                var suffix = "_" + version;
                 if (!mapping.Alias.EndsWith(suffix))
                 {
                     mapping.Alias += suffix;

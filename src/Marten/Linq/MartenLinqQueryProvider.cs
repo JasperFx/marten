@@ -92,7 +92,7 @@ internal class MartenLinqQueryProvider: IQueryProvider, IDocumentQueryExecutor
         {
             try
             {
-                await _session.Database.WaitForNonStaleProjectionDataAsync(SourceType, Waiter.Timeout, cancellationToken).ConfigureAwait(false);
+                await _session.Database.WaitForNonStaleProjectionDataAsync(SourceType, _session.VersionSet, Waiter.Timeout, cancellationToken).ConfigureAwait(false);
             }
             catch (TimeoutException) when (Waiter.TimeoutMode == NonStaleDataTimeoutMode.ReturnStaleData)
             {

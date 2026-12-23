@@ -7,6 +7,7 @@ using JasperFx;
 using JasperFx.Core;
 using JasperFx.Descriptors;
 using JasperFx.MultiTenancy;
+using Marten.Events.Schema;
 using Marten.Schema;
 using Npgsql;
 using Weasel.Core;
@@ -330,11 +331,15 @@ public class MasterTableTenancy: MasterTableTenancyBase<MartenDatabase, NpgsqlDa
             options.Advanced.Migrator)
         {
             _schemaName = schemaName;
+            _options = options;
         }
 
         protected override IEnumerable<ISchemaObject> schemaObjects()
         {
             yield return new TenantTable(_schemaName);
+            // #6420: the rollout state of the projections is for the whole store, so it lives with the list of databases
+            yield return new ProjectionRolloutTable(_options.EventGraph);
+            yield return new ProjectionBuildSlotTable(_options.EventGraph);
         }
     }
 
