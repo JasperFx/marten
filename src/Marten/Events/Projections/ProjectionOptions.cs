@@ -35,6 +35,11 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     private readonly StoreOptions _options;
 
     /// <summary>
+    ///     #6420: whether the rollout state of any projection or subscription of this store is ever stored.
+    /// </summary>
+    internal bool UsesRollouts => AllShards().Any(x => x.Options.WaitsForRelease);
+
+    /// <summary>
     ///     Register session listeners that will ONLY be applied within the asynchronous daemon updates.
     /// </summary>
     public readonly List<IChangeListener> AsyncListeners = new();

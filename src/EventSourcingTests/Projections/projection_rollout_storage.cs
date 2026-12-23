@@ -29,8 +29,6 @@ public class projection_rollout_storage: OneOffConfigurationsContext
 
     private static System.Threading.CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private IEventDatabase Database => (IEventDatabase)theStore.Storage.Database;
-
     private ProjectionRollouts Rollouts => theStore.Advanced.ProjectionRollouts;
 
     [Fact]
@@ -67,8 +65,8 @@ public class projection_rollout_storage: OneOffConfigurationsContext
             await daemon.RebuildProjectionAsync<RolloutTally>(Token);
         }
 
-        (await Database.FetchProjectionRolloutsAsync(Token)).ShouldHaveSingleItem()
-            .State.ShouldBe(ProjectionRolloutState.Building);
+        (await Rollouts.Storage.FetchAsync(Token)).Records.ShouldHaveSingleItem()
+            .State.ShouldBe(nameof(ProjectionRolloutState.Building));
 
         await theStore.Advanced.Clean.CompletelyRemoveAllAsync(Token);
         (await theStore.Storage.Database.SchemaTables(Token)).Select(x => x.Name)
@@ -95,7 +93,7 @@ public class projection_rollout_storage: OneOffConfigurationsContext
 
         (await store.Advanced.ProjectionRollouts.AllAsync(Token)).ShouldHaveSingleItem()
             .State.ShouldBe(ProjectionRolloutState.Held);
-        await Should.ThrowAsync<AggregateException>(() =>
+        await Should.ThrowAsync<Npgsql.PostgresException>(() =>
             store.Advanced.ProjectionRollouts.ReleaseAsync(nameof(RolloutTally), token: Token));
     }
 

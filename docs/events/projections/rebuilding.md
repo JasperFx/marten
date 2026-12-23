@@ -406,9 +406,17 @@ rewinding a held version is refused, `WaitForNonStaleProjectionDataAsync()` does
 [stream compaction](/events/compacting) treats it like any other version that hasn't seen the events yet: a stream it
 reads isn't compacted.
 
-Releases are stored in the `mt_event_projection_rollouts` table, in every database of the store. Each database's copy
-counts for all of them, so a database that is unreachable during a release follows when it's back. Marten creates the
-table whether or not you use this. Under `AutoCreate.None`, apply the migration before you release anything.
+Releases are stored in the `mt_event_projection_rollouts` table. The state of a version is one decision for the whole
+store, so only one database's table is used, and looking for a release is one query, however many databases there are:
+
+- a store with a master database (a master tenant table, sharded databases, or one server that Marten creates the
+  databases on) uses the master database;
+- any other store uses its default database, or the first one you registered if there is no default. Add new databases
+  after it, so that it stays the first.
+
+Marten creates the table in every event store schema, whether or not you use this. On a server that Marten creates the
+databases on, it only puts the table in the maintenance database when a projection waits for a release. Under
+`AutoCreate.None`, apply the migration before you release anything.
 
 This works with Marten's own daemon in `Solo` and `HotCold` mode, and with Wolverine's managed event subscription
 distribution. If blue and green nodes run in one Wolverine cluster, Wolverine has to

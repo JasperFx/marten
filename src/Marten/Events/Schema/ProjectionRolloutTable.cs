@@ -1,19 +1,21 @@
+using System.Collections.Generic;
+using Marten.Storage;
 using Weasel.Core;
+using Weasel.Core.Migrations;
 using Weasel.Postgresql;
 using Weasel.Postgresql.Tables;
 
 namespace Marten.Events.Schema;
 
 /// <summary>
-/// #6420: the rollout state of each projection version that was registered with
-/// <c>AsyncOptions.StartWhenReleased()</c> and has been released. Read and written by
-/// <c>store.Advanced.ProjectionRollouts</c>.
+/// #6420: how far each projection version is in its rollout. Read and written by
+/// <c>store.Advanced.ProjectionRollouts</c>, through <see cref="ProjectionRolloutStorage" />.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every database of a multi-database store has this table and its own copy of a release. A database's daemon then
-/// depends on no other database, and the state is in the same database, and so in reach of the same transaction, as
-/// the progression rows it is about.
+/// The state is one decision for the whole store, so only one database's table is used, see
+/// <see cref="ProjectionRolloutStorage.FindHomeAsync" />. The others have the table because every database of a store
+/// has the same schema, and it stays empty there.
 /// </para>
 /// <para>
 /// A table of its own rather than a column on <see cref="EventProgressionTable" />, because a held version has no
@@ -36,9 +38,33 @@ internal class ProjectionRolloutTable: Table
 
         AddColumn<string>("name").AsPrimaryKey();
         AddColumn("version", "bigint").AsPrimaryKey();
+        // Whose record this is: '' for the state of the version, or one database or one running application
+        AddColumn<string>("scope").AsPrimaryKey();
         // The name of the ProjectionRolloutState, so an older node can still read what a newer one wrote
         AddColumn<string>("state").NotNull();
-        AddColumn("last_updated", "timestamp with time zone")
-            .DefaultValueByExpression("(transaction_timestamp())");
+        AddColumn("prior_version", "bigint");
+        AddColumn("behind", "bigint");
+        AddColumn<string>("detail");
+        AddColumn("state_since", "timestamp with time zone").NotNull();
+        AddColumn("last_updated", "timestamp with time zone").NotNull();
+    }
+}
+
+/// <summary>
+/// #6420: the <see cref="ProjectionRolloutTable" /> on its own, for the maintenance database of a store that creates its
+/// databases on one server. Nothing else of Marten is in that database.
+/// </summary>
+internal class ProjectionRolloutSchema: FeatureSchemaBase
+{
+    private readonly StoreOptions _options;
+
+    public ProjectionRolloutSchema(StoreOptions options): base("ProjectionRollouts", options.Advanced.Migrator)
+    {
+        _options = options;
+    }
+
+    protected override IEnumerable<ISchemaObject> schemaObjects()
+    {
+        yield return new ProjectionRolloutTable(_options.EventGraph);
     }
 }
