@@ -72,9 +72,11 @@ public class going_on_without_a_tenant: HandoverContext
         var rollouts = both.Advanced.ProjectionRollouts;
         using (await Run(both))
         {
-            var waiting = await until(both, x => x.WaitingFor.Any(y => y.Detail?.Contains("not running") == true));
+            // Only that one is in the way, once the other one is done
+            var waiting = await until(both, x => x.WaitingFor.Any(y =>
+                y.Detail?.StartsWith("1 of 2 shards: Ledger:V2:All:stuck (") == true && y.Detail.Contains("not running")));
             waiting.State.ShouldBe(ProjectionRolloutState.Building);
-            waiting.WaitingFor.ShouldHaveSingleItem().Detail.ShouldStartWith("1 of 2 shards: Ledger:V2:All:stuck (");
+            waiting.WaitingFor.ShouldHaveSingleItem();
 
             (await rollouts.ExemptAsync("Ledger", 2, Stuck, null, token)).ShouldBeTrue();
             var promoted = await until(both, x => x.State == ProjectionRolloutState.Promoted && x.Exemptions.Any(y => y.Behind > 0));
