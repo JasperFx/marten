@@ -42,6 +42,11 @@ public partial class LedgerProjection: SingleStreamProjection<Tally, Guid>
 
     public override Tally Evolve(Tally snapshot, Guid id, IEvent e)
     {
+        if (BreaksOn != null && e.Data is Counted { Amount: var amount } && amount == BreaksOn)
+        {
+            throw new InvalidOperationException("The code of this release can't handle this event");
+        }
+
         snapshot ??= new Tally { Id = id };
         snapshot.Total += ((Counted)e.Data).Amount;
         return snapshot;
@@ -51,6 +56,11 @@ public partial class LedgerProjection: SingleStreamProjection<Tally, Guid>
     ///     How long a page is on its way before it is committed
     /// </summary>
     public TimeSpan Takes { get; init; }
+
+    /// <summary>
+    ///     An event with this amount makes the code fail
+    /// </summary>
+    public int? BreaksOn { get; init; }
 
     public override async ValueTask RaiseSideEffects(IDocumentOperations operations, IEventSlice<Tally> slice)
     {
@@ -76,6 +86,7 @@ public abstract class HandoverContext: IAsyncLifetime
     private readonly List<DocumentStore> _stores = new();
     protected readonly Guid Stream = Guid.NewGuid();
     protected virtual TimeSpan PageTakes => TimeSpan.Zero;
+    protected int? BreaksOn { get; set; }
     protected string Schema => GetType().Name.ToLowerInvariant();
 
     public async ValueTask InitializeAsync()
@@ -100,7 +111,7 @@ public abstract class HandoverContext: IAsyncLifetime
             opts.DisableNpgsqlLogging = true;
             opts.Projections.VersionComparisonTime = 100.Milliseconds();
             opts.Projections.VersionTakeoverTime = 1.Seconds();
-            opts.Projections.Add(new LedgerProjection(Schema, version, prior) { Takes = PageTakes }, ProjectionLifecycle.Async);
+            opts.Projections.Add(new LedgerProjection(Schema, version, prior) { Takes = PageTakes, BreaksOn = BreaksOn }, ProjectionLifecycle.Async);
             configure?.Invoke(opts);
         });
         _stores.Add(store);

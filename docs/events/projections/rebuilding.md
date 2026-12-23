@@ -607,6 +607,29 @@ dotnet run -- projections rollouts --assert-not-waiting
 dotnet run -- projections abandon InvoiceSummary --version 53
 ```
 
+##### One Tenant That Can't Be Built {#keep-prior-version-exempt}
+
+The new version takes over when it has caught up for every tenant in every database. If one tenant doesn't get there, for
+example because the new code fails on one of its old events, `projections rollouts` names its shard and its database. You can
+decide to go on without it:
+
+```bash
+dotnet run -- projections exempt InvoiceSummary --version 54 --tenant acme
+```
+
+- **As long as the prior version is served**, nothing changes for this tenant. It reads the prior version, which is up to date
+  and performs its side effects.
+- **From the release that serves the new version**, this tenant reads what the new version has built so far. That can be
+  incomplete, or nothing. Its side effects wait until the new version is past the position where the prior version stopped,
+  and go on from there. None is skipped and none is done twice.
+- **It ends by itself** when the new version has caught up for this tenant. Until then `projections rollouts` says how far
+  behind it is, and an application that serves the new version logs a warning when it starts. `--undo` takes it back.
+
+Use `--database` instead of `--tenant` for a whole database. A tenant can only be exempt when tenants have shards of their own,
+as with `UseTenantPartitionedEvents`.
+
+##### Together with a Release {#keep-prior-version-start-when-released}
+
 `KeepPriorVersion()` can be combined with
 [`StartWhenReleased()`](/events/projections/async-daemon#holding-a-new-projection-version-until-you-release-it): only the
 new version waits for `projections release`, and the prior version goes on.
