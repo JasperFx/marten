@@ -69,6 +69,14 @@ public interface IQuerySession: IDisposable, IAsyncDisposable, IDocumentReadOper
     IDocumentStore DocumentStore { get; }
 
     /// <summary>
+    ///     The names of the tables this session reads, for SQL you write yourself. For the document of a projection that
+    ///     keeps its prior version with <c>KeepPriorVersion()</c>, that is the table of the version this session uses
+    ///     (see <see cref="SessionOptions.ProjectionVersions" />). For everything else it is the same answer as
+    ///     <see cref="IReadOnlyStoreOptions.Schema" /> gives for the whole store.
+    /// </summary>
+    IDocumentSchemaResolver Schema => DocumentStore.Options.Schema;
+
+    /// <summary>
     ///     Access to the event store functionality
     /// </summary>
     IQueryEventStore Events { get; }

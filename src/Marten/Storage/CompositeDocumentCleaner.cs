@@ -39,9 +39,16 @@ public class CompositeDocumentCleaner: IDocumentCleaner
         return applyToAll(d => d.CompletelyRemoveAsync(documentType, ct));
     }
 
-    public Task CompletelyRemoveAllAsync(CancellationToken ct = default)
+    public async Task CompletelyRemoveAllAsync(CancellationToken ct = default)
     {
-        return applyToAll(d => d.CompletelyRemoveAllAsync(ct));
+        await applyToAll(d => d.CompletelyRemoveAllAsync(ct)).ConfigureAwait(false);
+
+        // #6420: a master database is not one of the databases above, and keeps its tenants. A store without documents
+        // or events has no projection versions
+        if (_tenancy is ITenancyWithMasterDatabase)
+        {
+            await new ProjectionRolloutStorage(_options).ClearAsync(ct).ConfigureAwait(false);
+        }
     }
 
     public Task DeleteAllEventDataAsync(CancellationToken ct = default)

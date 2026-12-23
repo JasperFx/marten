@@ -280,7 +280,7 @@ internal sealed class MartenStreamCompacting: StreamCompactingExecution<Document
     {
         try
         {
-            return ((IMartenSession)session).Options.Projections.AggregatorFor<T>();
+            return session.Options.Projections.AggregatorFor<T>(session.Providers);
         }
         catch (Exception e)
         {

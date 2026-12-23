@@ -54,7 +54,7 @@ public static class AggregateToExtensions
         }
 
         var session = queryable.As<MartenLinqQueryable<IEvent>>().Session;
-        var aggregator = ((IMartenSession)session).Options.Projections.AggregatorFor<T>();
+        var aggregator = ((IMartenSession)session).Options.Projections.AggregatorFor<T>(((QuerySession)session).Providers);
 
         var aggregate = await aggregator.BuildAsync(events, session, state, token).ConfigureAwait(false)!;
 

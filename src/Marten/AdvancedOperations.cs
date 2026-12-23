@@ -50,6 +50,19 @@ public class AdvancedOperations
     public ISerializer Serializer => _store.Serializer;
 
     /// <summary>
+    ///     Release a projection or subscription version that was registered with
+    ///     <see cref="AsyncOptions.StartWhenReleased" />, and see which versions are still held (#6420).
+    /// </summary>
+    public ProjectionRollouts ProjectionRollouts => ((IEventStore)_store).ProjectionRollouts!;
+
+    /// <summary>
+    ///     marten#6420: remove the tables, progression, dead letters and parked identities of a projection version that is
+    ///     not used any more. Make a plan first, and execute it when that is what should go. Refuses a version that is
+    ///     served, or that a running application still has.
+    /// </summary>
+    public ProjectionVersionCleanup ProjectionCleanup => ProjectionVersionCleanup.For(_store)!;
+
+    /// <summary>
     ///     Mostly for testing support. Register a new IInitialData object
     ///     that would be called from ResetAllData() later.
     /// </summary>

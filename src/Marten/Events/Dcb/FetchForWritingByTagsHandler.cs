@@ -72,7 +72,7 @@ internal class FetchForWritingByTagsHandler<T>: IQueryHandler<IEventBoundary<T>>
 
         // #6035: the save may count these events again (DcbBoundaryRead), and it has to count exactly the
         // events read here, so both go through one where clause.
-        _eventTypeNames = resolveAggregatorEventTypeNames();
+        _eventTypeNames = resolveAggregatorEventTypeNames((QuerySession)session);
         DcbBoundaryEventsSql.WriteWhere(builder, _store.Events, _query, session.TenantId, _eventTypeNames);
 
         builder.Append(" order by e.seq_id");
@@ -156,9 +156,9 @@ internal class FetchForWritingByTagsHandler<T>: IQueryHandler<IEventBoundary<T>>
         builder.Append(")");
     }
 
-    private string[]? resolveAggregatorEventTypeNames()
+    private string[]? resolveAggregatorEventTypeNames(QuerySession session)
     {
-        var aggregator = _store.Options.Projections.AggregatorFor<T>();
+        var aggregator = _store.Options.Projections.AggregatorFor<T>(session.Providers);
         if (aggregator is not EventFilterable filterable) return null;
 
         var includedTypes = filterable.IncludedEventTypes;
@@ -199,7 +199,7 @@ internal class FetchForWritingByTagsHandler<T>: IQueryHandler<IEventBoundary<T>>
         T? aggregate = default;
         if (events.Count > 0)
         {
-            var aggregator = _store.Options.Projections.AggregatorFor<T>();
+            var aggregator = _store.Options.Projections.AggregatorFor<T>(docSession.Providers);
             if (aggregator == null)
             {
                 throw new InvalidOperationException(

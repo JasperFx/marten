@@ -128,6 +128,14 @@ internal sealed class DocumentHypertableTarget: IHypertableTarget
     public void AssertValid(StoreOptions options)
     {
         var mapping = options.Storage.MappingFor(_documentType);
+
+        // marten#6420: the table of the prior version is never altered, and a continuous aggregate has one name
+        if (mapping.IsKeptPriorVersion)
+        {
+            throw new InvalidOperationException(
+                $"The projection of '{_documentType.Name}' keeps its prior version, and its document table is a TimescaleDB hypertable. KeepPriorVersion() is not supported there.");
+        }
+
         var pkContainsTimeColumn = mapping.Schema.Table.PrimaryKeyColumns
             .Any(c => string.Equals(c, Options.TimeColumn, StringComparison.OrdinalIgnoreCase));
 

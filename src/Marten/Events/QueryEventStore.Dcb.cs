@@ -81,7 +81,7 @@ internal partial class QueryEventStore
     private async Task<T?> AggregateEventsAsync<T>(IReadOnlyList<IEvent> events,
         CancellationToken cancellation) where T : class
     {
-        var aggregator = _store.Options.Projections.AggregatorFor<T>();
+        var aggregator = _store.Options.Projections.AggregatorFor<T>(_session.Providers);
         if (aggregator == null)
         {
             throw new InvalidOperationException(

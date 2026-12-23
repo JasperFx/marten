@@ -104,7 +104,7 @@ internal class AggregateByTagsHandler<T>: IQueryHandler<T?> where T : class
         var events = await _events.HandleAsync(reader, session, token).ConfigureAwait(false);
         if (events.Count == 0) return default;
 
-        var aggregator = _store.Options.Projections.AggregatorFor<T>()
+        var aggregator = _store.Options.Projections.AggregatorFor<T>(((QuerySession)session).Providers)
                          ?? throw new InvalidOperationException(
                              $"Cannot find an aggregator for type '{typeof(T).Name}'. " +
                              "Ensure the type has Apply methods or a registered projection.");

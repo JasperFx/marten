@@ -79,6 +79,12 @@ public partial class EventGraph: IFeatureSchema
                 source.Options.SliceIndex != null)
             {
                 yield return (aggregate, new SliceIndexTable(this, source.Name, source.Version, aggregate.IdentityType));
+
+                // marten#6420
+                if (aggregate.PriorVersion is { } prior)
+                {
+                    yield return (aggregate, new SliceIndexTable(this, source.Name, prior, aggregate.IdentityType));
+                }
             }
         }
     }
@@ -133,12 +139,19 @@ public partial class EventGraph: IFeatureSchema
 
         yield return new EventProgressionTable(this);
 
+        // marten#6420: after the table it guards
+        yield return new SideEffectFence(this);
+
         // jasperfx#809 (#5740): persisted projection start floors, which outlive rebuild teardown
         yield return new ProjectionFloorTable(this);
 
         // jasperfx#1215 / #1222: the ceilings and cursors of stored-event rewrites and backfills, which outlive
         // rebuild teardown and data resets like the floors
         yield return new EventRangeMarkTable(this);
+
+        // #6420: which projection versions registered with StartWhenReleased() have been released, which outlives
+        // rebuild teardown and data resets like the floors
+        yield return new ProjectionRolloutTable(this);
 
         // marten#6212 / jasperfx#1321: the plan and queue of a rebuild by identity. Storage only until that rebuild
         // is built; always created (#5309), and empty on a store that never rebuilds by identity
@@ -164,7 +177,10 @@ public partial class EventGraph: IFeatureSchema
 
         yield return new QuickAppendEventFunction(this);
 
-        foreach (var schemaSource in Options.Projections.All.OfType<IProjectionSchemaSource>())
+        // #6420: a member of a composite has its tables too, and so has the member of the version before it
+        var members = Options.Projections.All.OfType<CompositeProjection>()
+            .SelectMany(x => x.AllProjections().Concat(x.PriorProjections()));
+        foreach (var schemaSource in Options.Projections.All.Concat(members).Distinct().OfType<IProjectionSchemaSource>())
         {
             var objects = schemaSource.CreateSchemaObjects(this);
             foreach (var schemaObject in objects) yield return schemaObject;

@@ -1,9 +1,12 @@
 #nullable enable
 using System;
+using System.Linq;
 using ImTools;
 using JasperFx.Core.Reflection;
 using JasperFx.Events;
 using Marten.Events;
+using Marten.Events.Projections;
+using Marten.Exceptions;
 using Marten.Internal.CodeGeneration;
 using Marten.Internal.Storage;
 using Marten.Schema;
@@ -47,6 +50,10 @@ public class ProviderGraph: IProviderGraph
             return stored.As<DocumentProvider<T>>();
         }
 
+        // marten#6420: a document type that only the new version of a projection has. There is no prior version to read
+        // while that one is incomplete, and a rebuild makes it incomplete again, so this is checked on every use.
+        if (_onlyInNewVersion.TryFind(documentType, out var onlyNew)) return ifReady<T>(onlyNew);
+
         lock (_storageLock)
         {
             if (_storage.TryFind(documentType, out stored))
@@ -54,8 +61,40 @@ public class ProviderGraph: IProviderGraph
                 return stored.As<DocumentProvider<T>>();
             }
 
-            return CreateDocumentProvider<T>();
+            if (documentType != typeof(IEvent) &&
+                _options.Storage.FindMapping(documentType).Root is DocumentMapping { IsOnlyInNewVersion: true } root)
+            {
+                _onlyInNewVersion = _onlyInNewVersion.AddOrUpdate(documentType, new OnlyInNewVersion(root.DocumentType,
+                    new NewProjectionVersionProviders(_options, new System.Collections.Generic.HashSet<Type> { root.DocumentType })));
+            }
+            else
+            {
+                return CreateDocumentProvider<T>();
+            }
         }
+
+        return ifReady<T>(_onlyInNewVersion.GetValueOrDefault(documentType)!);
+    }
+
+    private sealed record OnlyInNewVersion(Type Root, NewProjectionVersionProviders Providers);
+
+    private ImHashMap<Type, OnlyInNewVersion> _onlyInNewVersion = ImHashMap<Type, OnlyInNewVersion>.Empty;
+
+    internal delegate bool ReadinessCheck(Type documentType, out KeptProjection projection);
+
+    /// <summary>
+    ///     marten#6420: set by the store, which can find out
+    /// </summary>
+    internal ReadinessCheck? IsReady { get; set; }
+
+    private DocumentProvider<T> ifReady<T>(OnlyInNewVersion source) where T : notnull
+    {
+        if (IsReady != null && !IsReady(source.Root, out var projection))
+        {
+            throw new ProjectionVersionNotReadyException(projection.Name, projection.Version, projection.PriorVersion);
+        }
+
+        return source.Providers.StorageFor<T>();
     }
 
     [UnconditionalSuppressMessage("AOT", "IL3050",
@@ -79,6 +118,13 @@ public class ProviderGraph: IProviderGraph
         }
 
         var mapping = _options.Storage.FindMapping(documentType);
+
+        // marten#6420
+        if (mapping.Root is DocumentMapping { IsKeptPriorVersion: true, FitsItsTable: false } prior)
+        {
+            _options.Storage.EnsurePriorVersionFitsItsTable(prior);
+            mapping = _options.Storage.FindMapping(documentType);
+        }
 
         switch (mapping)
         {
@@ -107,12 +153,7 @@ public class ProviderGraph: IProviderGraph
             }
             case SubClassMapping s:
             {
-                var loader =
-                    typeof(SubClassLoader<,,>).CloseAndBuildAs<ISubClassLoader<T>>(mapping.Root.DocumentType,
-                        documentType,
-                        mapping.IdType);
-
-                var slot = loader.BuildPersistence(this, s);
+                var slot = BuildSubClassProvider<T>(this, s);
                 _storage = _storage.AddOrUpdate(documentType, slot);
 
                 return slot;
@@ -131,6 +172,32 @@ public class ProviderGraph: IProviderGraph
                 throw new NotSupportedException("Unable to build document persistence handlers for " +
                                                 mapping.DocumentType.FullNameInCode());
         }
+    }
+
+    /// <summary>
+    ///     marten#6420: build the storage of a document type, and of its sub classes, again on its next use
+    /// </summary>
+    internal void Forget(Type documentType)
+    {
+        lock (_storageLock)
+        {
+            foreach (var type in _storage.Enumerate().Select(x => x.Key).Where(documentType.IsAssignableFrom).ToArray())
+            {
+                _storage = _storage.Remove(type);
+            }
+        }
+    }
+
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "Uses Type.MakeGenericType — runtime code generation. See CreateDocumentProvider.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "Document types are preserved at the StoreOptions / Schema.For<T>() boundary. See CreateDocumentProvider.")]
+    internal static DocumentProvider<T> BuildSubClassProvider<T>(IProviderGraph graph, SubClassMapping mapping)
+        where T : notnull
+    {
+        return typeof(SubClassLoader<,,>)
+            .CloseAndBuildAs<ISubClassLoader<T>>(((IDocumentMapping)mapping).Root.DocumentType, mapping.DocumentType, mapping.IdType)
+            .BuildPersistence(graph, mapping);
     }
 
     private interface ISubClassLoader<T> where T : notnull
