@@ -32,7 +32,7 @@ internal class EnumerableContains: IMethodCallParser
 
         if (memberType.IsEnumerable()) return true;
         if (memberType.IsGenericEnumerable()) return true;
-        if (memberType.Closes(typeof(IDictionary<,>))) return true;
+        if (memberType.IsDictionaryType()) return true;
 
         return false;
     }
@@ -105,7 +105,7 @@ internal class HashSetEnumerableContains: IMethodCallParser
 
         if (memberType.IsEnumerable()) return true;
         if (memberType.IsGenericEnumerable()) return true;
-        if (memberType.Closes(typeof(IDictionary<,>))) return true;
+        if (memberType.IsDictionaryType()) return true;
 
         return false;
     }

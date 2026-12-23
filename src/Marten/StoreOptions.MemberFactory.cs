@@ -68,7 +68,9 @@ public partial class StoreOptions
             return new ChildDocument(this, parent, casing, member);
         }
 
-        if (memberType.Closes(typeof(IDictionary<,>)))
+        // marten#6419: a member declared as IReadOnlyDictionary<,> is stored as the same JSON object, so it is
+        // queried the same way
+        if (memberType.Closes(typeof(IDictionary<,>)) || memberType.IsReadOnlyDictionaryInterface())
         {
             var fieldType = typeof(DictionaryMember<,>).MakeGenericType(memberType!.GetGenericArguments());
             return (IQueryableMember)Activator.CreateInstance(fieldType, this, parent, casing, member)!;
