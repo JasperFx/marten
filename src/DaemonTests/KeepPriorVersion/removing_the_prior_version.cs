@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using JasperFx.Events.Projections;
 using Marten;
@@ -98,23 +99,28 @@ public class removing_the_prior_version: KeepPriorVersionContext
         await startRelease2();
 
         // Not without saying so, because version 2 may be hours on its way
-        (await Should.ThrowAsync<ProjectionVersionNotServedException>(() => startHost(opts => opts.Projections.Add(
-                new TallyProjection("release 3") { Version = 3 }.Keeping(1), ProjectionLifecycle.Async)))).Message
-            .ShouldContain("projections abandon Tally --version 2");
+        (await waitsFor(3, 1)).ShouldBe(2u);
 
         Release2();
         (await theStore.Advanced.ProjectionRollouts.AbandonAsync("Tally")).ShouldBeTrue();
+        (await waitsFor(3, 1)).ShouldBeNull();
 
-        // Keeps what is served
-        using (var host = await startHost(opts => opts.Projections.Add(
-                   new TallyProjection("release 3") { Version = 3 }.Keeping(1), ProjectionLifecycle.Async)))
-        {
-            await host.StopAsync();
-        }
-
-        // Keeps what is not
+        // Neither version 3 nor version 2 is complete
+        (await waitsFor(4, 3)).ShouldBe(3u);
         await Should.ThrowAsync<ProjectionVersionNotServedException>(() => startHost(opts => opts.Projections.Add(
-            new TallyProjection("release 4") { Version = 4 }.Keeping(3), ProjectionLifecycle.Async)));
+            new TallyProjection("release 4") { Version = 4 }.Keeping(2), ProjectionLifecycle.Async)));
+    }
+
+    // What a release with this version waits for. It starts either way, and serves version 1
+    private async Task<uint?> waitsFor(uint version, uint prior)
+    {
+        using var host = await startHost(opts => opts.Projections.Add(
+            new TallyProjection($"release {version}") { Version = version }.Keeping(prior), ProjectionLifecycle.Async));
+        var rollouts = ((DocumentStore)host.Services.GetRequiredService<IDocumentStore>()).Advanced.ProjectionRollouts;
+        rollouts.ServedVersionOf("Tally").ShouldBe(1u);
+        var waiting = (await rollouts.AllAsync()).Single(x => x.Version == version).WaitsForVersion;
+        await host.StopAsync();
+        return waiting;
     }
 
     [Fact]
