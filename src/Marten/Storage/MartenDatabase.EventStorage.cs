@@ -1593,6 +1593,20 @@ select count(*) from {Options.Events.DatabaseSchemaName}.mt_streams;
     public Uri DatabaseUri => Describe().DatabaseUri();
 
     /// <summary>
+    ///     marten#6420: the size of the connection pool of this database. A new version of a projection that is built next to
+    ///     the version that is served uses at most half of it. Null without a pool.
+    /// </summary>
+    public int? MaxConnections
+    {
+        get
+        {
+            using var connection = CreateConnection();
+            var settings = new NpgsqlConnectionStringBuilder(connection.ConnectionString);
+            return settings.Pooling ? settings.MaxPoolSize : null;
+        }
+    }
+
+    /// <summary>
     ///     *If* a projection daemon has been started for this database, this
     ///     is the ShardStateTracker for the running daemon. This is useful in testing
     ///     scenarios

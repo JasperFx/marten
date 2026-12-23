@@ -569,6 +569,12 @@ var store = DocumentStore.For(opts =>
 
 Neither is limited by default. The version that is being served never waits for either of them.
 
+Without them a build still leaves room. Every node uses at most half of the connections in the pool of a database for the
+versions it builds, whatever they need them for: loading events, reading documents and writing. The members of a composite
+that run at the same time each count. The other half is for the version that is served and for the rest of your application.
+With `Maximum Pool Size=3` a node uses one connection to build and keeps two free. A pool of a single connection can't be
+divided, so a build has to share it.
+
 You can change both while the application runs. The nodes follow within seconds, and what you set stays in force, also
 after a restart, until you reset it:
 
