@@ -45,6 +45,7 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 {
     private readonly IMartenLogger _logger;
     private readonly INpgsqlDataSourceFactory dataSourceFactory;
+    private readonly ProjectionRollouts _projectionRollouts;
 
     /// <summary>
     ///     Creates a new DocumentStore with the supplied StoreOptions
@@ -92,6 +93,10 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         {
             Options.Projections.AttachLogging(Options.LogFactory);
         }
+
+        _projectionRollouts = ProjectionRollouts.For(this,
+            Options.LogFactory?.CreateLogger<ProjectionRollouts>() ?? Options.DotNetLogger ?? NullLogger.Instance);
+        Options.Projections.EventStore = this;
 
         Advanced = new AdvancedOperations(this);
 

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using ImTools;
 using JasperFx;
 using JasperFx.Core;
@@ -49,6 +51,32 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         // skip back. JasperFx's own default stays skip, so this is Marten's choice, not the library's.
         Errors.ApplyErrors = ProjectionErrorAction.Park;
         Errors.SerializationErrors = ProjectionErrorAction.Park;
+    }
+
+    /// <summary>
+    ///     The store these projections run in. Null until the <see cref="DocumentStore" /> is built.
+    /// </summary>
+    internal IEventStore<IDocumentOperations, IQuerySession>? EventStore { get; set; }
+
+    /// <summary>
+    ///     #6420: every async shard except those of versions that wait for their release, as far as this process has
+    ///     seen. This, not <c>AllShards()</c>, is what runs and what can be waited for.
+    /// </summary>
+    internal IReadOnlyList<AsyncShard<IDocumentOperations, IQuerySession>> StartableShards()
+        => EventStore?.StartableShards() ?? AllShards();
+
+    /// <summary>
+    ///     <see cref="StartableShards" />, including what another process has released in the meantime.
+    /// </summary>
+    internal async Task<IReadOnlyList<AsyncShard<IDocumentOperations, IQuerySession>>> FetchStartableShardsAsync(
+        CancellationToken token)
+    {
+        if (EventStore?.ProjectionRollouts is { } rollouts)
+        {
+            await rollouts.RefreshAsync(token).ConfigureAwait(false);
+        }
+
+        return StartableShards();
     }
 
     /// <summary>

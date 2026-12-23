@@ -807,6 +807,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         await session.ExecuteBatchAsync(batch, token).ConfigureAwait(false);
     }
 
+    ProjectionRollouts? IEventStore.ProjectionRollouts => _projectionRollouts;
+
     /// <summary>
     ///     JasperFx/wolverine#5002 — just the database half of <c>TryCreateUsage</c>, straight from the tenancy.
     ///     Wolverine asks for it on every leader heartbeat, and the full usage also reads the highest event
@@ -814,6 +816,10 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
     /// </summary>
     async Task<DatabaseUsage?> IEventStore.TryDescribeDatabasesAsync(CancellationToken token)
     {
+        // #6420: Wolverine asks for the shards it can start right after this, and that answer is not asynchronous. A
+        // version that was released elsewhere has to be in it. Reads nothing unless a version waits for its release.
+        await _projectionRollouts.RefreshAsync(token).ConfigureAwait(false);
+
         return await Options.Tenancy.DescribeDatabasesAsync(token).ConfigureAwait(false);
     }
 

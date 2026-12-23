@@ -140,6 +140,10 @@ public partial class EventGraph: IFeatureSchema
         // rebuild teardown and data resets like the floors
         yield return new EventRangeMarkTable(this);
 
+        // #6420: which projection versions registered with StartWhenReleased() have been released, which outlives
+        // rebuild teardown and data resets like the floors
+        yield return new ProjectionRolloutTable(this);
+
         // marten#6212 / jasperfx#1321: the plan and queue of a rebuild by identity. Storage only until that rebuild
         // is built; always created (#5309), and empty on a store that never rebuilds by identity
         yield return new RebuildPlanTable(this);
