@@ -95,10 +95,9 @@ internal partial class FetchAsyncPlan<TDoc, TId>
     /// <summary>
     ///     Reads what <see cref="writeCachedReads" /> asked for.
     /// </summary>
-    private async Task<IEventStream<TDoc>> readCachedIntoStream(DocumentSessionBase session, TId id,
+    private async Task<StreamRead> readCachedStream(DocumentSessionBase session, TId id,
         CancellationToken cancellation, DbDataReader reader, LoadByIdHandler<TDoc, TId> loadHandler,
-        IEventStorage selector, AggregateWriteBaseline<TDoc> baseline, bool detectSnapshotRace,
-        long? expectedStartingVersion)
+        IEventStorage selector, AggregateWriteBaseline<TDoc> baseline, bool detectSnapshotRace)
     {
         try
         {
@@ -134,8 +133,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>
                 version = reachedVersion(version, document != null, snapshotVersion, events);
             }
 
-            return await completeStream(session, id, document, events, version, baseline, expectedStartingVersion,
-                cancellation).ConfigureAwait(false);
+            return new StreamRead(document, events, version, baseline);
         }
         catch (Exception e)
         {
