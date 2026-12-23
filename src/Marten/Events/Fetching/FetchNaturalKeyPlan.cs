@@ -43,7 +43,8 @@ namespace Marten.Events.Fetching;
 /// database, in the same round trip.
 /// </para>
 /// </remarks>
-internal abstract class FetchNaturalKeyPlan<TDoc, TNaturalKey, TId>: IAggregateFetchPlan<TDoc, TNaturalKey>
+internal abstract class FetchNaturalKeyPlan<TDoc, TNaturalKey, TId>: IAggregateFetchPlan<TDoc, TNaturalKey>,
+    IResolvesStreamByKey<TNaturalKey>
     where TDoc : class where TNaturalKey : notnull where TId : notnull
 {
     protected readonly EventGraph _events;
@@ -503,15 +504,63 @@ internal abstract class FetchNaturalKeyPlan<TDoc, TNaturalKey, TId>: IAggregateF
             .ConfigureAwait(false);
     }
 
-    // StreamLatestJson only takes a stream id, so nothing streams an aggregate's JSON by natural key
     public Task<bool> StreamForReading(DocumentSessionBase session, TNaturalKey id, Stream destination,
         CancellationToken cancellation)
         => StreamForReading((QuerySession)session, id, destination, cancellation);
 
-    public Task<bool> StreamForReading(QuerySession session, TNaturalKey id, Stream destination,
+    /// <summary>
+    /// GH-6322: resolves the key to its stream, then streams the aggregate's JSON through the stream id plan, so
+    /// the JSON is written without a round trip through <typeparamref name="TDoc"/> wherever streaming by stream
+    /// id avoids one.
+    /// </summary>
+    /// <remarks>
+    /// Accepted behaviour: two round trips, the key's resolution and the stream id plan's own read, rather than the
+    /// one batched command <see cref="FetchForReading"/> uses. A key that moves to another stream between the two
+    /// answers with the stream it named when the read began, as a read that ran a moment earlier would have; the
+    /// aggregate then carries the key it has now. Nothing is written back, so the result is never kept.
+    /// </remarks>
+    public async Task<bool> StreamForReading(QuerySession session, TNaturalKey id, Stream destination,
         CancellationToken cancellation)
-        => throw new NotSupportedException(
-            $"Streaming {typeof(TDoc).FullNameInCode()} as JSON by natural key is not supported. Use StreamLatestJson with the stream id.");
+    {
+        var stream = await resolveStreamAsync(session, id, cancellation).ConfigureAwait(false);
+        if (stream == null) return false;
+
+        var plan = ((QueryEventStore)session.Events).FindFetchPlan<TDoc, TId>();
+        return await plan.StreamForReading(session, stream.Value.streamId, destination, cancellation)
+            .ConfigureAwait(false);
+    }
+
+    async Task<ResolvedStream?> IResolvesStreamByKey<TNaturalKey>.ResolveStreamAsync(QuerySession session,
+        TNaturalKey key, CancellationToken cancellation)
+    {
+        var stream = await resolveStreamAsync(session, key, cancellation).ConfigureAwait(false);
+        return stream == null ? null : new ResolvedStream(stream.Value.streamId, stream.Value.version);
+    }
+
+    /// <summary>
+    /// The live stream the key names in the session's tenant, from the lookup table alone, or null for a null key
+    /// or one no live stream has.
+    /// </summary>
+    private async Task<(TId streamId, long version)?> resolveStreamAsync(QuerySession session, TNaturalKey id,
+        CancellationToken cancellation)
+    {
+        if (isNullKey(id)) return null;
+
+        // The event storage includes the natural key lookup tables
+        await identityStrategy(session).EnsureEventStorageExists<TDoc>(session, cancellation).ConfigureAwait(false);
+
+        var builder = new BatchBuilder { TenantId = session.TenantId };
+        _lookup.WriteVersionAndStreamId(builder, keyValueFor(id), false);
+
+        await using var reader =
+            await session.ExecuteReaderAsync(builder.Compile(), cancellation).ConfigureAwait(false);
+
+        if (!await reader.ReadAsync(cancellation).ConfigureAwait(false)) return null;
+
+        var version = await reader.GetFieldValueAsync<long>(0, cancellation).ConfigureAwait(false);
+        var streamId = await reader.GetFieldValueAsync<TId>(1, cancellation).ConfigureAwait(false);
+        return (streamId, version);
+    }
 
     private async Task<(bool found, TId streamId, long version, TDoc? aggregate)> fetchForReading(
         DocumentSessionBase session, TNaturalKey id, bool detectSnapshotRace, CancellationToken cancellation)

@@ -98,6 +98,18 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
 
     public override bool SupportsPatchingByElementPredicate => true;
 
+    /// <summary>
+    /// jasperfx#1498 (JasperFx 3.37.0). A patch Remove() from an array member the stored document does not have
+    /// leaves the document unchanged, the member still absent (marten#6407).
+    /// </summary>
+    public override bool PatchRemoveLeavesAnAbsentMemberAbsent => true;
+
+    /// <summary>
+    /// JasperFx 3.37.0. The element-predicate Remove() honours RemoveAction: RemoveFirst (the default) takes the first
+    /// match, RemoveAll every match (marten#6406).
+    /// </summary>
+    public override bool PatchRemoveByPredicateHonoursRemoveAction => true;
+
     public override IPatchExpression<T> Patch<T>(IDocumentSessionOperations session, object id)
     {
         var operations = (IDocumentOperations)session;
@@ -298,7 +310,6 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     //   SupportsDistinctByOnDocuments -- DistinctBy over whole documents is refused; Select first (#4565)
     //   LinqFollowsCSharpNullSemantics -- != and negated comparisons on nullable numbers and strings drop the null
     //                                    rows (SQL semantics); only a nullable bool keeps them (marten#6391, a design decision)
-    //   SupportsSelectManyResultSelectors -- SelectMany(collection, resultSelector) is refused (marten#6390)
     public override bool SupportsLinqTerminators => true;
 
     public override ComplianceLinqTerminators LinqTerminators { get; } = new MartenLinqTerminators();
@@ -328,6 +339,12 @@ public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
     /// and TimeOnly members translate to extract().
     /// </summary>
     public override bool SupportsDatePartMembers => true;
+
+    /// <summary>
+    /// marten#6390: SelectMany(collection, (x, c) =&gt; ...) explodes rows of the parent beside each element and
+    /// projects them through the rewritten result selector.
+    /// </summary>
+    public override bool SupportsSelectManyResultSelectors => true;
 
     /// <summary>marten#6386: a Where, OrderBy, Distinct or predicate terminator after Take/Skip applies to the page.</summary>
     public override bool SupportsOperatorsAfterPaging => true;

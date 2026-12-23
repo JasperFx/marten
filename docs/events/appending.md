@@ -69,6 +69,11 @@ The newer `Quick` mode eschews version and sequence metadata in favor of perform
 operations with minimal overhead. The improved performance comes at the cost of not having the `IEvent.Version` and `IEvent.Sequence`
 information available at the time that inline projections are executed.
 
+Under `Quick`, the `mt_quick_append_events` function stamps `mt_events.timestamp` with the database's `now()`. Before
+10.7 it used `now() at time zone 'utc'`, which put the timestamp off by the session's UTC offset on a database or
+connection whose `TimeZone` is not UTC: an hour early in Europe/Berlin in winter. The schema migration replaces the
+function. `QuickWithServerTimestamps` sends the timestamps from the client and was never affected.
+
 From initial load testing, the "Quick" mode appears to lead to a 40-50% time reduction Marten's process of appending
 events. Your results will vary of course. Maybe more importantly, the "Quick" mode seems to make a large positive
 in the functioning of the asynchronous projections and subscriptions by preventing the event "skipping" issue that

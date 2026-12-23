@@ -220,6 +220,14 @@ internal class ValueTypeIdentifiedDocumentStorage<TDoc, TSimple, TValueType>: ID
     public IDeletion HardDeleteForId(TSimple id, string tenantId)
         => Inner.HardDeleteForId(_converter(id), tenantId);
 
+    // #6285 (weasel#962): the version-checked deletes delegate with the wrapped id, as DeleteForId does
+    public Weasel.Storage.IVersionCheckedDeletion DeleteForIdExpectedVersion(TSimple id, Guid version, string tenantId)
+        => Inner.DeleteForIdExpectedVersion(_converter(id), version, tenantId);
+
+    public Weasel.Storage.IVersionCheckedDeletion DeleteForIdExpectedRevision(TSimple id, long revision,
+        string tenantId)
+        => Inner.DeleteForIdExpectedRevision(_converter(id), revision, tenantId);
+
     public DbCommand BuildLoadCommand(TSimple id, string tenantId)
         => Inner.BuildLoadCommand(_converter(id), tenantId);
 

@@ -20,7 +20,7 @@ internal class DictionaryContainsKey: IMethodCallParser
 
         return method.Name == nameof(IDictionary<string, string>.ContainsKey)
                && method.DeclaringType != null && method.DeclaringType.IsConstructedGenericType
-               && method.DeclaringType.Closes(typeof(IDictionary<,>))
+               && method.DeclaringType.IsDictionaryType()
                && (method.DeclaringType.GenericTypeArguments[0] == typeof(string)
                    || method.DeclaringType.GenericTypeArguments[0].IsValueType);
     }

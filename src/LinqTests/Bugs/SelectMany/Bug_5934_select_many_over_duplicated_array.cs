@@ -63,6 +63,8 @@ public partial class select_many_regressions: IntegrationContext
         var test = TestContext.Current.Test?.TestDisplayName ?? "";
         if (test.StartsWith("LinqTests.Bugs.Bug_5934_select_many_over_duplicated_array.")) return seed_5934();
         if (test.StartsWith("LinqTests.Bugs.Bug_5933_select_after_select_many.")) return seed_5933();
+        // marten#6390 reads the same documents
+        if (test.StartsWith("LinqTests.Bugs.Bug_6390_select_many_with_a_result_selector.")) return seed_5933();
         if (test.StartsWith("LinqTests.Bugs.Bug_5928_paging_before_select_many.")) return seed_5928();
         if (test.StartsWith("LinqTests.Bugs.Bug_5941_string_members_after_select_many.")) return seed_5941();
         return Task.CompletedTask;

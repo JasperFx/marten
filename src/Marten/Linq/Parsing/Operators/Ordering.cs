@@ -200,7 +200,7 @@ public class Ordering
                     continue;
 
                 case MethodCallExpression { Method.Name: "get_Item", Object: not null } call
-                    when call.Method.DeclaringType.Closes(typeof(IDictionary<,>)):
+                    when call.Method.DeclaringType.IsDictionaryType():
                     node = call.Object;
                     continue;
 
@@ -292,7 +292,7 @@ public class Ordering
         if (expression is MethodCallExpression { Method.Name: "get_Item" } call
             && call.Object != null
             && call.Arguments.Count == 1
-            && call.Method.DeclaringType.Closes(typeof(IDictionary<,>))
+            && call.Method.DeclaringType.IsDictionaryType()
             && collection.MemberFor(call.Object) is IDictionaryMember dictionary)
         {
             return dictionary.MemberForKey(call.Arguments[0].Value());

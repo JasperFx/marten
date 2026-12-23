@@ -236,7 +236,7 @@ public Task GetOrder(Guid orderId, [FromServices] IDocumentSession session)
     return session.Events.WriteLatest<Order>(orderId, HttpContext);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/Controllers/WriteLatestController.cs#L50-L60' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_write_latest_aggregate_to_httpresponse' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/Controllers/WriteLatestController.cs#L82-L92' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_write_latest_aggregate_to_httpresponse' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Usage with a `string`-identified stream:
@@ -250,7 +250,7 @@ public Task GetNamedOrder(string orderId, [FromServices] IDocumentSession sessio
     return session.Events.WriteLatest<NamedOrder>(orderId, HttpContext);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/Controllers/WriteLatestController.cs#L62-L70' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_write_latest_aggregate_by_string_to_httpresponse' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/Controllers/WriteLatestController.cs#L94-L102' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_write_latest_aggregate_by_string_to_httpresponse' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Like `WriteById<T>()`, `WriteLatest<T>()` returns a 200 status with the JSON body if the aggregate
@@ -276,6 +276,68 @@ var stream = new MemoryStream();
 bool found = await session.Events.StreamLatestJson<Order>(orderId, stream);
 ```
 
+### By natural key or strong-typed identifier <Badge type="tip" text="10.7" />
+
+`WriteLatest<T, TKey>()` finds the aggregate by any key `FetchLatest<T, TKey>()` takes: a
+[natural key](/events/natural-keys), a strong-typed identifier that wraps the stream id, or the
+stream id itself. The key is resolved to its stream exactly the way `FetchLatest<T, TKey>()` resolves it,
+in the session's tenant, and the aggregate's JSON is then streamed the same way `WriteLatest<T>()` streams
+it by stream id. Given an aggregate with a natural key:
+
+<!-- snippet: sample_natural_key_aggregate_for_write_latest -->
+<a id='snippet-sample_natural_key_aggregate_for_write_latest'></a>
+```cs
+// GH-6322: an aggregate found by its natural key
+public readonly record struct OrderNumber(string Value);
+
+public record KeyedOrderPlaced(OrderNumber Number, string Description, decimal Amount);
+
+public class KeyedOrder
+{
+    public Guid Id { get; set; }
+
+    [NaturalKey]
+    public OrderNumber Number { get; set; }
+
+    public string Description { get; set; }
+    public decimal Amount { get; set; }
+    public bool Shipped { get; set; }
+
+    [NaturalKeySource]
+    public void Apply(KeyedOrderPlaced placed)
+    {
+        Number = placed.Number;
+        Description = placed.Description;
+        Amount = placed.Amount;
+    }
+
+    public void Apply(OrderShipped _) => Shipped = true;
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/Controllers/WriteLatestController.cs#L49-L78' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_natural_key_aggregate_for_write_latest' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+the endpoint passes the key rather than the stream id:
+
+<!-- snippet: sample_write_latest_aggregate_by_natural_key_to_httpresponse -->
+<a id='snippet-sample_write_latest_aggregate_by_natural_key_to_httpresponse'></a>
+```cs
+// GH-6322: the aggregate found by its natural key, resolved as FetchLatest<T, TKey> resolves it,
+// with a 404 when no stream has the key
+[HttpGet("/keyed-order/{number}")]
+public Task GetKeyedOrder(string number, [FromServices] IQuerySession session)
+{
+    return session.Events.WriteLatest<KeyedOrder, OrderNumber>(new OrderNumber(number), HttpContext);
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/Controllers/WriteLatestController.cs#L121-L131' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_write_latest_aggregate_by_natural_key_to_httpresponse' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+A key that no live stream has answers `404` with no body. So does a null key, and the key of an
+archived stream. `WriteLatest<T, TKey>()` takes `session.Events` from an `IQuerySession` or an
+`IDocumentSession`, and the content type and success status code can be customized as for `WriteLatest<T>()`.
+Both type arguments are needed, since `T` can't be inferred from the key.
+
 ## Typed Streaming Result Types <Badge type="tip" text="8.x" /> {#typed-streaming-result-types}
 
 For Minimal API endpoints (and for frameworks like [Wolverine.Http](https://wolverinefx.net/guide/http/)
@@ -283,15 +345,16 @@ that dispatch any `IResult` return value), `Marten.AspNetCore` ships seven typed
 result wrappers that carry the streaming behavior above as endpoint return values
 while also contributing correct OpenAPI metadata:
 
-| Type                     | Source                                          | Response shape                 | 404 on miss?           |
-| ------------------------ | ----------------------------------------------- | ------------------------------ | ---------------------- |
-| `StreamOne<T>`           | `IQueryable<T>` — regular Marten document query | Single `T`                     | yes                    |
-| `StreamMany<T>`          | `IQueryable<T>` — regular Marten document query | JSON array `T[]`               | no (empty array = 200) |
-| `StreamAggregate<T>`     | `IQuerySession` + stream id — event-sourced     | Single `T`                     | yes                    |
-| `StreamPaged<T>`         | `IQueryable<T>` — regular Marten document query | Paged JSON envelope            | no (empty page = 200)  |
-| `StreamPagedByCursor<T>` | `IQueryable<T>` (with `OrderBy`/`ThenBy`)       | { "items": T[], "nextCursor" } | no (empty array = 200) |
-| `StreamEventState`       | `IQuerySession` + stream id — event stream      | Single `StreamStateResponse`   | yes                    |
-| `StreamEvents`           | `IQuerySession` + stream id — event stream      | JSON array `EventResponse[]`   | yes (configurable)     |
+| Type                       | Source                                          | Response shape                 | 404 on miss?           |
+| -------------------------- | ----------------------------------------------- | ------------------------------ | ---------------------- |
+| `StreamOne<T>`             | `IQueryable<T>` — regular Marten document query | Single `T`                     | yes                    |
+| `StreamMany<T>`            | `IQueryable<T>` — regular Marten document query | JSON array `T[]`               | no (empty array = 200) |
+| `StreamAggregate<T>`       | `IQuerySession` + stream id — event-sourced     | Single `T`                     | yes                    |
+| `StreamAggregate<T, TKey>` | `IQuerySession` + natural key — event-sourced   | Single `T`                     | yes                    |
+| `StreamPaged<T>`           | `IQueryable<T>` — regular Marten document query | Paged JSON envelope            | no (empty page = 200)  |
+| `StreamPagedByCursor<T>`   | `IQueryable<T>` (with `OrderBy`/`ThenBy`)       | { "items": T[], "nextCursor" } | no (empty array = 200) |
+| `StreamEventState`         | `IQuerySession` + stream id — event stream      | Single `StreamStateResponse`   | yes                    |
+| `StreamEvents`             | `IQuerySession` + stream id — event stream      | JSON array `EventResponse[]`   | yes (configurable)     |
 
 Each type implements both `IResult` (so ASP.NET Minimal API dispatches it via
 `ExecuteAsync`) and `IEndpointMetadataProvider` (so Swashbuckle, NSwag, and the
@@ -373,6 +436,29 @@ The same goes for the method underneath it. `StreamLatestJson<T>()` is on `IQuer
 extension method in `Marten.AspNetCore` takes `session.Events` from either kind of session.
 :::
 
+### `StreamAggregate<T, TKey>` — event-sourced aggregate by natural key <Badge type="tip" text="10.7" />
+
+`StreamAggregate<T, TKey>` is `StreamAggregate<T>` for an endpoint that has the aggregate's
+[natural key](/events/natural-keys), or a strong-typed identifier wrapping its stream id, rather than the
+`Guid` or `string` stream id. The key is resolved the way `FetchLatest<T, TKey>()` resolves it:
+
+<!-- snippet: sample_stream_aggregate_by_natural_key -->
+<a id='snippet-sample_stream_aggregate_by_natural_key'></a>
+```cs
+// GH-6322: the aggregate found by its natural key
+app.MapGet("/minimal/keyed-order/{number}",
+    (string number, IQuerySession session)
+        => new StreamAggregate<KeyedOrder, OrderNumber>(session, new OrderNumber(number)));
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/StreamingMinimalEndpoints.cs#L154-L159' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_stream_aggregate_by_natural_key' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+It answers as `StreamAggregate<T>` does: `200` with the aggregate's JSON, `404` when no live stream has the
+key (a null key included), and the same `ETag` and `If-None-Match` handling. The key and the version of the
+stream it names are read in one statement before the aggregate, so the `ETag` is the version of that stream,
+and a matching `If-None-Match` answers `304` without reading the aggregate. The aggregate written is then the
+one of that same stream. `OnFoundStatus`, `ContentType` and `EmitETag` work as they do on `StreamAggregate<T>`.
+
 ### `StreamEventState` — event stream metadata <Badge type="tip" text="9.20" />
 
 Writes the high level metadata of a single event stream — Marten's `StreamState` — as JSON,
@@ -385,7 +471,7 @@ app.MapGet("/minimal/order/{id:guid}/state",
     (Guid id, IQuerySession session)
         => new StreamEventState(session, id));
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/StreamingMinimalEndpoints.cs#L183-L189' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_minimal_api_stream_event_state' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/StreamingMinimalEndpoints.cs#L205-L211' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_minimal_api_stream_event_state' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 A constructor overload accepts a `string` stream key for stores configured with string-keyed
@@ -419,7 +505,7 @@ app.MapGet("/minimal/order/{id:guid}/events",
     (Guid id, IQuerySession session)
         => new StreamEvents(session, id));
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/StreamingMinimalEndpoints.cs#L197-L203' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_minimal_api_stream_events' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/StreamingMinimalEndpoints.cs#L219-L225' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_minimal_api_stream_events' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `StreamEvents` carries the same optional `version`, `timestamp`, and `fromVersion` filters as
@@ -469,7 +555,7 @@ app.MapGet("/minimal/order/{id:guid}/events/from/{fromVersion:long}",
             OnEmptyStatus = StatusCodes.Status200OK
         });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/StreamingMinimalEndpoints.cs#L209-L219' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_minimal_api_stream_events_from_version' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/IssueService/StreamingMinimalEndpoints.cs#L231-L241' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_minimal_api_stream_events_from_version' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 #### Sharing a query plan with a batched query
