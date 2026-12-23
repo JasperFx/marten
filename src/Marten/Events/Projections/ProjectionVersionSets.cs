@@ -41,7 +41,7 @@ internal sealed class ProjectionVersionSets
         _rollouts = rollouts;
         _projections = store.Options.Projections.KeptProjections()
             .ToDictionary(x => x.Name, StringComparer.OrdinalIgnoreCase);
-        if (_projections.Count == 0) _servedNew = [];
+        if (!store.Options.Projections.KeepsAnyPriorVersion()) _servedNew = [];
     }
 
     /// <summary>
@@ -187,7 +187,8 @@ internal sealed class ProjectionVersionSets
     }
 
     internal static bool IsVersioned(IProjectionSource<IDocumentOperations, IQuerySession> source)
-        => source is IAggregateProjection { Version: > 1, Lifecycle: ProjectionLifecycle.Async };
+        => source.KeepsServedVersion ||
+           source is IAggregateProjection { Version: > 1, Lifecycle: ProjectionLifecycle.Async };
 
     private async Task fitPriorVersionsAsync(IReadOnlyList<KeptProjection> projections)
     {

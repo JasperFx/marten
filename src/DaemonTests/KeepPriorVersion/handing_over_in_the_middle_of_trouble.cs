@@ -78,12 +78,26 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public async Task every_event_gets_its_side_effects_exactly_once(int seed)
+    public Task every_event_gets_its_side_effects_exactly_once(int seed) =>
+        trouble(seed, [(1, null), (2, 1), (2, null), (3, 2), (3, null)]);
+
+    // The same line of code in every release, and every node that starts finds out for itself
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public Task also_without_a_number(int seed) => trouble(seed,
+    [
+        (1, LedgerProjection.WhicheverIsServed), (2, LedgerProjection.WhicheverIsServed),
+        (3, LedgerProjection.WhicheverIsServed)
+    ]);
+
+    private async Task trouble(int seed, (uint Version, uint? Prior)[] releases)
     {
         var log = new List<string>();
         try
         {
-            await trouble(seed, log);
+            await trouble(seed, releases, log);
         }
         finally
         {
@@ -93,7 +107,7 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
         }
     }
 
-    private async Task trouble(int seed, List<string> log)
+    private async Task trouble(int seed, (uint Version, uint? Prior)[] releases, List<string> log)
     {
         var random = new Random(seed);
         var writer = Node(1);
@@ -102,7 +116,6 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
 
         // The releases in the order they are deployed. Each one runs next to the one before it, and sometimes that one
         // comes back
-        (uint Version, uint? Prior)[] releases = [(1, null), (2, 1), (2, null), (3, 2), (3, null)];
         var running = new List<(int Release, IProjectionDaemon Daemon)>();
         var events = 20;
 

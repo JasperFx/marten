@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Transactions;
 using JasperFx;
+using JasperFx.CodeGeneration;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using JasperFx.Descriptors;
@@ -68,6 +69,9 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
             d.Initialize();
         }
 
+        var rolloutLogger = Options.LogFactory?.CreateLogger<ProjectionRollouts>() ?? Options.DotNetLogger ?? NullLogger.Instance;
+        findPriorVersions(rolloutLogger);
+
         StorageFeatures.PostProcessConfiguration();
         Events.Initialize(this);
         // #4294 Lens-1 Row 1: discovery is gated on an opt-out flag and consumes a
@@ -95,8 +99,7 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
             Options.Projections.AttachLogging(Options.LogFactory);
         }
 
-        _projectionRollouts = ProjectionRollouts.For(this, new ProjectionRolloutStorage(Options),
-            Options.LogFactory?.CreateLogger<ProjectionRollouts>() ?? Options.DotNetLogger ?? NullLogger.Instance);
+        _projectionRollouts = ProjectionRollouts.For(this, new ProjectionRolloutStorage(Options), rolloutLogger);
         Options.Projections.EventStore = this;
 
         Advanced = new AdvancedOperations(this);
@@ -127,6 +130,23 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         // moved its identity and left its subject on "main". An ancillary store still overrides this in
         // SecondaryStoreConfig.Build, which resolves its marker type rather than the name (#5039).
         Subject = Internal.StoreSubject.For(Options.StoreName);
+    }
+
+    // marten#6420: KeepPriorVersion() without a number. The number decides which tables there are, so it has to be known
+    // before any storage is configured, and there is no asynchronous way into a constructor. Nothing is read for a store
+    // without such a projection. What goes wrong here is thrown when the store starts
+    private void findPriorVersions(ILogger logger)
+    {
+        if (!Options.Projections.All.Any(x => x.KeepsServedVersion)) return;
+
+        if (DynamicCodeBuilder.WithinCodegenCommand)
+        {
+            Options.Projections.SkipPriorVersions("The code generation command doesn't look into a database.");
+            return;
+        }
+
+        Task.Run(() => Options.Projections.FindPriorVersionsAsync(new ProjectionRolloutStorage(Options),
+            () => ((IEventStore)this).AllDatabases(), logger)).GetAwaiter().GetResult();
     }
 
     /// <summary>

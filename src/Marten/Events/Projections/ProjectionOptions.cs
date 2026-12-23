@@ -37,7 +37,7 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     /// <summary>
     ///     #6420: whether the rollout state of any projection or subscription of this store is ever stored.
     /// </summary>
-    internal bool UsesRollouts => HasAnyWaitingForRelease() || All.Any(x => x.PriorVersion != null);
+    internal bool UsesRollouts => HasAnyWaitingForRelease() || KeepsAnyPriorVersion();
 
     /// <summary>
     ///     Register session listeners that will ONLY be applied within the asynchronous daemon updates.

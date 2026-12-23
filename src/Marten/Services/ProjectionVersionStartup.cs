@@ -44,7 +44,7 @@ internal class ProjectionVersionStartup<T>: IHostedService where T : IDocumentSt
         }
         catch (Exception e) when (store == null || (e is not (ProjectionVersionNotServedException
                                       or InvalidProjectionException or OperationCanceledException)
-                                  && !store.Options.Projections.KeptProjections().Any()))
+                                  && !store.Options.Projections.KeepsAnyPriorVersion()))
         {
             // With two versions of a projection it has to be known which one to serve, and a guess could be wrong for as
             // long as the process lives.
