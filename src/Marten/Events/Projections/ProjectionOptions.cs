@@ -37,7 +37,7 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     /// <summary>
     ///     #6420: whether the rollout state of any projection or subscription of this store is ever stored.
     /// </summary>
-    internal bool UsesRollouts => AllShards().Any(x => x.Options.WaitsForRelease);
+    internal bool UsesRollouts => AllShards().Any(x => x.Options.WaitsForRelease || x.PriorVersion != null);
 
     /// <summary>
     ///     Register session listeners that will ONLY be applied within the asynchronous daemon updates.
@@ -682,8 +682,7 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         {
             if (source is IAggregateProjection { PriorVersion: { } prior } aggregate)
             {
-                yield return new KeptProjection(source.Name, source.Version, prior, aggregate.AggregateType,
-                    source.Options);
+                yield return new KeptProjection(source.Name, source.Version, prior, [aggregate.AggregateType]);
             }
         }
     }
@@ -693,13 +692,15 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     /// </summary>
     internal void AssertPriorVersionsCanBeKept()
     {
-        var messages = KeptProjections()
+        var kept = KeptProjections().SelectMany(x => x.DocumentTypes.Select(type => (x.Name, x.Version, x.PriorVersion, DocumentType: type)))
+            .ToArray();
+        var messages = kept
             .Where(x => _options.CustomProjectionStorageProviders.ContainsKey(x.DocumentType))
             .Select(x =>
                 $"Projection '{x.Name}' keeps prior version {x.PriorVersion}, but {x.DocumentType.FullNameInCode()} is stored outside of the document tables of Marten. KeepPriorVersion() is not supported there.")
             // The mapping of a document that is asked for before its projection is registered has one table, and both
             // versions would write to it
-            .Concat(KeptProjections()
+            .Concat(kept
                 .Where(x => _options.Storage.IsMappedWithoutNewVersion(x.DocumentType))
                 .Select(x =>
                     $"Projection '{x.Name}' keeps prior version {x.PriorVersion}, but the storage of {x.DocumentType.FullNameInCode()} was configured before the projection was registered, so it has no table for version {x.Version}. Register the projection first, before for example a vector index on its document."))

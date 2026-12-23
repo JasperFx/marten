@@ -14,8 +14,8 @@ using JasperFx.Events.Projections;
 namespace Marten.Services;
 
 /// <summary>
-///     marten#6420: runs before the application accepts traffic, so that a release that dropped the version of a projection
-///     that is still being served does not start. See <see cref="Events.Projections.ProjectionVersionSets.StartAsync" />.
+///     marten#6420: runs before the application accepts traffic, so that a release that does not fit the version of a
+///     projection that is served here does not start. See <see cref="Events.Projections.ProjectionVersionSets.StartAsync" />.
 /// </summary>
 internal class ProjectionVersionStartup<T>: IHostedService where T : IDocumentStore
 {
@@ -42,9 +42,12 @@ internal class ProjectionVersionStartup<T>: IHostedService where T : IDocumentSt
             store = _services.GetRequiredService<T>().As<DocumentStore>();
             await store.ProjectionVersions.StartAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (store == null || e is not (PriorProjectionVersionRemovedException
-                                      or InvalidProjectionException or OperationCanceledException))
+        catch (Exception e) when (store == null || (e is not (ProjectionVersionNotServedException
+                                      or InvalidProjectionException or OperationCanceledException)
+                                  && !store.Options.Projections.KeptProjections().Any()))
         {
+            // With two versions of a projection it has to be known which one to serve, and a guess could be wrong for as
+            // long as the process lives.
             // Not a reason to keep an application from starting that did not need the store or its database for it before
             _logger.LogWarning(e,
                 "Could not compare the registered projection versions with the ones in the database");
@@ -67,6 +70,6 @@ internal sealed class ProjectionVersionStartup: ProjectionVersionStartup<IDocume
     protected override bool HasVersionedAggregates()
     {
         return Services.GetRequiredService<StoreOptions>().Projections.All
-            .Any(x => x is IAggregateProjection { Version: > 1, Lifecycle: ProjectionLifecycle.Async });
+            .Any(Events.Projections.ProjectionVersionSets.IsVersioned);
     }
 }

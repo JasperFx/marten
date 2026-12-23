@@ -1044,14 +1044,16 @@ select count(*) from {Options.Events.DatabaseSchemaName}.mt_streams;
             await conn.OpenAsync(token).ConfigureAwait(false);
 
             await using var command = conn.CreateCommand(
-                    $"select name, last_seq_id from {Options.EventGraph.ProgressionTable} where starts_with(name, :prefix)")
+                    
+                    // As json, because a database that was not migrated yet has no such columns, and no such rights
+                    $"select name, coalesce(last_seq_id, 0), (to_jsonb(p) ->> 'side_effect_epoch')::bigint, (to_jsonb(p) ->> 'side_effects_after')::bigint from {Options.EventGraph.ProgressionTable} as p where starts_with(name, :prefix)")
                 .With("prefix", projectionName + ":", NpgsqlDbType.Varchar);
             await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
                 if (ShardName.TryParse(reader.GetString(0), out var name))
                 {
-                    positions.Add(new ProjectionPosition(name!, reader.GetInt64(1)));
+                    positions.Add(readPosition(name!, reader));
                 }
             }
         }
@@ -1066,6 +1068,74 @@ select count(*) from {Options.Events.DatabaseSchemaName}.mt_streams;
         }
 
         return positions;
+    }
+
+    private static ProjectionPosition readPosition(ShardName name, DbDataReader reader)
+        => new(name, reader.GetInt64(1))
+        {
+            SideEffects = reader.IsDBNull(2)
+                ? null
+                : new SideEffectRight(reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetInt64(3))
+        };
+
+    /// <summary>
+    /// #6420: hand the side effects of a shard over from one version of its projection to another. A page of either of them that is
+    /// not committed yet either waits for this and is refused, or was first and is counted in.
+    /// </summary>
+    public async Task<bool> TryMoveSideEffectsAsync(SideEffectMove move, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(move);
+        await EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
+
+        var table = Options.EventGraph.ProgressionTable;
+        await using var conn = CreateConnection();
+        await conn.OpenAsync(token).ConfigureAwait(false);
+        await using var tx = await conn.BeginTransactionAsync(token).ConfigureAwait(false);
+
+        // Two nodes may try the same move, so both take the rows in the same order
+        string[] names = [move.From.Identity, move.To.Identity];
+        await using (var insert = conn.CreateCommand(
+                             $"insert into {table} (name, last_seq_id) select name, 0 from unnest(:names) as name order by name on conflict (name) do nothing")
+                         .With("names", names, NpgsqlDbType.Array | NpgsqlDbType.Varchar))
+        {
+            insert.Transaction = tx;
+            await insert.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+
+        var positions = new Dictionary<string, ProjectionPosition>();
+        await using (var select = conn.CreateCommand(
+                             $"select name, coalesce(last_seq_id, 0), side_effect_epoch, side_effects_after from {table} where name = any(:names) order by name for update")
+                         .With("names", names, NpgsqlDbType.Array | NpgsqlDbType.Varchar))
+        {
+            select.Transaction = tx;
+            await using var reader = await select.ExecuteReaderAsync(token).ConfigureAwait(false);
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                var identity = reader.GetString(0);
+                positions[identity] = readPosition(identity == move.From.Identity ? move.From : move.To, reader);
+            }
+        }
+
+        if (positions.Count < 2 || move.Apply(positions[names[0]], positions[names[1]]) is not { } result)
+        {
+            await tx.RollbackAsync(token).ConfigureAwait(false);
+            return false;
+        }
+
+        foreach (var position in new[] { result.From, result.To })
+        {
+            await using var update = conn.CreateCommand(
+                    $"update {table} set last_seq_id = :position, side_effect_position = :position, side_effect_epoch = :epoch, side_effects_after = :after where name = :name")
+                .With("position", position.Sequence, NpgsqlDbType.Bigint)
+                .With("epoch", position.SideEffects!.Epoch, NpgsqlDbType.Bigint)
+                .With("after", (object?)position.SideEffects.After ?? DBNull.Value, NpgsqlDbType.Bigint)
+                .With("name", position.Name.Identity, NpgsqlDbType.Varchar);
+            update.Transaction = tx;
+            await update.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(token).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>

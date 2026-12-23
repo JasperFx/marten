@@ -34,14 +34,8 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
 
     public async ValueTask RecordProgress(EventRange range)
     {
-        if (range.SequenceFloor == 0)
-        {
-            await _batch.Queue.PostAsync(new InsertProjectionProgress(((IMartenSession)_session).Options.EventGraph, range)).ConfigureAwait(false);
-        }
-        else
-        {
-            await _batch.Queue.PostAsync(new UpdateProjectionProgress(((IMartenSession)_session).Options.EventGraph, range)).ConfigureAwait(false);
-        }
+        await _batch.Queue.PostAsync(range.BuildProgressionOperation(((IMartenSession)_session).Options.EventGraph))
+            .ConfigureAwait(false);
     }
 
     // marten#6003: the parked row and the slice index rows ride the batch, so they commit with its progression

@@ -48,15 +48,15 @@ public class removing_the_prior_version: KeepPriorVersionContext
     {
         await startRelease2();
 
-        var e = await Should.ThrowAsync<PriorProjectionVersionRemovedException>(() => startHost(version2Alone));
+        var e = await Should.ThrowAsync<ProjectionVersionNotServedException>(() => startHost(version2Alone));
         e.ProjectionName.ShouldBe("Tally");
         e.Version.ShouldBe(2u);
-        e.PriorVersion.ShouldBe(1u);
+        e.ServedVersion.ShouldBe(1u);
         e.Message.ShouldContain("Put KeepPriorVersion(1) back");
 
         // Without a host the daemon is what starts
         NextRelease(version2Alone);
-        await Should.ThrowAsync<PriorProjectionVersionRemovedException>(async () => await theStore.BuildProjectionDaemonAsync());
+        await Should.ThrowAsync<ProjectionVersionNotServedException>(async () => await theStore.BuildProjectionDaemonAsync());
     }
 
     [Fact]
@@ -97,6 +97,14 @@ public class removing_the_prior_version: KeepPriorVersionContext
     {
         await startRelease2();
 
+        // Not without saying so, because version 2 may be hours on its way
+        (await Should.ThrowAsync<ProjectionVersionNotServedException>(() => startHost(opts => opts.Projections.Add(
+                new TallyProjection("release 3") { Version = 3 }.Keeping(1), ProjectionLifecycle.Async)))).Message
+            .ShouldContain("projections abandon Tally --version 2");
+
+        Release2();
+        (await theStore.Advanced.ProjectionRollouts.AbandonAsync("Tally")).ShouldBeTrue();
+
         // Keeps what is served
         using (var host = await startHost(opts => opts.Projections.Add(
                    new TallyProjection("release 3") { Version = 3 }.Keeping(1), ProjectionLifecycle.Async)))
@@ -105,7 +113,7 @@ public class removing_the_prior_version: KeepPriorVersionContext
         }
 
         // Keeps what is not
-        await Should.ThrowAsync<PriorProjectionVersionRemovedException>(() => startHost(opts => opts.Projections.Add(
+        await Should.ThrowAsync<ProjectionVersionNotServedException>(() => startHost(opts => opts.Projections.Add(
             new TallyProjection("release 4") { Version = 4 }.Keeping(3), ProjectionLifecycle.Async)));
     }
 

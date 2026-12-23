@@ -180,9 +180,9 @@ public sealed class SessionOptions
 
         var innerConnectionLifetime = buildConnectionLifetime(store, mode);
 
+        VersionSet ??= store.ProjectionVersions.Select(_projectionVersions ?? []);
         if (_projectionVersions is { Count: > 0 })
         {
-            VersionSet = store.ProjectionVersions.Select(_projectionVersions);
             if (VersionSet != null)
             {
                 innerConnectionLifetime = new ProjectionVersionCheckingLifetime(innerConnectionLifetime,
@@ -313,9 +313,10 @@ public sealed class SessionOptions
 
         assertResolvedTenantIsAllowed(store);
 
+        await store.ProjectionVersions.EnsureStartedAsync(token).ConfigureAwait(false);
+        VersionSet ??= store.ProjectionVersions.Select(_projectionVersions ?? []);
         if (_projectionVersions is { Count: > 0 })
         {
-            VersionSet = store.ProjectionVersions.Select(_projectionVersions);
             if (VersionSet != null)
             {
                 await store.ProjectionVersions.AssertReadyAsync(VersionSet, token).ConfigureAwait(false);

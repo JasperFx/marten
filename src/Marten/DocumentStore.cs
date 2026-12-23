@@ -104,7 +104,7 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         Diagnostics = new Diagnostics(this);
 
         _compiledQueries = new CompiledQueryCollections(this);
-        ProjectionVersions = new ProjectionVersionSets(this);
+        ProjectionVersions = new ProjectionVersionSets(this, _projectionRollouts);
 
         warnIfAsyncDaemonIsDisabledWithAsyncProjections();
 
@@ -148,15 +148,20 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 
     public virtual void Dispose()
     {
+        // marten#6420: only does something for a store with two versions of a projection
+        Task.Run(() => _projectionRollouts.StopWatchingAsync()).Wait(TimeSpan.FromSeconds(5));
         (dataSourceFactory as IDisposable)?.SafeDispose();
         (Options.Events as IDisposable)?.SafeDispose();
         Tenancy.Dispose();
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
-        return DisposableExtensions
-            .MaybeDisposeAllAsync<object>([dataSourceFactory, Options.Events, Tenancy]);
+        // marten#6420: before the databases go, because it tells the others that this process is gone
+        await _projectionRollouts.DisposeAsync().ConfigureAwait(false);
+
+        await DisposableExtensions
+            .MaybeDisposeAllAsync<object>([dataSourceFactory, Options.Events, Tenancy]).ConfigureAwait(false);
     }
 
     public AdvancedOperations Advanced { get; }
@@ -668,7 +673,6 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 
         // marten#6420: done already for a store that was started by its host
         await ProjectionVersions.StartAsync(CancellationToken.None).ConfigureAwait(false);
-        await ProjectionVersions.RecordAsync(database, CancellationToken.None).ConfigureAwait(false);
 
         return database.As<MartenDatabase>().StartProjectionDaemon(this, logger);
     }
@@ -683,7 +687,6 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 
         // marten#6420: done already for a store that was started by its host
         await ProjectionVersions.StartAsync(CancellationToken.None).ConfigureAwait(false);
-        await ProjectionVersions.RecordAsync(database, CancellationToken.None).ConfigureAwait(false);
 
         return database.As<MartenDatabase>().StartProjectionDaemon(this, logger);
     }

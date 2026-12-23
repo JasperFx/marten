@@ -32,6 +32,25 @@ internal class UpdateProjectionProgress: IStorageOperation, AssertsOnCallback, N
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
+        // marten#6420: of two versions of a projection, only one performs the side effects. The other one may have got
+        // that right since this agent started, and then nothing of this page may be committed.
+        if (Range.SideEffects() is { } sideEffects)
+        {
+            var fenced = builder.AppendWithParameters(
+                $"update {_events.ProgressionTable} set last_seq_id = ?, side_effect_position = case when side_effect_epoch is null then null else ?::bigint end, last_updated = transaction_timestamp() where name = ? and last_seq_id = ? and side_effect_epoch is not distinct from ?");
+            fenced[0].Value = Range.SequenceCeiling;
+            fenced[0].NpgsqlDbType = NpgsqlDbType.Bigint;
+            fenced[1].Value = Range.SequenceCeiling;
+            fenced[1].NpgsqlDbType = NpgsqlDbType.Bigint;
+            fenced[2].Value = Range.ShardName.Identity;
+            fenced[2].NpgsqlDbType = NpgsqlDbType.Varchar;
+            fenced[3].Value = Range.SequenceFloor;
+            fenced[3].NpgsqlDbType = NpgsqlDbType.Bigint;
+            fenced[4].Value = (object?)sideEffects.Epoch ?? DBNull.Value;
+            fenced[4].NpgsqlDbType = NpgsqlDbType.Bigint;
+            return;
+        }
+
         // #4596 Session 3: per-tenant progression keying flows naturally
         // through ShardName.Identity — per-tenant shards (Phase 2) get a
         // distinct Identity per (projection, shardKey, tenant) so the same

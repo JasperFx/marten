@@ -4,8 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using ImTools;
 using JasperFx.Core;
-using JasperFx.Events.Aggregation;
-using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using Marten.Internal;
 
@@ -24,7 +22,7 @@ internal sealed class ProjectionVersionSet
         _store = store;
         Projections = projections;
         var providers = new NewProjectionVersionProviders(store.Options,
-            projections.Select(x => x.DocumentType).ToHashSet());
+            projections.SelectMany(x => x.DocumentTypes).ToHashSet());
         Providers = providers;
         Schema = new NewProjectionVersionSchema(store.Options, providers);
         CompiledQueries = new CompiledQueryCollections(store);
@@ -47,7 +45,7 @@ internal sealed class ProjectionVersionSet
     /// </summary>
     public ShardName[]? ShardsPublishing(Type documentType)
     {
-        var projection = Projections.FirstOrDefault(x => x.DocumentType.IsAssignableFrom(documentType));
+        var projection = Projections.FirstOrDefault(x => x.DocumentTypes.Any(type => type.IsAssignableFrom(documentType)));
         return projection == null
             ? null
             : _store.Options.Projections.AllShards()
@@ -63,4 +61,8 @@ internal sealed class ProjectionVersionSet
 /// <summary>
 ///     marten#6420: a projection whose code keeps the prior version next to the version it is moving to.
 /// </summary>
-internal sealed record KeptProjection(string Name, uint Version, uint PriorVersion, Type DocumentType, AsyncOptions Options);
+/// <param name="Name"></param>
+/// <param name="Version">The version the code is moving to</param>
+/// <param name="PriorVersion">The version that is served meanwhile</param>
+/// <param name="DocumentTypes">Every document that has a table for each of the two versions</param>
+internal sealed record KeptProjection(string Name, uint Version, uint PriorVersion, IReadOnlyList<Type> DocumentTypes);

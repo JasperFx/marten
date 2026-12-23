@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -272,7 +273,9 @@ public class rebuilding_with_a_kept_prior_version: KeepPriorVersionContext
         Release1();
         await Append(_stream, new Counted(1));
         await CatchUp();
-        Release2();
+        var projection = new FailingTallyProjection { Version = 2 };
+        projection.KeepPriorVersion(1);
+        NextRelease(opts => opts.Projections.Add(projection, ProjectionLifecycle.Async));
         await CatchUp();
 
         await using (var session = theStore.QuerySession(Reading(ProjectionVersionSelector.New("Tally"))))
@@ -280,27 +283,37 @@ public class rebuilding_with_a_kept_prior_version: KeepPriorVersionContext
             await session.LoadAsync<Tally>(_stream);
         }
 
-        (await caughtUp()).ShouldBe(true);
+        // A rebuild that gets nowhere
+        projection.Fails = true;
+        using (var daemon = await theStore.BuildProjectionDaemonAsync())
+        {
+            await Should.ThrowAsync<Exception>(() => daemon.RebuildProjectionAsync("Tally", CancellationToken.None));
+        }
 
-        // As far as a rebuild gets before its replay
-        await ((IEventStore<IDocumentOperations, IQuerySession>)theStore).TeardownExistingProjectionStateAsync(
-            (IEventDatabase)theStore.Storage.Database, "Tally", CancellationToken.None);
-
-        (await caughtUp()).ShouldBe(false);
         await using (var session = theStore.QuerySession(Reading(ProjectionVersionSelector.New("Tally"))))
         {
             await Should.ThrowAsync<ProjectionVersionNotReadyException>(() => session.LoadAsync<Tally>(_stream));
         }
 
+        projection.Fails = false;
         await CatchUp();
         await using (var session = theStore.QuerySession(Reading(ProjectionVersionSelector.New("Tally"))))
         {
             (await session.LoadAsync<Tally>(_stream)).Total.ShouldBe(1);
         }
-
-        async Task<bool> caughtUp() => (bool)await Scalar(
-            $"select caught_up_at is not null from {SchemaName}.mt_kept_projection_versions where projection_name = 'Tally' and version = 2");
     }
+}
+
+public partial class FailingTallyProjection: SingleStreamProjection<Tally, Guid>
+{
+    public FailingTallyProjection() => Name = "Tally";
+
+    public bool Fails { get; set; }
+
+    public override Tally Evolve(Tally snapshot, Guid id, IEvent e)
+        => Fails
+            ? throw new InvalidOperationException("not today")
+            : new Tally { Id = id, Total = (snapshot?.Total ?? 0) + ((Counted)e.Data).Amount };
 }
 
 /// <summary>
@@ -349,7 +362,12 @@ public class the_store_around_two_versions: KeepPriorVersionContext
     [Fact]
     public async Task waiting_for_the_version_the_session_reads()
     {
-        await startRelease2();
+        // Version 1 follows version 2, until it is clear that version 2 stands still
+        await startRelease2(opts =>
+        {
+            opts.Projections.VersionComparisonTime = 100.Milliseconds();
+            opts.Projections.VersionTakeoverTime = 1.Seconds();
+        });
 
         using var daemon = await theStore.BuildProjectionDaemonAsync();
         await daemon.StartAllAsync();
@@ -421,7 +439,7 @@ public class the_store_around_two_versions: KeepPriorVersionContext
         await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
 
         (await List($"select tablename from pg_tables where schemaname = '{SchemaName}'"))
-            .ShouldNotContain("mt_kept_projection_versions");
+            .Where(x => x.StartsWith("mt_doc_tally")).ShouldBe(["mt_doc_tally_2"]);
         theStore.Options.Projections.KeptProjections().ShouldBeEmpty();
     }
 }
@@ -466,7 +484,7 @@ public class an_ancillary_store_with_two_versions: KeepPriorVersionContext
             await host.StopAsync();
         }
 
-        await Should.ThrowAsync<PriorProjectionVersionRemovedException>(() =>
+        await Should.ThrowAsync<ProjectionVersionNotServedException>(() =>
             start(new TallyProjection("release 3") { Version = 2 }));
     }
 
@@ -540,6 +558,7 @@ public class a_projection_with_services_and_two_versions: KeepPriorVersionContex
             (await session.LoadAsync<Tally>(stream)).WrittenBy.ShouldBe("release 1");
         }
 
+        await UntilReady(store, "ServedTally", 2);
         await using (var session = store.QuerySession(Reading(ProjectionVersionSelector.New("ServedTally"))))
         {
             (await session.LoadAsync<Tally>(stream)).WrittenBy.ShouldBe("release 2");
@@ -631,10 +650,11 @@ public class two_versions_in_several_databases: IAsyncLifetime
         await using (var conn = new NpgsqlConnection(ConnectionSource.ConnectionString))
         {
             await conn.OpenAsync();
-            await conn.CreateCommand("drop database kept_two with (force)").ExecuteNonQueryAsync();
+            await conn.CreateCommand("drop database if exists kept_two with (force)").ExecuteNonQueryAsync();
         }
 
-        await new ProjectionVersionSets(store).StartAsync(CancellationToken.None);
+        var rollouts = ProjectionRollouts.For(store, new ProjectionRolloutStorage(store.Options), NullLogger.Instance);
+        await new ProjectionVersionSets(store, rollouts).StartAsync(CancellationToken.None);
         await host.StopAsync();
     }
 
@@ -665,9 +685,9 @@ public class two_versions_in_several_databases: IAsyncLifetime
                 read(store, "kept_one", _stream, ProjectionVersionSelector.New("Tally")));
 
             // Dropping version 1 would leave the second database without data
-            (await Should.ThrowAsync<PriorProjectionVersionRemovedException>(() =>
+            (await Should.ThrowAsync<ProjectionVersionNotServedException>(() =>
                     start(new TallyProjection("release 3") { Version = 2 })))
-                .Message.ShouldContain("kept_two");
+                .ServedVersion.ShouldBe(1u);
 
             await catchUp(store, "kept_two");
             (await read(store, "kept_one", _stream, ProjectionVersionSelector.New("Tally"))).ShouldBe("release 2");

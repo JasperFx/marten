@@ -106,6 +106,27 @@ public abstract class KeepPriorVersionContext: OneOffConfigurationsContext
         await daemon.CatchUpAsync(CancellationToken.None);
     }
 
+    /// <summary>
+    ///     A daemon that runs reports how far it is a moment later
+    /// </summary>
+    protected static Task UntilReady(IDocumentStore store, string projection, uint version) =>
+        Until(store, projection, version, ProjectionRolloutState.CaughtUp, ProjectionRolloutState.Promoted,
+            ProjectionRolloutState.Retired);
+
+    protected static async Task Until(IDocumentStore store, string projection, uint version,
+        params ProjectionRolloutState[] states)
+    {
+        ProjectionRolloutState? state = null;
+        for (var i = 0; i < 400; i++)
+        {
+            state = await store.Advanced.ProjectionRollouts.FetchStateAsync(projection, version);
+            if (state.HasValue && states.Contains(state.Value)) return;
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException($"Version {version} of {projection} is still {state}");
+    }
+
     protected static SessionOptions Reading(params ProjectionVersionSelector[] versions)
     {
         var options = new SessionOptions { Tracking = DocumentTracking.None };
