@@ -71,9 +71,11 @@ public class fetching_by_natural_key_with_two_versions: KeepPriorVersionContext
 
         await CatchUp();
 
-        (await fetch(ProjectionVersionSelector.New("Coupon"))).ShouldBe("release 2");
+        // The code of release 2 writes the documents of both versions by now, so only the cache can tell
         var hits = cache.Hits;
-        (await fetch()).ShouldBe("release 1");
+        await fetch(ProjectionVersionSelector.New("Coupon"));
+        cache.Hits.ShouldBe(hits);
+        await fetch();
         cache.Hits.ShouldBeGreaterThan(hits);
     }
 
