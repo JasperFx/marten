@@ -46,6 +46,12 @@ public partial class TallyProjection: SingleStreamProjection<Tally, Guid>
         return this;
     }
 
+    public TallyProjection KeepingWhicheverIsServed()
+    {
+        KeepPriorVersion();
+        return this;
+    }
+
     public override Tally Evolve(Tally snapshot, Guid id, IEvent e)
     {
         snapshot ??= new Tally { Id = id };

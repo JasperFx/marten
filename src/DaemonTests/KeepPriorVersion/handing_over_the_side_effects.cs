@@ -24,6 +24,11 @@ namespace DaemonTests.KeepPriorVersion;
 /// </summary>
 public partial class LedgerProjection: SingleStreamProjection<Tally, Guid>
 {
+    /// <summary>
+    ///     Instead of the number of a prior version: KeepPriorVersion() without one
+    /// </summary>
+    public const uint WhicheverIsServed = uint.MaxValue;
+
     private readonly string _schema;
 
     public LedgerProjection(string schema, uint version, uint? prior)
@@ -31,7 +36,8 @@ public partial class LedgerProjection: SingleStreamProjection<Tally, Guid>
         _schema = schema;
         Name = "Ledger";
         Version = version;
-        if (prior.HasValue) KeepPriorVersion(prior.Value);
+        if (prior == WhicheverIsServed) KeepPriorVersion();
+        else if (prior.HasValue) KeepPriorVersion(prior.Value);
     }
 
     public override Tally Evolve(Tally snapshot, Guid id, IEvent e)

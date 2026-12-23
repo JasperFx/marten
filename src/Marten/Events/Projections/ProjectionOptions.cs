@@ -38,7 +38,7 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     /// <summary>
     ///     #6420: whether the rollout state of any projection or subscription of this store is ever stored.
     /// </summary>
-    internal bool UsesRollouts => HasAnyWaitingForRelease() || All.Any(x => x.PriorVersion != null);
+    internal bool UsesRollouts => HasAnyWaitingForRelease() || KeepsAnyPriorVersion();
 
     /// <summary>
     ///     Register session listeners that will ONLY be applied within the asynchronous daemon updates.
@@ -778,7 +778,7 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
             messages.AddRange(kept.DocumentTypes
                 .Where(x => _options.Storage.IsMappedWithoutVersions(x))
                 .Select(x =>
-                    $"{subject} the storage of {x.FullNameInCode()} was configured before the projection was registered, so it has no table for version {kept.Version}. Register the projection first, before for example a vector index on its document."));
+                    $"{subject} the storage of {x.FullNameInCode()} was configured before the projection was registered, so it has no table for version {kept.Version}. Register the projection first."));
         }
 
         foreach (var composite in All.OfType<CompositeProjection>().Where(x => x.PriorVersion.HasValue))

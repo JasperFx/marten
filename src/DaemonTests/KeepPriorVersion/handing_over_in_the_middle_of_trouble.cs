@@ -30,8 +30,11 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
 
     private const string ApplicationName = "marten-handover-node";
 
-    private static void asNode(StoreOptions opts) =>
+    private static Action<StoreOptions> asNode(int release) => opts =>
+    {
         opts.Connection(ConnectionSource.ConnectionString + $";Application Name={ApplicationName}");
+        opts.Projections.ReleaseName = $"release {release}";
+    };
 
     // So that there is nearly always a page on its way when something happens
     protected override TimeSpan PageTakes => 30.Milliseconds();
@@ -58,13 +61,21 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
 
     // The releases in the order they are deployed. Each one runs next to the one before it, and sometimes that one comes
     // back
-    private static readonly (uint Version, uint? Prior)[] releases = [(1, null), (2, 1), (2, null), (3, 2), (3, null)];
+    private (uint Version, uint? Prior)[] releases = [(1, null), (2, 1), (2, null), (3, 2), (3, null)];
+
+    // The same line of code in every release
+    private static readonly (uint Version, uint? Prior)[] withoutNumbers =
+    [
+        (1, LedgerProjection.WhicheverIsServed), (2, LedgerProjection.WhicheverIsServed),
+        (2, LedgerProjection.WhicheverIsServed), (3, LedgerProjection.WhicheverIsServed),
+        (3, LedgerProjection.WhicheverIsServed)
+    ];
 
     private readonly List<(int Release, DocumentStore Node, IProjectionDaemon Daemon)> _running = new();
 
     private async Task start(int release)
     {
-        var node = Node(releases[release].Version, releases[release].Prior, asNode);
+        var node = Node(releases[release].Version, releases[release].Prior, asNode(release));
         try
         {
             _running.Add((release, node, await Run(node)));
@@ -122,7 +133,19 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public async Task every_event_gets_its_side_effects_exactly_once(int seed)
+    public Task every_event_gets_its_side_effects_exactly_once(int seed) => runAsync(seed);
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public Task also_without_a_number(int seed)
+    {
+        releases = withoutNumbers;
+        return runAsync(seed);
+    }
+
+    private async Task runAsync(int seed)
     {
         var log = new List<string>();
         try

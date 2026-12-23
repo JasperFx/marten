@@ -55,6 +55,31 @@ public partial class InvoiceSummaryProjection: SingleStreamProjection<InvoiceSum
 
 #endregion
 
+#region sample_keep_prior_version_without_number
+
+public partial class InvoiceTotalProjection: SingleStreamProjection<InvoiceSummary, Guid>
+{
+    public InvoiceTotalProjection()
+    {
+        Name = "InvoiceTotal";
+
+        // Raise this whenever the documents have to be built again
+        Version = 3;
+
+        // Everybody keeps reading the version that is served now, for as long as that takes
+        KeepPriorVersion();
+    }
+
+    public override InvoiceSummary Evolve(InvoiceSummary snapshot, Guid id, IEvent e)
+    {
+        snapshot ??= new InvoiceSummary { Id = id };
+        if (e.Data is InvoiceSent sent) snapshot.Open += sent.Amount;
+        return snapshot;
+    }
+}
+
+#endregion
+
 public static class KeepPriorVersionSamples
 {
     #region sample_reading_the_new_projection_version
