@@ -261,8 +261,8 @@ A dictionary member is stored as a JSON object. Marten translates `ContainsKey()
 `Contains()` or `Any()`, `Any()` over the entries, `Count`, and the indexer, in `Where()` and in `OrderBy()`.
 `SelectMany()` can flatten the keys or the values.
 
-A member declared as `IReadOnlyDictionary<TKey, TValue>` is translated the same way <Badge type="tip" text="10.8" />.
-Before 10.8 most of these operators threw for such a member, and the indexer matched no documents:
+A member declared as `IReadOnlyDictionary<TKey, TValue>` is translated the same way <Badge type="tip" text="10.7" />.
+Before 10.7 most of these operators threw for such a member, and the indexer matched no documents:
 
 <!-- snippet: sample_querying_dictionaries -->
 <a id='snippet-sample_querying_dictionaries'></a>

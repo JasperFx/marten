@@ -26,8 +26,8 @@ The available columns for document storage are:
 | `tenant_id`        | The identifier of the owning tenant if multi-tenancy is configured for this document.             | Yes, but only for multi-tenancy schemas                 |
 
 `session.MetadataForAsync(document)` reads these columns for one document. On a conjoined multi-tenanted document
-type it reads the row of the session's own tenant <Badge type="tip" text="10.8" />, so open the session for the tenant
-that owns the document. Before 10.8 it read by id alone, and with the same id in two tenants it could return the
+type it reads the row of the session's own tenant <Badge type="tip" text="10.7" />, so open the session for the tenant
+that owns the document. Before 10.7 it read by id alone, and with the same id in two tenants it could return the
 other tenant's row.
 
 ## Correlation Id, Causation Id, Headers, and Last Modified By

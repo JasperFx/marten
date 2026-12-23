@@ -571,8 +571,8 @@ optimistic `last_seq_id` guard and only one of the two nodes can win it.
 
 Two copies of a shard that start together from no progression row race on the row's first insert instead, and the
 loser fails with PostgreSQL's duplicate key error (23505) on `mt_event_progression`. That is the same conflict, and
-since 10.8 <Badge type="tip" text="10.8" /> the daemon reports it the same way: `ShardFailureCategory.ProgressionOutOfOrder`
-and a **Stopped** shard. Before 10.8 it was reported as `Other` and the shard paused. A duplicate key on any other
+since 10.7 <Badge type="tip" text="10.7" /> the daemon reports it the same way: `ShardFailureCategory.ProgressionOutOfOrder`
+and a **Stopped** shard. Before 10.7 it was reported as `Other` and the shard paused. A duplicate key on any other
 table, such as a projected document's, is still the projection's failure and pauses the shard.
 
 ::: warning

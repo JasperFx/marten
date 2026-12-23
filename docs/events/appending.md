@@ -70,7 +70,7 @@ operations with minimal overhead. The improved performance comes at the cost of 
 information available at the time that inline projections are executed.
 
 Under `Quick`, the `mt_quick_append_events` function stamps `mt_events.timestamp` with the database's `now()`. Before
-10.8 it used `now() at time zone 'utc'`, which put the timestamp off by the session's UTC offset on a database or
+10.7 it used `now() at time zone 'utc'`, which put the timestamp off by the session's UTC offset on a database or
 connection whose `TimeZone` is not UTC: an hour early in Europe/Berlin in winter. The schema migration replaces the
 function. `QuickWithServerTimestamps` sends the timestamps from the client and was never affected.
 

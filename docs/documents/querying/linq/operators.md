@@ -604,7 +604,7 @@ var biggestFirst = await session.Query<Target>()
 When there is an ordering after the `Select()` as well, that one decides the order, and the ordering before the
 `Select()` breaks its ties.
 
-`Take()` and `Skip()` between the `GroupBy()` and the `Select()` page the groups <Badge type="tip" text="10.8" />:
+`Take()` and `Skip()` between the `GroupBy()` and the `Select()` page the groups <Badge type="tip" text="10.7" />:
 
 ```cs
 // The two biggest colors by total
@@ -616,7 +616,7 @@ var topTwo = await session.Query<Target>()
     .ToListAsync();
 ```
 
-Before 10.8 that paging was ignored. Once the groups are paged before the `Select()`, an `OrderBy()`, `Distinct()`,
+Before 10.7 that paging was ignored. Once the groups are paged before the `Select()`, an `OrderBy()`, `Distinct()`,
 `Take()` or `Skip()` after the `Select()` would have to work on the page, and Marten throws
 `BadLinqExpressionException` for it. Page after the `Select()` instead, or materialize the page first.
 
