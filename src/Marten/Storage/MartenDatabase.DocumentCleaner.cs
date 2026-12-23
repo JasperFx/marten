@@ -65,6 +65,8 @@ WHERE  s.sequence_name like 'mt_%' and s.sequence_schema = ANY(:schemas);";
             .Where(x => !x.Name.EqualsIgnoreCase(EventRangeMarkTable.Name))
             // #6420: and for which projection versions were released
             .Where(x => !x.Name.EqualsIgnoreCase(ProjectionRolloutTable.Name))
+            // #6420: and for the limits on how many of them build at the same time
+            .Where(x => !x.Name.EqualsIgnoreCase(ProjectionBuildSlotTable.Name))
             // GH-6396: the managed tenant registry is configuration too. Truncating it unregistered every
             // tenant of a partitioned store while their partitions stayed behind. Removing a tenant is
             // RemoveMartenManagedTenantsAsync's job; CompletelyRemoveAllAsync still drops the table.

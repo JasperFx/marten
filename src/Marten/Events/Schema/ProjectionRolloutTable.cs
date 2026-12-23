@@ -66,5 +66,6 @@ internal class ProjectionRolloutSchema: FeatureSchemaBase
     protected override IEnumerable<ISchemaObject> schemaObjects()
     {
         yield return new ProjectionRolloutTable(_options.EventGraph);
+        yield return new ProjectionBuildSlotTable(_options.EventGraph);
     }
 }

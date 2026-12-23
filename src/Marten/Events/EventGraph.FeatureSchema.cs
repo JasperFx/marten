@@ -153,6 +153,9 @@ public partial class EventGraph: IFeatureSchema
         // rebuild teardown and data resets like the floors
         yield return new ProjectionRolloutTable(this);
 
+        // #6420: how the nodes divide the building of new projection versions
+        yield return new ProjectionBuildSlotTable(this);
+
         // marten#6212 / jasperfx#1321: the plan and queue of a rebuild by identity. Storage only until that rebuild
         // is built; always created (#5309), and empty on a store that never rebuilds by identity
         yield return new RebuildPlanTable(this);

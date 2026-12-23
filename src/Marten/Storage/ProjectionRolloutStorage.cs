@@ -57,6 +57,16 @@ internal sealed class ProjectionRolloutStorage: IProjectionRolloutStorage
         } ?? throw new InvalidOperationException(
             "This store has no database yet, so there is no place for the rollout state of its projections");
 
+    /// <summary>
+    /// The home database, with the tables of this store in it. For what else is kept once for the whole store.
+    /// </summary>
+    internal async ValueTask<PostgresqlDatabase> FindReadyHomeAsync(CancellationToken token)
+    {
+        var home = await FindHomeAsync().ConfigureAwait(false);
+        await ensureStorageAsync(home, token).ConfigureAwait(false);
+        return home;
+    }
+
     /// <remarks>
     /// Creates nothing: a node reads this when it starts, and most stores have nothing in it. A missing table answers
     /// with nothing, because a schema that was not migrated yet can't hold a state either.

@@ -35,9 +35,11 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     private readonly StoreOptions _options;
 
     /// <summary>
-    ///     #6420: whether the rollout state of any projection or subscription of this store is ever stored.
+    ///     #6420: whether the rollout state of any projection or subscription of this store is ever stored, or how the
+    ///     nodes divide the building of new versions.
     /// </summary>
-    internal bool UsesRollouts => HasAnyWaitingForRelease() || All.Any(x => x.PriorVersion != null);
+    internal bool UsesRollouts => HasAnyWaitingForRelease() || MaxConcurrentBuildsPerDatabaseServer > 0 ||
+                                  All.Any(x => x.PriorVersion != null);
 
     /// <summary>
     ///     Register session listeners that will ONLY be applied within the asynchronous daemon updates.

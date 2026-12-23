@@ -56,6 +56,12 @@ public class AdvancedOperations
     public ProjectionRollouts ProjectionRollouts => ((IEventStore)_store).ProjectionRollouts!;
 
     /// <summary>
+    ///     Change how many shards may build a new version of a projection at the same time, for every node and without a
+    ///     restart (#6420). See <see cref="IProjectionBuildSlotStorage.SetLimitsAsync" />.
+    /// </summary>
+    public IProjectionBuildSlotStorage ProjectionBuildSlots => ((IEventStore)_store).ProjectionBuildSlots!;
+
+    /// <summary>
     ///     Mostly for testing support. Register a new IInitialData object
     ///     that would be called from ResetAllData() later.
     /// </summary>
