@@ -19,7 +19,7 @@ namespace Marten.EventStorage.QuickWithServerTimestamps;
 /// W4 #4415. Despite the name, the client sends the timestamps (from
 /// <see cref="IEvent.Timestamp"/>) — the function uses
 /// <c>timestamps[index]</c> when this mode is on, vs the default Quick
-/// path's server-side <c>now() at time zone 'utc'</c>. See
+/// path's server-side <c>now()</c> (#6418). See
 /// <c>QuickAppendEventFunction.WriteCreateStatement</c>.
 /// </para>
 /// </remarks>
