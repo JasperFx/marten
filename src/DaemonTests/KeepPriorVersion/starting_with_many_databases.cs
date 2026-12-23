@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Core;
 using JasperFx.Events.Projections;
@@ -15,7 +17,7 @@ namespace DaemonTests.KeepPriorVersion;
 
 /// <summary>
 ///     marten#6420: a process that starts, or that only reads, does the same small amount of work for any number of
-///     databases. PostgreSQL itself counts what reaches each of them.
+///     databases. PostgreSQL itself counts who connects to each of them, and Npgsql the commands this process sends.
 /// </summary>
 public class starting_with_many_databases: IAsyncLifetime
 {
@@ -70,31 +72,46 @@ public class starting_with_many_databases: IAsyncLifetime
         (await session.LoadAsync<Tally>(Guid.NewGuid())).ShouldBeNull();
     }
 
-    // Which databases anything connected to, and how many transactions there were in all of them
-    private static async Task<(int Databases, long Connections, long Transactions)> counted(Func<Task> action)
+    // Which databases anything connected to, and how many commands went to all of them. Not the transactions of
+    // PostgreSQL's own statistics: autovacuum has its share in those, and more of it with more databases.
+    private static async Task<(int Databases, long Connections, int Commands)> counted(Func<Task> action)
     {
         await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
         await conn.OpenAsync();
 
-        var before = await stats(conn);
-        await action();
+        var before = await sessions(conn);
+        var commands = 0;
+        using (var listener = new ActivityListener())
+        {
+            listener.ShouldListenTo = x => x.Name == "Npgsql";
+            listener.Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData;
+            listener.ActivityStopped = x =>
+            {
+                if (x.GetTagItem("db.query.text") != null && x.GetTagItem("db.namespace") is string name && name.StartsWith(Prefix))
+                {
+                    Interlocked.Increment(ref commands);
+                }
+            };
+            ActivitySource.AddActivityListener(listener);
+            await action();
+        }
 
         // A backend reports what it did once in a while, and when it ends
         await Task.Delay(1500);
         NpgsqlConnection.ClearAllPools();
         await Task.Delay(1000);
 
-        var after = await stats(conn);
-        var changes = after.Select(x => (Connections: x.Value.Item1 - before[x.Key].Item1, Transactions: x.Value.Item2 - before[x.Key].Item2)).ToArray();
-        return (changes.Count(x => x.Connections > 0), changes.Sum(x => x.Connections), changes.Sum(x => x.Transactions));
+        var after = await sessions(conn);
+        var changes = after.Select(x => x.Value - before[x.Key]).ToArray();
+        return (changes.Count(x => x > 0), changes.Sum(), commands);
     }
 
-    private static async Task<Dictionary<string, (long, long)>> stats(NpgsqlConnection conn)
+    private static async Task<Dictionary<string, long>> sessions(NpgsqlConnection conn)
     {
-        var found = new Dictionary<string, (long, long)>();
+        var found = new Dictionary<string, long>();
         await using var reader = await conn.CreateCommand(
-            $"select datname, sessions, xact_commit + xact_rollback from pg_stat_database where datname like '{Prefix}%'").ExecuteReaderAsync();
-        while (await reader.ReadAsync()) found[reader.GetString(0)] = (reader.GetInt64(1), reader.GetInt64(2));
+            $"select datname, sessions from pg_stat_database where datname like '{Prefix}%'").ExecuteReaderAsync();
+        while (await reader.ReadAsync()) found[reader.GetString(0)] = reader.GetInt64(1);
         return found;
     }
 
@@ -123,7 +140,7 @@ public class starting_with_many_databases: IAsyncLifetime
         _output.WriteLine($"{Many} databases, first process: {first}");
         first.Databases.ShouldBeLessThanOrEqualTo(9);
 
-        var transactions = new List<(long Start, long Running)>();
+        var commands = new List<(int Start, int Running)>();
 
         foreach (var databases in new[] { 1, Many })
         {
@@ -145,11 +162,12 @@ public class starting_with_many_databases: IAsyncLifetime
             });
             _output.WriteLine($"{databases} databases, start and 12 seconds of reading: {running}");
             running.Databases.ShouldBe(start.Databases);
-            transactions.Add((start.Transactions, running.Transactions));
+            commands.Add((start.Commands, running.Commands));
         }
 
-        // A round of the loop more or less
-        Math.Abs(transactions[0].Start - transactions[1].Start).ShouldBeLessThanOrEqualTo(10);
-        Math.Abs(transactions[0].Running - transactions[1].Running).ShouldBeLessThanOrEqualTo(20);
+        // Less than one for each database, also when the loop makes a round more or less
+        commands.ShouldAllBe(x => x.Start > 0 && x.Running > x.Start);
+        (commands[1].Start - commands[0].Start).ShouldBeLessThan(Many / 2);
+        (commands[1].Running - commands[0].Running).ShouldBeLessThan(Many / 2);
     }
 }
