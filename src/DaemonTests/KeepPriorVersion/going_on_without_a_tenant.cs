@@ -110,7 +110,10 @@ public class going_on_without_a_tenant: HandoverContext
         BreaksOn = null;
         var corrected = node(2);
         using var last = await Run(corrected);
-        await until(corrected, x => x.Exemptions.Count == 0);
+        for (var i = 0; i < 300 && (await corrected.Advanced.ProjectionRollouts.AllAsync(token)).Count > 0; i++) await Task.Delay(100, token);
+
+        // Nothing is left to say about this version
+        (await corrected.Advanced.ProjectionRollouts.AllAsync(token)).ShouldBeEmpty();
         await EveryEventHadItsSideEffectsOnce();
         (await read(corrected, Stuck)).ShouldBe(124);
         (await Numbers($"select seq from {Schema}.ledger where tenant = '{Stuck}' and version = 2")).Length.ShouldBe(5);
