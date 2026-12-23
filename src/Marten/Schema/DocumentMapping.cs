@@ -290,6 +290,26 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
     internal bool SkipSchemaGeneration { get; set; }
 
     /// <summary>
+    ///     marten#6420: for the documents of a projection that keeps its prior version, the mapping of the version its
+    ///     code is moving to, with a table of its own. This mapping is the prior version's then. Null otherwise.
+    /// </summary>
+    internal DocumentMapping? NewVersion { get; set; }
+
+    /// <summary>
+    ///     marten#6420: whether this mapping of a prior version was compared with the table it is about
+    /// </summary>
+    internal bool FitsItsTable { get; set; }
+
+    /// <summary>
+    ///     Every table that has documents of this type: one, or two for a projection that keeps its prior version.
+    /// </summary>
+    internal IEnumerable<DbObjectName> AllTableNames()
+    {
+        yield return TableName;
+        if (NewVersion != null) yield return NewVersion.TableName;
+    }
+
+    /// <summary>
     /// Per-mapping override for Row Level Security.
     /// Null inherits the store-level <see cref="StoreOptions.RlsTenantSessionSetting"/>;
     /// true forces RLS on for this mapping; false forces it off.
@@ -1061,6 +1081,21 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
         _duplicates.Add(duplicatedField);
 
         return duplicatedField;
+    }
+
+    /// <summary>
+    ///     marten#6420: the reverse of <see cref="DuplicateField(MemberInfo[], string?, string?, bool, bool)" />
+    /// </summary>
+    internal void StopDuplicating(DuplicatedField field)
+    {
+        IHasChildrenMembers parent = QueryMembers;
+        foreach (var member in field.Members.Take(field.Members.Length - 1))
+        {
+            parent = parent.FindMember(member).As<IHasChildrenMembers>();
+        }
+
+        parent.ReplaceMember(field.InnerMember.Member, field.InnerMember);
+        _duplicates.Remove(field);
     }
 
     [UnconditionalSuppressMessage("AOT", "IL3050",

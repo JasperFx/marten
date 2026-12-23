@@ -62,7 +62,7 @@ internal static class VectorSearchRunner
         }
 
         var store = (DocumentStore)session.DocumentStore;
-        var tableName = ((IReadOnlyStoreOptions)store.Options).Schema.For<T>();
+        var tableName = session.Schema.For<T>();
 
         var member = GetMemberInfo(vectorProperty);
 
@@ -158,7 +158,7 @@ internal static class VectorSearchRunner
     {
         var store = (DocumentStore)session.DocumentStore;
         var mapping = store.Options.Storage.MappingFor(typeof(T));
-        var tableName = ((IReadOnlyStoreOptions)store.Options).Schema.For<T>();
+        var tableName = session.Schema.For<T>();
 
         var regConfig = options.RegConfig ?? DefaultRegConfig;
 

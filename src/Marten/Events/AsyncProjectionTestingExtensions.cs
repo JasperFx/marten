@@ -10,6 +10,7 @@ using JasperFx.Core.Reflection;
 using JasperFx.Events.Projections;
 using Marten.Events.Daemon;
 using Marten.Events.Daemon.Coordination;
+using Marten.Events.Projections;
 using Marten.Services;
 using Marten.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -125,7 +126,8 @@ public static class TestingExtensions
     public static async Task WaitForNonStaleProjectionDataAsync(this IMartenDatabase database, TimeSpan timeout)
     {
         // Number of active projection shards, plus the high water mark
-        var projectionsCount = database.As<MartenDatabase>().Options.Projections.AllShards().Count + 1;
+        var projectionsCount = (await database.As<MartenDatabase>().Options.Projections
+            .FetchStartableShardsAsync(CancellationToken.None).ConfigureAwait(false)).Count + 1;
 
         // Just get out of there if there are no projections
         if (projectionsCount == 1)
@@ -178,7 +180,8 @@ public static class TestingExtensions
     public static async Task WaitForNonStaleQueryableDataAsync(this IMartenDatabase database, TimeSpan timeout, CancellationToken cancellation)
     {
         // Number of active projection shards, plus the high water mark
-        var projectionsCount = database.As<MartenDatabase>().Options.Projections.AllShards().Count + 1;
+        var projectionsCount = (await database.As<MartenDatabase>().Options.Projections
+            .FetchStartableShardsAsync(cancellation).ConfigureAwait(false)).Count + 1;
 
         // Just get out of there if there are no projections
         if (projectionsCount == 1)
@@ -202,7 +205,7 @@ public static class TestingExtensions
     {
         var options = database.As<MartenDatabase>().Options;
         var perTenant = options.Events.UseTenantPartitionedEvents;
-        var shardIdentities = options.Projections.AllShards().Select(s => s.Name.Identity).ToArray();
+        var shardIdentities = options.Projections.StartableShards().Select(s => s.Name.Identity).ToArray();
 
         // #5161: AllProjectionProgress returns EVERY row in mt_event_progression, and not all of them
         // track the event sequence. High-water bookkeeping (HighWaterAllocationFence, #5108) records an
@@ -345,7 +348,7 @@ public static class TestingExtensions
                 "There is no recorded projection, subscription, or even high water mark activity detected. Is the daemon started correctly?";
 
         // All async names
-        var names = database.As<MartenDatabase>().Options.Projections.AllShards();
+        var names = database.As<MartenDatabase>().Options.Projections.StartableShards();
         var missing = names
             .Where(x => !projections.Any(p => p.ShardName == x.Name.Identity))
             .Select(x => new ShardState(x.Name.Identity, 0));
@@ -366,10 +369,18 @@ public static class TestingExtensions
         return tracking.Values.All(x => x >= highWaterMark);
     }
 
-    public static async Task WaitForNonStaleProjectionDataAsync(this IMartenDatabase database, Type aggregationType, TimeSpan timeout, CancellationToken token)
+    public static Task WaitForNonStaleProjectionDataAsync(this IMartenDatabase database, Type aggregationType, TimeSpan timeout, CancellationToken token)
+    {
+        return database.WaitForNonStaleProjectionDataAsync(aggregationType, null, timeout, token);
+    }
+
+    /// <param name="versions">The new projection versions the caller reads. Null reads the version that is served</param>
+    internal static async Task WaitForNonStaleProjectionDataAsync(this IMartenDatabase database, Type aggregationType,
+        ProjectionVersionSet? versions, TimeSpan timeout, CancellationToken token)
     {
         // Number of active projection shards, plus the high water mark
-        var shards = database.As<MartenDatabase>().Options.Projections.AsyncShardsPublishingType(aggregationType);
+        var shards = versions?.ShardsPublishing(aggregationType) ??
+                     database.As<MartenDatabase>().Options.Projections.AsyncShardsPublishingType(aggregationType);
         if (shards.Length == 0) throw new InvalidOperationException($"Cannot find any registered async projection shards for aggregate type {aggregationType.FullNameInCode()}");
 
         var tracking = new Dictionary<string, long>();
@@ -528,7 +539,8 @@ public static class TestingExtensions
         foreach (var database in databases.OfType<MartenDatabase>())
         {
             // Number of active projection shards, plus the high water mark; nothing to wait on otherwise.
-            var projectionsCount = database.Options.Projections.AllShards().Count + 1;
+            var projectionsCount = (await database.Options.Projections
+                .FetchStartableShardsAsync(cancellation).ConfigureAwait(false)).Count + 1;
             if (projectionsCount == 1)
             {
                 continue;

@@ -117,12 +117,23 @@ internal class CompiledQueryCollection
     }
 }
 
-public partial class DocumentStore
+/// <summary>
+///     The compiled query plans of one set of document tables, by the tracking of the session that runs them
+/// </summary>
+internal class CompiledQueryCollections
 {
     private readonly CompiledQueryCollection _dirtyTrackedCompiledQueries;
     private readonly CompiledQueryCollection _identityMapCompiledQueries;
     private readonly CompiledQueryCollection _lightweightCompiledQueries;
     private readonly CompiledQueryCollection _queryOnlyCompiledQueries;
+
+    public CompiledQueryCollections(DocumentStore store)
+    {
+        _queryOnlyCompiledQueries = new CompiledQueryCollection(DocumentTracking.QueryOnly, store);
+        _lightweightCompiledQueries = new CompiledQueryCollection(DocumentTracking.None, store);
+        _identityMapCompiledQueries = new CompiledQueryCollection(DocumentTracking.IdentityOnly, store);
+        _dirtyTrackedCompiledQueries = new CompiledQueryCollection(DocumentTracking.DirtyTracking, store);
+    }
 
     internal ICompiledQuerySource GetCompiledQuerySourceFor<TDoc, TOut>(ICompiledQuery<TDoc, TOut> query,
         QuerySession session) where TDoc : notnull
@@ -137,5 +148,16 @@ public partial class DocumentStore
             _ => throw new ArgumentOutOfRangeException(nameof(session),
                 "Unknown document tracking type " + session.TrackingMode)
         };
+    }
+}
+
+public partial class DocumentStore
+{
+    private readonly CompiledQueryCollections _compiledQueries;
+
+    internal ICompiledQuerySource GetCompiledQuerySourceFor<TDoc, TOut>(ICompiledQuery<TDoc, TOut> query,
+        QuerySession session) where TDoc : notnull
+    {
+        return (session.VersionSet?.CompiledQueries ?? _compiledQueries).GetCompiledQuerySourceFor(query, session);
     }
 }
