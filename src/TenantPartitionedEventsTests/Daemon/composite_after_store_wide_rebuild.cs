@@ -76,6 +76,10 @@ public partial class composite_after_store_wide_rebuild
             await daemon.RebuildProjectionAsync(composite, 60.Seconds(), token);
         }
 
+        // jasperfx#1506: each tenant's composite progress is its own highest seq_id, not the largest tenant's
+        (await compositeProgressAsync(store, composite, "after_small", token)).ShouldBe(5);
+        (await compositeProgressAsync(store, composite, "after_large", token)).ShouldBe(50);
+
         // seq_id 6 to 15 of this tenant
         await append("after_small", 10);
         using (var daemon = await store.BuildProjectionDaemonAsync())
@@ -86,5 +90,18 @@ public partial class composite_after_store_wide_rebuild
         await using var query = store.QuerySession("after_small");
         (await query.Query<AfterTrip>().CountAsync(token)).ShouldBe(15);
         (await query.Query<AfterCount>().CountAsync(token)).ShouldBe(15);
+    }
+
+    // The composite's own per-tenant progression row, {Name}:All:{tenantId}
+    private static async Task<long?> compositeProgressAsync(IDocumentStore store, string composite, string tenant,
+        CancellationToken token)
+    {
+        await using var conn = new Npgsql.NpgsqlConnection(ConnectionSource.ConnectionString);
+        await conn.OpenAsync(token);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            $"select last_seq_id from {store.Options.DatabaseSchemaName}.mt_event_progression where name = @name";
+        cmd.Parameters.AddWithValue("name", $"{composite}:All:{tenant}");
+        return await cmd.ExecuteScalarAsync(token) as long?;
     }
 }
