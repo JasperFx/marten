@@ -454,7 +454,7 @@ public async Task remove_by_predicate_with_remove_all_takes_every_match()
 
 Before Marten 10.7 a predicate removed every element it matched whatever the `RemoveAction`, so
 `Remove(x => x.Children, x => x.Number == 7)` took out every child numbered 7. Pass `RemoveAction.RemoveAll` to keep
-that behaviour. <Badge type="warning" text="behavior change" />
+that behavior. <Badge type="warning" text="behavior change" />
 
 ## Rename a Property/Field
 

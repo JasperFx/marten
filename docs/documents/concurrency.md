@@ -137,7 +137,7 @@ The document is written as an upsert with that version as the expected one, and 
 
 ### Deleting with an Expected Version <Badge type="tip" text="10.7" />
 
-`Delete()` and `HardDelete()` keep their behaviour: they remove the row, or mark it deleted, without checking
+`Delete()` and `HardDelete()` keep their behavior: they remove the row, or mark it deleted, without checking
 `mt_version`. To delete a document only while it is still at the version or revision you read, call
 `DeleteExpectedVersion()` for a Guid-versioned type or `DeleteExpectedRevision()` for a numerically revisioned one,
 with the document or its id:
