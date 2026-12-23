@@ -549,6 +549,45 @@ already. What was built stays in its table, so `projections release` continues f
   prior version was killed less than two minutes ago can it take the prior version for current. It is read then, and
   catches up while it is.
 
+#### Building Without Getting in the Way {#building-without-getting-in-the-way}
+
+Building the new version loads and stores the whole history, on the database servers your users are working on. Two settings
+limit how much of that goes on at the same time:
+
+```cs
+var store = DocumentStore.For(opts =>
+{
+    opts.Connection("some connection string");
+
+    // At most 2 shards per database build a new version of a projection at the same time...
+    opts.Projections.MaxConcurrentSideEffectGateWarmupsPerDatabase = 2;
+
+    // ...and at most 8 on all databases of one database server, over all nodes together
+    opts.Projections.MaxConcurrentBuildsPerDatabaseServer = 8;
+});
+```
+
+Neither is limited by default. The version that is being served never waits for either of them.
+
+You can change both while the application runs. The nodes follow within seconds, and what you set stays in force, also
+after a restart, until you reset it:
+
+```bash
+dotnet run -- projections limits                                   # what is set now
+dotnet run -- projections limits --per-server 16 --per-database 4
+dotnet run -- projections limits --per-server 0                    # no limit
+dotnet run -- projections limits --reset                           # back to the configuration
+```
+
+With `opts.Projections.MaxConcurrentBuildsPerDatabaseServer` the nodes divide the slots of a server through the
+`mt_projection_build_slots` table of one database, the same one that holds the releases. Two databases are on the same server
+when their connection strings have the same host.
+
+To follow a build, Marten publishes `marten.projection.build.events_behind` and `marten.projection.build.shards` on the
+`Marten` meter: the events that the new versions on this node still have to process, and how many shards are behind. They
+are tagged by `projection` and `version` only. If Wolverine distributes your projections, see
+[how to scale out on them](https://wolverinefx.net/guide/durability/marten/distribution#scaling-out-for-the-build).
+
 ### Starting a New Version Where the Prior Version Left Off {#starting-a-new-version-where-the-prior-version-left-off}
 
 By default a new version catches up over the entire event history. `SubscribeFromPriorVersionMark(backfillName)` starts
