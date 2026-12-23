@@ -323,8 +323,9 @@ public class projection_versions_that_wait_for_a_release: IAsyncLifetime
         var three = await appendAsync(store, "rollout3");
         await waitForTotalAsync(store, three, "rollout3");
 
-        var added = (IEventDatabase)(await store.Storage.AllDatabases()).Single(x => x.Identifier == "rollout3");
-        (await added.FetchProjectionRolloutsAsync(Token)).ShouldHaveSingleItem().ProjectionName.ShouldBe("Claims");
+        // Stored once, for all three
+        (await store.Advanced.ProjectionRollouts.Storage.FetchAsync(Token)).Records.ShouldHaveSingleItem()
+            .ProjectionName.ShouldBe("Claims");
     }
 }
 

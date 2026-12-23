@@ -95,7 +95,7 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
             Options.Projections.AttachLogging(Options.LogFactory);
         }
 
-        _projectionRollouts = ProjectionRollouts.For(this,
+        _projectionRollouts = ProjectionRollouts.For(this, new ProjectionRolloutStorage(Options),
             Options.LogFactory?.CreateLogger<ProjectionRollouts>() ?? Options.DotNetLogger ?? NullLogger.Instance);
         Options.Projections.EventStore = this;
 

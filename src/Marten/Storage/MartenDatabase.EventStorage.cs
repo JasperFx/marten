@@ -1029,6 +1029,46 @@ select count(*) from {Options.Events.DatabaseSchemaName}.mt_streams;
     }
 
     /// <summary>
+    /// #6420: how far every shard of every version of one projection is in this database. Only its own rows are read: a
+    /// partitioned database has one for every tenant of every projection.
+    /// </summary>
+    public async Task<IReadOnlyList<ProjectionPosition>> FetchProjectionPositionsAsync(string projectionName,
+        CancellationToken token = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(projectionName);
+
+        var positions = new List<ProjectionPosition>();
+        await using var conn = CreateConnection();
+        try
+        {
+            await conn.OpenAsync(token).ConfigureAwait(false);
+
+            await using var command = conn.CreateCommand(
+                    $"select name, last_seq_id from {Options.EventGraph.ProgressionTable} where starts_with(name, :prefix)")
+                .With("prefix", projectionName + ":", NpgsqlDbType.Varchar);
+            await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                if (ShardName.TryParse(reader.GetString(0), out var name))
+                {
+                    positions.Add(new ProjectionPosition(name!, reader.GetInt64(1)));
+                }
+            }
+        }
+        catch (Exception e) when (isMissingEventStorage(e))
+        {
+            logMissingEventStorage(e, nameof(FetchProjectionPositionsAsync));
+            return [];
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+
+        return positions;
+    }
+
+    /// <summary>
     /// #5171: the SQL suffix filter narrows the read to rows ending in <c>:{tenantId}</c>, which is the
     /// most a string comparison can do — but <see cref="ShardName.Identity"/> without a tenant is
     /// <c>{Name}:{ShardKey}</c>, so a projection sliced by a shard key that happens to equal a tenant id
