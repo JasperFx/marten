@@ -555,8 +555,8 @@ What it means for how you deploy:
 - **The database has to be there when the store is built**, because the number decides which tables there are. An application
   that can't reach it doesn't start. A store only does this if it has a projection with this line: one query, and one for each
   of at most eight databases as long as nothing is stored about the version. The `codegen` command doesn't need a database.
-- **Marten has to tell one release from another.** It compares the builds of your application and of the assembly with the
-  projection. Set `opts.Projections.ReleaseName`, for example to the tag of the image, if those can be the same in two
+- **Marten has to tell one release from another.** It compares the builds of your application and of the assemblies with the
+  projection and its document. Set `opts.Projections.ReleaseName`, for example to the tag of the image, if those can be the same in two
   releases, or if several applications that are released together use the same store.
 - **After a stop of all processes** there is nobody left to go along with, so the new version is served from then on. Use the
   number if you want to choose the moment yourself.

@@ -703,7 +703,7 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
             .Concat(kept
                 .Where(x => _options.Storage.IsMappedWithoutNewVersion(x.DocumentType))
                 .Select(x =>
-                    $"Projection '{x.Name}' keeps prior version {x.PriorVersion}, but the storage of {x.DocumentType.FullNameInCode()} was configured before the projection was registered, so it has no table for version {x.Version}. Register the projection first, before for example a vector index on its document."))
+                    $"Projection '{x.Name}' keeps prior version {x.PriorVersion}, but the storage of {x.DocumentType.FullNameInCode()} was configured before the projection was registered, so it has no table for version {x.Version}. Register the projection first."))
             .ToArray();
 
         if (messages.Length > 0) throw new InvalidProjectionException(messages);
