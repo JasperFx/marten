@@ -330,13 +330,14 @@ public partial class InvoiceSummaryProjection: SingleStreamProjection<InvoiceSum
 
 1. **Raise `Version` and add `KeepPriorVersion()`** with the version that is being served. Deploy as usual. The new version
    is built in a table of its own, and nothing changes for readers.
-2. **Wait until the new version has caught up.** Its shard is in the progression table and in the metrics next to the one
-   of the prior version, for example `InvoiceSummary:V3:All` next to `InvoiceSummary:V2:All`.
+2. **Wait until the new version is `Promoted`.** It has caught up in every database then, and performs the
+   [side effects](#keep-prior-version-side-effects). `projections rollouts` tells how far it is.
 3. **Remove `KeepPriorVersion()`** in a later release. From then on everybody reads the new version.
 
-If step 3 comes too early, the application does not start. It throws a `PriorProjectionVersionRemovedException` before it
-accepts any traffic, because the release would otherwise serve incomplete data. Going back to the release before step 1 is
-always possible, because its table was kept up to date.
+If step 3 comes before the new version has caught up, the application does not start. It throws a
+`ProjectionVersionNotServedException` before it accepts any traffic, because the release would otherwise serve incomplete
+data. Going back to the release before step 1 is possible at any time, because its table was kept up to date. See
+[going back](#keep-prior-version-going-back).
 
 `KeepPriorVersion()` is available for single-stream and multi-stream projections with the `Async` lifecycle that are
 registered on their own. It is not supported for a member of a composite projection, for a projection to EF Core or other
@@ -406,9 +407,9 @@ await using var session = store.QuerySession(new SessionOptions
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L91-L98' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_reading_the_newest_ready_projection_version' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-A new version has caught up when it is within one `BatchSize` of the prior version, for every tenant and in every database.
-A rebuild of the projection rebuilds the new version, which makes it "not caught up" until the rebuild is done. The choice is
-made when the session opens. Nodes find out within about ten seconds, so they may switch a few seconds apart.
+A new version has caught up when it is where the prior version was a moment ago, for every tenant and in every database. A
+rebuild of the projection rebuilds the new version, which makes it "not caught up" until the rebuild is done. The choice is
+made when the session opens. Nodes find out within a few seconds, so they may switch a few seconds apart.
 
 #### SQL You Write Yourself {#keep-prior-version-sql}
 
@@ -457,14 +458,96 @@ error.
 
 #### Side Effects {#keep-prior-version-side-effects}
 
-The prior version performs the [side effects](/events/projections/side-effects), with the current code. The new version is
-silent for as long as `KeepPriorVersion()` is there: it appends no events, publishes no messages and calls no
-`AsyncListeners`, also after it has caught up. So nothing happens twice.
+One of the two versions performs the [side effects](/events/projections/side-effects): appending events, publishing messages
+and calling the `AsyncListeners`. The other one is silent. For each shard, so for each tenant when tenants have shards of
+their own, the progression table says which one it is:
 
-When `KeepPriorVersion()` is removed, the new version takes over with the warm-up
-[described above](#suppressing-side-effects-during-the-blue-green-warm-up). A new version that is a few events ahead of the
-prior version at that moment processed those events in silence, and their side effects do not happen. Let both versions process
-all events before that deployment if every side effect counts.
+- **While the new version is built, the prior version has them**, with the current code.
+- **Once the new version has caught up in every database, they go over to the new version.** That is recorded in one
+  transaction, at one position: the prior version has done everything up to there, and the new version does everything after
+  it. The new version is `Promoted` when this is done everywhere.
+- **The prior version keeps running and is silent from then on**, because it is still the one that is read. It never gets
+  past the version that has the side effects, so it is a moment behind it.
+- **The prior version takes them back** when the new version does not get any further for longer than
+  `opts.Projections.VersionTakeoverTime` (30 seconds), when the new version is rebuilt or given up, and when a release that
+  doesn't have the new version comes back.
+
+So removing `KeepPriorVersion()` once the new version is `Promoted` changes nothing about the side effects. A node that
+still works with an older answer can't commit its page, whether it was cut off or just slow, because every update of the
+progress repeats which hand-over it knows about.
+
+What is stored in the transaction of the page happens once for each event: appended events, and messages that go through a
+transactional outbox such as that of Wolverine. A listener that calls something else after the commit has the guarantee it
+always had, which is that a node that stops at the wrong moment may skip or repeat it.
+
+::: warning
+A node that runs a version of Marten without `KeepPriorVersion()` does not know about any of this. As soon as the side
+effects of a shard have gone over, a check on `mt_event_progression` makes the page of such a node fail instead of performing
+the side effects again. The projection stands still on that node until it is replaced. This only concerns the first release
+that uses `KeepPriorVersion()` together with the upgrade of Marten, see [going back](#keep-prior-version-going-back).
+
+The check only works while it is there. An older version of Marten removes columns that it doesn't know when it migrates the
+schema, and the check with them. So upgrade Marten in a release of its own before you use `KeepPriorVersion()`, or run the
+nodes with the older version with `AutoCreate.None`.
+:::
+
+#### Which Version Is Served in This Environment? {#keep-prior-version-environments}
+
+The same code goes to environments that may be a few releases apart. So `KeepPriorVersion(53)` is what the code expects, and
+the store knows from its own history whether that is right. An application finds out when it starts, with a fixed small number
+of queries on one database, however many databases there are:
+
+| In this environment | What happens with `Version = 54; KeepPriorVersion(53)` |
+| --- | --- |
+| Version 53 is served | Version 54 is built next to it. |
+| Version 51 is served, and 53 was never built | The application does not start, and says which version to keep. Version 53 is not built from nothing and served half full. |
+| Version 53 is itself still being built | The application does not start until version 53 is `Promoted`, or is given up. |
+| Version 54 replaced 53 before, for instance after a rollback | Version 54 is served. Version 53 does not run. |
+| There are events, but the projection never ran | Version 54 is built, and is the one that is read. |
+| The store is empty | Both versions run, and version 53 is read. |
+
+A process decides this once. What it serves does not change until it starts again. If the database with the
+[state of the versions](#keep-prior-version-pipeline) can't be reached, an application that keeps a prior version does not
+start.
+
+#### In a Deployment Pipeline {#keep-prior-version-pipeline}
+
+The state of a version is stored once for the whole store, in `mt_event_projection_rollouts`. That table is in the database
+that the tenancy uses for its own administration, or else in the default or the first database. The nodes that run the
+projections keep it up to date.
+
+```bash
+# How far is every version, how much is it behind, and which databases and tenants does it wait for?
+dotnet run -- projections rollouts
+dotnet run -- projections rollouts --json
+
+# Can KeepPriorVersion() be removed? The exit code is not 0 until every new version is promoted
+dotnet run -- projections rollouts --assert-promoted
+
+# Does this release fit this environment? Run it with the new build, before the deployment
+dotnet run -- projections rollouts --assert-deployable
+
+# Give up on version 53, so that another version can take its place
+dotnet run -- projections abandon InvoiceSummary --version 53
+```
+
+`KeepPriorVersion()` can be combined with
+[`StartWhenReleased()`](/events/projections/async-daemon#holding-a-new-projection-version-until-you-release-it): only the
+new version waits for `projections release`, and the prior version goes on.
+
+A version that is given up is `Held`. Its agents stop, and the prior version takes the side effects back if they had gone over
+already. What was built stays in its table, so `projections release` continues from there.
+
+#### Going Back to an Earlier Release {#keep-prior-version-going-back}
+
+- **To the release before step 1.** The prior version is up to date, and its nodes take the side effects over once the nodes
+  with the new version are gone. If that release has a version of Marten without `KeepPriorVersion()`, run
+  `projections abandon` with the current release first, and leave it running until `side_effect_epoch` is empty for the prior
+  version in `mt_event_progression`. From then on there is nothing left that the older version of Marten doesn't know.
+- **From the release of step 3 to the one with `KeepPriorVersion()`.** Nothing kept the prior version up to date in the
+  meantime, so the application goes on with the new version and does not run the prior one. Only if the last node that ran the
+  prior version was killed less than two minutes ago can it take the prior version for current. It is read then, and
+  catches up while it is.
 
 ### Starting a New Version Where the Prior Version Left Off {#starting-a-new-version-where-the-prior-version-left-off}
 
