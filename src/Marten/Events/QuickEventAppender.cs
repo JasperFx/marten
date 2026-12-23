@@ -67,7 +67,7 @@ internal class QuickEventAppender: IEventAppender
             // function returns its sequences. Routing Start through it closes that asymmetry.
             //
             // Three things still need the dedicated mt_streams INSERT, and keep the per-event route:
-            //   * AppendMode.Quick — the function stamps (now() at time zone 'utc') and takes no timestamps
+            //   * AppendMode.Quick — the function stamps now() and takes no timestamps
             //     array, so a Start routed through it drops a caller's IEvent.Timestamp, which
             //     override_timestamp_on_start(mode: Quick) pins.
             //   * UseArchivedStreamPartitioning — the INSERT routes the row to mt_streams_default, which is

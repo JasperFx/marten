@@ -30,6 +30,13 @@ public partial class CollectionUsage
     public CollectionUsage Inner { get; internal set; } = null!;
     public Expression SelectMany { get; set; } = null!;
     public MethodCallExpression? SelectManyCallExpression { get; set; }
+
+    /// <summary>
+    ///     marten#6390: the result selector of <c>SelectMany(collection, (x, c) =&gt; ...)</c> over a collection the
+    ///     documents hold. <see cref="SelectMany" /> is the collection selector then. Null for a plain SelectMany() and
+    ///     for the GroupJoin + SelectMany form of a join, which keeps its own result selector.
+    /// </summary>
+    public LambdaExpression? SelectManyResultSelector { get; set; }
     public GroupJoinData? GroupJoinData { get; set; }
     public GroupByData? GroupByData { get; set; }
 

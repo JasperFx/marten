@@ -152,11 +152,14 @@ internal partial class FetchAsyncPlan<TDoc, TId>
         var batch = builder.Compile();
         try
         {
-            await using var reader =
-                await session.ExecuteReaderAsync(batch, cancellation).ConfigureAwait(false);
+            StreamRead read;
+            await using (var reader = await session.ExecuteReaderAsync(batch, cancellation).ConfigureAwait(false))
+            {
+                read = await readStream(session, id, cancellation, reader, loadHandler, selector,
+                    baseline, detectSnapshotRace).ConfigureAwait(false);
+            }
 
-            return await ReadIntoStream(session, id, cancellation, reader, loadHandler, selector,
-                baseline, detectSnapshotRace).ConfigureAwait(false);
+            return await completeStream(session, id, read, null, cancellation).ConfigureAwait(false);
         }
         catch (CacheAheadOfDatabaseException)
         {
@@ -221,6 +224,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>
     /// </remarks>
     private sealed class CacheAheadOfDatabaseException: MartenException;
 
+    [MemberNotNull(nameof(_initialSql))]
     private void ensureInitialSql(IEventStorage selector)
     {
         if (_initialSql != null) return;
@@ -231,10 +235,22 @@ internal partial class FetchAsyncPlan<TDoc, TId>
         _initialSql = $"select {_selectedEventFields} from {_events.DatabaseSchemaName}.mt_events as d";
     }
 
-    private async Task<IEventStream<TDoc>> ReadIntoStream(DocumentSessionBase session, TId id, CancellationToken cancellation,
+    /// <summary>
+    ///     What a fetch for writing read: the snapshot or cached aggregate, the events to fold onto it, the version
+    ///     the aggregate reaches, and the baseline the result is owed back to.
+    /// </summary>
+    /// <remarks>
+    ///     The events are all in memory once this is read, so a fetch that owns its reader closes it before the fold.
+    ///     The fold can query the session, as a projection that looks up reference data does: with the reader still
+    ///     open, that query needs a second connection next to the one the reader holds, or, inside a transaction,
+    ///     finds the session's only connection busy.
+    /// </remarks>
+    internal readonly record struct StreamRead(TDoc? Document, IReadOnlyList<IEvent> Events, long Version,
+        AggregateWriteBaseline<TDoc> Baseline);
+
+    private async Task<StreamRead> readStream(DocumentSessionBase session, TId id, CancellationToken cancellation,
         DbDataReader reader, LoadByIdHandler<TDoc, TId> loadHandler, IEventStorage selector,
-        AggregateWriteBaseline<TDoc> cacheAttempt = default, bool detectSnapshotRace = false,
-        long? expectedStartingVersion = null)
+        AggregateWriteBaseline<TDoc> cacheAttempt = default, bool detectSnapshotRace = false)
     {
         long version = 0;
         try
@@ -295,8 +311,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>
                 throw new CacheAheadOfDatabaseException();
             }
 
-            return await completeStream(session, id, document, events, version, cacheAttempt,
-                expectedStartingVersion, cancellation).ConfigureAwait(false);
+            return new StreamRead(document, events, version, cacheAttempt);
         }
         catch (CacheAheadOfDatabaseException)
         {
@@ -322,14 +337,15 @@ internal partial class FetchAsyncPlan<TDoc, TId>
     ///     Checks the expected version, folds the events onto the document, owes the result to the cache, and starts
     ///     or appends to the stream.
     /// </summary>
-    /// <param name="version">
-    ///     The version the aggregate reached, which is past the stream version read first if events were appended in
-    ///     between. An expected version is compared with this one.
+    /// <param name="read">
+    ///     What was read. Its version is the one the aggregate reached, which is past the stream version read first if
+    ///     events were appended in between. An expected version is compared with this one.
     /// </param>
-    private async Task<IEventStream<TDoc>> completeStream(DocumentSessionBase session, TId id, TDoc? document,
-        IReadOnlyList<IEvent> events, long version, AggregateWriteBaseline<TDoc> baseline,
+    private async Task<IEventStream<TDoc>> completeStream(DocumentSessionBase session, TId id, StreamRead read,
         long? expectedStartingVersion, CancellationToken cancellation)
     {
+        var (document, events, version, baseline) = read;
+
         if (expectedStartingVersion.HasValue && expectedStartingVersion.Value != version)
         {
             throw new ConcurrencyException(
@@ -436,14 +452,30 @@ internal partial class FetchAsyncPlan<TDoc, TId>
             }
         }
 
-        public Task<IEventStream<TDoc>> HandleAsync(DbDataReader reader, IStorageSession session, CancellationToken token)
+        /// <summary>
+        ///     In a batch the reader is shared with the other handlers, so the fold runs with it open. A fetch that
+        ///     owns the reader calls <see cref="ReadAsync" />, closes the reader, then <see cref="CompleteAsync" />.
+        /// </summary>
+        public async Task<IEventStream<TDoc>> HandleAsync(DbDataReader reader, IStorageSession session, CancellationToken token)
+        {
+            var read = await ReadAsync(reader, session, token).ConfigureAwait(false);
+            return await CompleteAsync(session, read, token).ConfigureAwait(false);
+        }
+
+        internal Task<StreamRead> ReadAsync(DbDataReader reader, IStorageSession session, CancellationToken token)
         {
             var documentSession = (DocumentSessionBase)session;
             return _baseline.HasAggregate
-                ? _parent.readCachedIntoStream(documentSession, _id, token, reader, _loadHandler,
-                    documentSession.EventStorage(), _baseline, _detectSnapshotRace, _expectedStartingVersion)
-                : _parent.ReadIntoStream(documentSession, _id, token, reader, _loadHandler,
-                    documentSession.EventStorage(), _baseline, _detectSnapshotRace, _expectedStartingVersion);
+                ? _parent.readCachedStream(documentSession, _id, token, reader, _loadHandler,
+                    documentSession.EventStorage(), _baseline, _detectSnapshotRace)
+                : _parent.readStream(documentSession, _id, token, reader, _loadHandler,
+                    documentSession.EventStorage(), _baseline, _detectSnapshotRace);
+        }
+
+        internal Task<IEventStream<TDoc>> CompleteAsync(IStorageSession session, StreamRead read,
+            CancellationToken token)
+        {
+            return _parent.completeStream((DocumentSessionBase)session, _id, read, _expectedStartingVersion, token);
         }
 
         public Task<int> StreamJson(Stream stream, DbDataReader reader, CancellationToken token)

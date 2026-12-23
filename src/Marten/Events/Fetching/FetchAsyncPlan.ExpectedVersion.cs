@@ -32,10 +32,15 @@ internal partial class FetchAsyncPlan<TDoc, TId>
             var builder = new BatchBuilder{TenantId = session.TenantId};
             handler.ConfigureCommand(builder, session);
 
-            await using var reader =
-                await session.ExecuteReaderAsync(builder.Compile(), cancellation).ConfigureAwait(false);
+            // The reader is closed before the fold, see StreamRead
+            StreamRead read;
+            await using (var reader =
+                             await session.ExecuteReaderAsync(builder.Compile(), cancellation).ConfigureAwait(false))
+            {
+                read = await handler.ReadAsync(reader, session, cancellation).ConfigureAwait(false);
+            }
 
-            return await handler.HandleAsync(reader, session, cancellation).ConfigureAwait(false);
+            return await handler.CompleteAsync(session, read, cancellation).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 

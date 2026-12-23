@@ -66,7 +66,11 @@ namespace Marten.Events.Schema;
                 metadataValues += ", user_names[index]";
             }
 
-            var timestampValue = "(now() at time zone 'utc')";
+            // marten#6418: bare now(), never `now() at time zone 'utc'`, as in #5379. The latter strips the offset, and
+            // the naive UTC wall-clock value is re-interpreted in the session's TimeZone when it is assigned to the
+            // timestamptz column, so on a Europe/Berlin session the event was stamped an hour early. Invisible at
+            // UTC. See quick_append_stamps_the_actual_instant.
+            var timestampValue = "now()";
             if (_events.AppendMode == EventAppendMode.QuickWithServerTimestamps)
             {
                 timestampValue = "timestamps[index]";

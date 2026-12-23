@@ -83,10 +83,14 @@ internal partial class FetchLivePlan<TDoc, TId>
 
         try
         {
-            await using var reader =
-                await session.ExecuteReaderAsync(builder.Compile(), cancellation).ConfigureAwait(false);
+            StreamRead read;
+            await using (var reader =
+                             await session.ExecuteReaderAsync(builder.Compile(), cancellation).ConfigureAwait(false))
+            {
+                read = await readStream(session, id, cancellation, reader, handler, baseline).ConfigureAwait(false);
+            }
 
-            return await ReadIntoStream(session, id, cancellation, reader, handler, baseline).ConfigureAwait(false);
+            return await completeStream(session, id, read, null, cancellation).ConfigureAwait(false);
         }
         catch (UnusableCachedAggregateException)
         {
@@ -142,7 +146,19 @@ internal partial class FetchLivePlan<TDoc, TId>
     /// </remarks>
     private sealed class UnusableCachedAggregateException: MartenException;
 
-    private async Task<IEventStream<TDoc>> ReadIntoStream(DocumentSessionBase session, TId id, CancellationToken cancellation,
+    /// <summary>
+    ///     What a fetch for writing read: the stream version, the events to fold, and the baseline to fold them onto.
+    /// </summary>
+    /// <remarks>
+    ///     The events are all in memory once this is read, so a fetch that owns its reader closes it before the fold.
+    ///     The fold can query the session, as a projection that looks up reference data does: with the reader still
+    ///     open, that query needs a second connection next to the one the reader holds, or, inside a transaction,
+    ///     finds the session's only connection busy.
+    /// </remarks>
+    internal readonly record struct StreamRead(long Version, IReadOnlyList<IEvent> Events,
+        AggregateWriteBaseline<TDoc> Baseline);
+
+    private async Task<StreamRead> readStream(DocumentSessionBase session, TId id, CancellationToken cancellation,
         DbDataReader reader, IQueryHandler<IReadOnlyList<IEvent>> handler, AggregateWriteBaseline<TDoc> baseline = default,
         long? expectedStartingVersion = null)
     {
@@ -179,8 +195,7 @@ internal partial class FetchLivePlan<TDoc, TId>
                 throw new UnusableCachedAggregateException();
             }
 
-            return await completeStream(session, id, events, baseline, version, expectedStartingVersion, cancellation)
-                .ConfigureAwait(false);
+            return new StreamRead(version, events, baseline);
         }
         catch (UnusableCachedAggregateException)
         {
@@ -216,16 +231,17 @@ internal partial class FetchLivePlan<TDoc, TId>
     ///     Folds the events read onto the baseline (or onto nothing), owes the result to the cache, and starts or
     ///     appends to the stream.
     /// </summary>
-    /// <param name="version">The stream version the version statement read.</param>
+    /// <param name="read">The events read, and the stream version the version statement read.</param>
     /// <param name="expectedStartingVersion">
-    ///     The caller's expected version, already checked against <paramref name="version" />. With one, the stream
+    ///     The caller's expected version, already checked against the version read. With one, the stream
     ///     keeps the version that was checked, so an append committed between the two reads fails the commit instead
     ///     of being folded into a decision the caller made against an older version.
     /// </param>
-    private async Task<IEventStream<TDoc>> completeStream(DocumentSessionBase session, TId id,
-        IReadOnlyList<IEvent> events, AggregateWriteBaseline<TDoc> baseline, long version, long? expectedStartingVersion,
-        CancellationToken cancellation)
+    private async Task<IEventStream<TDoc>> completeStream(DocumentSessionBase session, TId id, StreamRead read,
+        long? expectedStartingVersion, CancellationToken cancellation)
     {
+        var (version, events, baseline) = read;
+
         TDoc? document;
         if (baseline.HasAggregate)
         {
@@ -342,14 +358,30 @@ internal partial class FetchLivePlan<TDoc, TId>
             }
         }
 
-        public Task<IEventStream<TDoc>> HandleAsync(DbDataReader reader, IStorageSession session, CancellationToken token)
+        /// <summary>
+        ///     In a batch the reader is shared with the other handlers, so the fold runs with it open. A fetch that
+        ///     owns the reader calls <see cref="ReadAsync" />, closes the reader, then <see cref="CompleteAsync" />.
+        /// </summary>
+        public async Task<IEventStream<TDoc>> HandleAsync(DbDataReader reader, IStorageSession session, CancellationToken token)
+        {
+            var read = await ReadAsync(reader, session, token).ConfigureAwait(false);
+            return await CompleteAsync(session, read, token).ConfigureAwait(false);
+        }
+
+        internal Task<StreamRead> ReadAsync(DbDataReader reader, IStorageSession session, CancellationToken token)
         {
             var documentSession = (DocumentSessionBase)session;
             return _baseline.HasAggregate
-                ? _parent.readCachedIntoStream(documentSession, _id, token, reader, _selector!, _baseline,
+                ? _parent.readCachedStream(documentSession, _id, token, reader, _selector!, _baseline,
                     _expectedStartingVersion)
-                : _parent.ReadIntoStream(documentSession, _id, token, reader, _handler, _baseline,
+                : _parent.readStream(documentSession, _id, token, reader, _handler, _baseline,
                     _expectedStartingVersion);
+        }
+
+        internal Task<IEventStream<TDoc>> CompleteAsync(IStorageSession session, StreamRead read,
+            CancellationToken token)
+        {
+            return _parent.completeStream((DocumentSessionBase)session, _id, read, _expectedStartingVersion, token);
         }
 
         public Task<int> StreamJson(Stream stream, DbDataReader reader, CancellationToken token)

@@ -391,7 +391,7 @@ internal class SimpleExpression: ExpressionVisitor
 
         if (node.Method.Name == "get_Item" && node.Object != null && node.Arguments.Count == 1 &&
             node.Arguments[0].Type == typeof(int) &&
-            !node.Method.DeclaringType.Closes(typeof(IDictionary<,>)))
+            !node.Method.DeclaringType.IsDictionaryType())
         {
             var listIndex = (int)node.Arguments[0].ReduceToConstant().Value!;
             Members.Insert(0, new ArrayIndexMember(listIndex));
@@ -410,7 +410,7 @@ internal class SimpleExpression: ExpressionVisitor
             return null;
         }
 
-        if (node.Method.Name == "get_Item" && node.Method.DeclaringType.Closes(typeof(IDictionary<,>)))
+        if (node.Method.Name == "get_Item" && node.Method.DeclaringType.IsDictionaryType())
         {
             var dictMember = (IDictionaryMember)_queryableMembers.MemberFor(node.Object);
             var key = node.Arguments[0].Value();
