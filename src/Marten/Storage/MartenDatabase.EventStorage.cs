@@ -1127,8 +1127,8 @@ select count(*) from {Options.Events.DatabaseSchemaName}.mt_streams;
             await using var update = conn.CreateCommand(
                     $"update {table} set last_seq_id = :position, side_effect_position = :position, side_effect_epoch = :epoch, side_effects_after = :after where name = :name")
                 .With("position", position.Sequence, NpgsqlDbType.Bigint)
-                .With("epoch", position.SideEffects!.Epoch, NpgsqlDbType.Bigint)
-                .With("after", (object?)position.SideEffects.After ?? DBNull.Value, NpgsqlDbType.Bigint)
+                .With("epoch", (object?)position.SideEffects?.Epoch ?? DBNull.Value, NpgsqlDbType.Bigint)
+                .With("after", (object?)position.SideEffects?.After ?? DBNull.Value, NpgsqlDbType.Bigint)
                 .With("name", position.Name.Identity, NpgsqlDbType.Varchar);
             update.Transaction = tx;
             await update.ExecuteNonQueryAsync(token).ConfigureAwait(false);

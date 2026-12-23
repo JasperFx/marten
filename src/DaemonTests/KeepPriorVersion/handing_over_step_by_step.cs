@@ -37,6 +37,16 @@ public class handing_over_step_by_step: HandoverContext
         NpgsqlConnection.ClearAllPools();
     }
 
+    // What a version of Marten without epochs does to the progress
+    private Task oldMarten(string shard, int events) => Sql(
+        $"update {Schema}.mt_event_progression set last_seq_id = last_seq_id + {events} where name = '{shard}'");
+
+    private async Task UntilNothing(string sql)
+    {
+        for (var i = 0; i < 200 && (await Lines(sql)).Length > 0; i++) await Task.Delay(100, Token);
+        (await Lines(sql)).ShouldBeEmpty();
+    }
+
     private async Task<ProjectionRolloutState?> state(uint version) =>
         (await Lines($"select state from {Schema}.mt_event_projection_rollouts where version = {version} and scope = ''"))
         .Select(x => (ProjectionRolloutState?)Enum.Parse<ProjectionRolloutState>(x)).SingleOrDefault();
@@ -177,14 +187,10 @@ public class handing_over_step_by_step: HandoverContext
     [Fact]
     public async Task a_node_that_knows_nothing_of_all_this_is_stopped_once_it_matters()
     {
-        // What a version of Marten without epochs does
-        Task oldMarten(string shard) => Sql(
-            $"update {Schema}.mt_event_progression set last_seq_id = last_seq_id + 1 where name = '{shard}'");
-
         await Append(Node(1), 10);
         await CatchUp(Node(1));
-        await oldMarten("Ledger:All");
-        await Sql($"update {Schema}.mt_event_progression set last_seq_id = last_seq_id - 1 where name = 'Ledger:All'");
+        await oldMarten("Ledger:All", 1);
+        await oldMarten("Ledger:All", -1);
 
         var both = Node(2, 1);
         await CatchUp(both);
@@ -194,7 +200,7 @@ public class handing_over_step_by_step: HandoverContext
 
         foreach (var shard in new[] { "Ledger:All", "Ledger:V2:All" })
         {
-            (await Should.ThrowAsync<PostgresException>(() => oldMarten(shard))).ConstraintName
+            (await Should.ThrowAsync<PostgresException>(() => oldMarten(shard, 1))).ConstraintName
                 .ShouldBe("ck_mt_event_progression_side_effects");
         }
 
@@ -250,7 +256,13 @@ public class handing_over_step_by_step: HandoverContext
             await Append(writer, 10);
             await EveryEventHadItsSideEffectsOnce();
             (await PerformedBy(2)).Length.ShouldBe(before);
+
+            // The prior version goes on as if nothing ever happened, also on a version of Marten without epochs
+            await UntilNothing($"select name from {Schema}.mt_event_progression where name = 'Ledger:All' and side_effect_epoch is not null");
         }
+
+        await oldMarten("Ledger:All", 1);
+        await oldMarten("Ledger:All", -1);
 
         // Its place is free for the next one
         var next = Node(3, 1);
