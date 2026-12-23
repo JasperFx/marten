@@ -143,6 +143,7 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
         {
             var sessionOptions = SessionOptions.ForDatabase(_session.Database);
             sessionOptions.Tracking = _session.TrackingMode;
+            sessionOptions.VersionSet = _session.VersionSet;
 
             return new ProjectionDocumentSession((DocumentStore)_session.DocumentStore, _batch,
                 sessionOptions, _mode);
@@ -150,6 +151,7 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
 
         var forDatabase = SessionOptions.ForDatabase(tenantId, _session.Database);
         forDatabase.Tracking = _session.TrackingMode;
+        forDatabase.VersionSet = _session.VersionSet;
 
         return new ProjectionDocumentSession((DocumentStore)_session.DocumentStore, _batch,
             forDatabase, _mode);

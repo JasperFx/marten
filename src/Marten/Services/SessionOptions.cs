@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Transactions;
 using JasperFx;
 using JasperFx.MultiTenancy;
+using Marten.Events.Projections;
 using Marten.Exceptions;
 using Marten.Internal.OpenTelemetry;
 using Marten.Internal.Sessions;
@@ -119,6 +120,20 @@ public sealed class SessionOptions
     /// </summary>
     internal SessionTenantScope? TenantScope { get; set; }
 
+    private List<ProjectionVersionSelector>? _projectionVersions;
+
+    /// <summary>
+    ///     Which version of a projection this session uses, for projections that keep their prior version with
+    ///     <c>KeepPriorVersion()</c>. Without a selector that is the prior version. One selector for each projection.
+    /// </summary>
+    public IList<ProjectionVersionSelector> ProjectionVersions => _projectionVersions ??= [];
+
+    /// <summary>
+    ///     marten#6420: the projections to use the new version of. Set by the daemon, and otherwise what
+    ///     <see cref="ProjectionVersions" /> comes down to when the session opens.
+    /// </summary>
+    internal ProjectionVersionSet? VersionSet { get; set; }
+
     /// <summary>
     ///     If set to true, this allows a session to be opened for "any"
     ///     tenant even if the StoreOptions.Advanced.DefaultTenantUsageEnabled is disabled normally
@@ -164,6 +179,16 @@ public sealed class SessionOptions
         assertResolvedTenantIsAllowed(store);
 
         var innerConnectionLifetime = buildConnectionLifetime(store, mode);
+
+        if (_projectionVersions is { Count: > 0 })
+        {
+            VersionSet = store.ProjectionVersions.Select(_projectionVersions);
+            if (VersionSet != null)
+            {
+                innerConnectionLifetime = new ProjectionVersionCheckingLifetime(innerConnectionLifetime,
+                    store.ProjectionVersions, VersionSet);
+            }
+        }
 
         return telemetryOptions.TrackConnections == TrackLevel.None || !MartenTracing.ActivitySource.HasListeners()
             ? innerConnectionLifetime
@@ -287,6 +312,15 @@ public sealed class SessionOptions
             : store.Tenancy.Default;
 
         assertResolvedTenantIsAllowed(store);
+
+        if (_projectionVersions is { Count: > 0 })
+        {
+            VersionSet = store.ProjectionVersions.Select(_projectionVersions);
+            if (VersionSet != null)
+            {
+                await store.ProjectionVersions.AssertReadyAsync(VersionSet, token).ConfigureAwait(false);
+            }
+        }
 
         if (!OwnsTransactionLifecycle && mode != CommandRunnerMode.ReadOnly)
         {

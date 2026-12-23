@@ -272,6 +272,8 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     internal static Assembly[] CachedLoadedAssemblies =>
         _cachedLoadedAssemblies ??= AppDomain.CurrentDomain.GetAssemblies();
 
+    protected override bool CanKeepPriorVersions => true;
+
     protected override void onAddProjection(object projection)
     {
         if (projection is IAggregateProjection { Lifecycle: ProjectionLifecycle.Live } aggregateProjection)
@@ -664,6 +666,35 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         {
             throw new InvalidProjectionException(messages);
         }
+    }
+
+    /// <summary>
+    /// marten#6420: the projections that keep their prior version.
+    /// </summary>
+    internal IEnumerable<KeptProjection> KeptProjections()
+    {
+        foreach (var source in All)
+        {
+            if (source is IAggregateProjection { PriorVersion: { } prior } aggregate)
+            {
+                yield return new KeptProjection(source.Name, source.Version, prior, aggregate.AggregateType,
+                    source.Options);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     marten#6420: a prior version needs a document table that Marten manages, next to the one of the new version
+    /// </summary>
+    internal void AssertPriorVersionsCanBeKept()
+    {
+        var messages = KeptProjections()
+            .Where(x => _options.CustomProjectionStorageProviders.ContainsKey(x.DocumentType))
+            .Select(x =>
+                $"Projection '{x.Name}' keeps prior version {x.PriorVersion}, but {x.DocumentType.FullNameInCode()} is stored outside of the document tables of Marten. KeepPriorVersion() is not supported there.")
+            .ToArray();
+
+        if (messages.Length > 0) throw new InvalidProjectionException(messages);
     }
 
     /// <summary>

@@ -79,6 +79,12 @@ public partial class EventGraph: IFeatureSchema
                 source.Options.SliceIndex != null)
             {
                 yield return (aggregate, new SliceIndexTable(this, source.Name, source.Version, aggregate.IdentityType));
+
+                // marten#6420
+                if (aggregate.PriorVersion is { } prior)
+                {
+                    yield return (aggregate, new SliceIndexTable(this, source.Name, prior, aggregate.IdentityType));
+                }
             }
         }
     }
@@ -135,6 +141,12 @@ public partial class EventGraph: IFeatureSchema
 
         // jasperfx#809 (#5740): persisted projection start floors, which outlive rebuild teardown
         yield return new ProjectionFloorTable(this);
+
+        // marten#6420: only for a store that keeps a prior version of a projection
+        if (Options.Projections.KeptProjections().Any())
+        {
+            yield return new KeptProjectionVersionTable(this);
+        }
 
         // jasperfx#1215 / #1222: the ceilings and cursors of stored-event rewrites and backfills, which outlive
         // rebuild teardown and data resets like the floors

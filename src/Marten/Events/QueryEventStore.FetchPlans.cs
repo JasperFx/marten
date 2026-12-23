@@ -261,7 +261,7 @@ internal partial class QueryEventStore: IEventIdentityStrategy<Guid>, IEventIden
             foreach (var planner in options.Projections.allPlanners())
             {
                 // Pass null identity - natural key planners don't use it
-                if (planner.TryMatch<TDoc, TId>(null!, options, out var naturalKeyPlan))
+                if (planner.TryMatch<TDoc, TId>(null!, options, _session.Providers, out var naturalKeyPlan))
                 {
                     return naturalKeyPlan;
                 }
@@ -294,7 +294,7 @@ internal partial class QueryEventStore: IEventIdentityStrategy<Guid>, IEventIden
         {
             foreach (var planner in options.Projections.allPlanners())
             {
-                if (planner.TryMatch<TDoc, TId>((IEventIdentityStrategy<TId>)this, options, out var plan))
+                if (planner.TryMatch<TDoc, TId>((IEventIdentityStrategy<TId>)this, options, _session.Providers, out var plan))
                 {
                     return plan;
                 }

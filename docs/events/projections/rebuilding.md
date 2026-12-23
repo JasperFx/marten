@@ -221,7 +221,7 @@ of old and new projection versions.
 For a deeper discussion of this deployment strategy, see
 [Projections, Consistency Models, and Zero Downtime Deployments](https://jeremydmiller.com/2025/03/26/projections-consistency-models-and-zero-downtime-deployments-with-the-critter-stack/).
 
-### Suppressing Side Effects During the Blue/Green Warm-up
+### Suppressing Side Effects During the Blue/Green Warm-up {#suppressing-side-effects-during-the-blue-green-warm-up}
 
 A projection that raises [side effects](/events/projections/side-effects) (appended events or
 published messages via `RaiseSideEffects()`) presents a problem for blue/green versioning: when the
@@ -284,6 +284,159 @@ Behavioral notes:
   still running and advances past `N` afterward, the new version can re-emit side effects for that
   `(N, old_final]` overlap. Stop the old version before (or as) the new one starts to avoid the
   window; fully coordinated drain-and-handoff is a separate concern.
+
+### Keeping the Prior Version in the Same Deployment <Badge type="tip" text="10.8" /> {#keep-prior-version}
+
+With a separate green deployment, two builds have to run next to each other for as long as the new version catches up.
+`KeepPriorVersion()` needs only one: the application you deploy runs both versions of the projection. Everybody keeps
+reading the prior version while the new one is built, so raising `Version` can be an ordinary release:
+
+<!-- snippet: sample_keep_prior_version -->
+<a id='snippet-sample_keep_prior_version'></a>
+```cs
+public partial class InvoiceSummaryProjection: SingleStreamProjection<InvoiceSummary, Guid>
+{
+    public InvoiceSummaryProjection()
+    {
+        Name = "InvoiceSummary";
+
+        // This release adds Customer to the document, so the documents have to be built again
+        Version = 3;
+
+        // Everybody keeps reading version 2 until a later release removes this line
+        KeepPriorVersion(2);
+    }
+
+    public override InvoiceSummary Evolve(InvoiceSummary snapshot, Guid id, IEvent e)
+    {
+        snapshot ??= new InvoiceSummary { Id = id };
+        switch (e.Data)
+        {
+            case InvoiceSent sent:
+                snapshot.Open += sent.Amount;
+                snapshot.Customer = sent.Customer;
+                break;
+            case InvoicePaid paid:
+                snapshot.Open -= paid.Amount;
+                break;
+        }
+
+        return snapshot;
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L23-L56' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_keep_prior_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+1. **Raise `Version` and add `KeepPriorVersion()`** with the version that is being served. Deploy as usual. The new version
+   is built in a table of its own, and nothing changes for readers.
+2. **Wait until the new version has caught up.** Its shard is in the progression table and in the metrics next to the one
+   of the prior version, for example `InvoiceSummary:V3:All` next to `InvoiceSummary:V2:All`.
+3. **Remove `KeepPriorVersion()`** in a later release. From then on everybody reads the new version.
+
+If step 3 comes too early, the application does not start. It throws a `PriorProjectionVersionRemovedException` before it
+accepts any traffic, because the release would otherwise serve incomplete data. Going back to the release before step 1 is
+always possible, because its table was kept up to date.
+
+`KeepPriorVersion()` is available for single-stream and multi-stream projections with the `Async` lifecycle that are
+registered on their own. It is not supported for a member of a composite projection, for a projection to EF Core or other
+storage of its own, or for a document in a TimescaleDB hypertable. A projection can keep one prior version.
+
+::: warning
+The code of the release runs **both** versions. Only the new version processes history again. The prior version goes on
+where it was, with the new code. So the table of the prior version holds a mix: what was there comes from the old code, and
+every document that gets a new event is written by the new code.
+
+That is what you want for a bug fix, a new index, or a new member, which is absent from documents that get no new events. It
+is not what you want when an existing member gets another meaning or type, or when events are grouped in another way. Use two
+separate deployments for that.
+:::
+
+#### Which Version Does a Session Read? {#keep-prior-version-reading}
+
+As long as `KeepPriorVersion()` is in the code, everything reads the prior version: `Query()`, `LoadAsync()`, compiled and
+batched queries, `FetchForWriting()` and `FetchLatest()`. A read model that is not complete can't be read by accident. A
+session can ask for the new version, for instance for a new version of an API that needs the new member:
+
+<!-- snippet: sample_reading_the_new_projection_version -->
+<a id='snippet-sample_reading_the_new_projection_version'></a>
+```cs
+// GET /v1/invoices/{id}: the version that is being served
+public static async Task<InvoiceSummary> GetV1(IDocumentStore store, Guid id)
+{
+    await using var session = store.QuerySession();
+    return await session.LoadAsync<InvoiceSummary>(id);
+}
+
+// GET /v2/invoices/{id}: needs Customer, so it needs the new version
+public static async Task<(int Status, InvoiceSummary Body)> GetV2(IDocumentStore store, Guid id)
+{
+    await using var session = store.QuerySession(new SessionOptions
+    {
+        ProjectionVersions = { ProjectionVersionSelector.New("InvoiceSummary") }
+    });
+
+    try
+    {
+        return (200, await session.LoadAsync<InvoiceSummary>(id));
+    }
+    catch (ProjectionVersionNotReadyException)
+    {
+        return (503, null);
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L60-L87' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_reading_the_new_projection_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`ProjectionVersionSelector.New()` names a projection and not a version number, so it needs no change when the version is
+raised again. The first use of the session throws a `ProjectionVersionNotReadyException` as long as the new version has not
+caught up. A serializable session, which opens asynchronously, throws it when it opens.
+
+Code that gives a correct answer from both versions can switch by itself as soon as the new version has caught up:
+
+<!-- snippet: sample_reading_the_newest_ready_projection_version -->
+<a id='snippet-sample_reading_the_newest_ready_projection_version'></a>
+```cs
+await using var session = store.QuerySession(new SessionOptions
+{
+    ProjectionVersions = { ProjectionVersionSelector.NewestReady("InvoiceSummary") }
+});
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L91-L98' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_reading_the_newest_ready_projection_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+A new version has caught up when it is within one `BatchSize` of the prior version, for every tenant and in every database.
+A rebuild of the projection rebuilds the new version, which makes it "not caught up" until the rebuild is done. The choice is
+made when the session opens. Nodes find out within about ten seconds, so they may switch a few seconds apart.
+
+Marten does not rewrite SQL that you write by hand: `mt_doc_invoicesummary_2` stays the table of version 2.
+
+#### The Table of the Prior Version {#keep-prior-version-table}
+
+The table of the prior version is never altered. That keeps the release that built it working, during the deployment and
+after a rollback. So the current code uses the columns that the table has:
+
+- A **new index** is only created for the new version.
+- A **new duplicated field**, or one with another type, is only a column of the new version. A query on the prior version
+  reads it from the JSON, which gives the same answer without the help of the column.
+- A **new optional metadata column**, such as the correlation id, is only stored for the new version.
+- Anything else that the table would need, such as soft deletes, is an error when the application starts.
+
+An index that you give a name yourself needs the number of the version in that name, for example `idx_invoice_customer_3`,
+because both tables exist at the same time and an index name is unique in a schema. The same name for both is a configuration
+error.
+
+#### Side Effects {#keep-prior-version-side-effects}
+
+The prior version performs the [side effects](/events/projections/side-effects), with the current code. The new version is
+silent for as long as `KeepPriorVersion()` is there: it appends no events, publishes no messages and calls no
+`AsyncListeners`, also after it has caught up. So nothing happens twice.
+
+When `KeepPriorVersion()` is removed, the new version takes over with the warm-up
+[described above](#suppressing-side-effects-during-the-blue-green-warm-up). A new version that is a few events ahead of the
+prior version at that moment processed those events in silence, and their side effects do not happen. Let both versions process
+all events before that deployment if every side effect counts.
 
 ### Starting a New Version Where the Prior Version Left Off {#starting-a-new-version-where-the-prior-version-left-off}
 

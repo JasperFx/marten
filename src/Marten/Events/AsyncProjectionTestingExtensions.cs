@@ -10,6 +10,7 @@ using JasperFx.Core.Reflection;
 using JasperFx.Events.Projections;
 using Marten.Events.Daemon;
 using Marten.Events.Daemon.Coordination;
+using Marten.Events.Projections;
 using Marten.Services;
 using Marten.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -368,10 +369,18 @@ public static class TestingExtensions
         return tracking.Values.All(x => x >= highWaterMark);
     }
 
-    public static async Task WaitForNonStaleProjectionDataAsync(this IMartenDatabase database, Type aggregationType, TimeSpan timeout, CancellationToken token)
+    public static Task WaitForNonStaleProjectionDataAsync(this IMartenDatabase database, Type aggregationType, TimeSpan timeout, CancellationToken token)
+    {
+        return database.WaitForNonStaleProjectionDataAsync(aggregationType, null, timeout, token);
+    }
+
+    /// <param name="versions">The new projection versions the caller reads. Null reads the version that is served</param>
+    internal static async Task WaitForNonStaleProjectionDataAsync(this IMartenDatabase database, Type aggregationType,
+        ProjectionVersionSet? versions, TimeSpan timeout, CancellationToken token)
     {
         // Number of active projection shards, plus the high water mark
-        var shards = database.As<MartenDatabase>().Options.Projections.AsyncShardsPublishingType(aggregationType);
+        var shards = versions?.ShardsPublishing(aggregationType) ??
+                     database.As<MartenDatabase>().Options.Projections.AsyncShardsPublishingType(aggregationType);
         if (shards.Length == 0) throw new InvalidOperationException($"Cannot find any registered async projection shards for aggregate type {aggregationType.FullNameInCode()}");
 
         var tracking = new Dictionary<string, long>();

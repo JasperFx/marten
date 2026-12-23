@@ -330,6 +330,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
     {
         var sessionOptions = SessionOptions.ForDatabase((IMartenDatabase)database);
         sessionOptions.AllowAnyTenant = true;
+        // marten#6420: a rebuild is of the version the code moves to. The prior version keeps serving its documents
+        sessionOptions.VersionSet = ProjectionVersions.ForRebuild(subscriptionName);
         await using var session = LightweightSession(sessionOptions);
 
         var source = Options.Projections.All.FirstOrDefault(x => x.Name.EqualsIgnoreCase(subscriptionName));
@@ -354,6 +356,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         }
         else
         {
+            ProjectionVersions.RebuildStarts(session, source.Name);
             teardownProjectionStorage(source, session);
         }
 
@@ -416,6 +419,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         var sessionOptions = SessionOptions.ForDatabase((IMartenDatabase)database);
         sessionOptions.AllowAnyTenant = true;
+        // marten#6420: a rebuild is of the version the code moves to. The prior version keeps serving its documents
+        sessionOptions.VersionSet = ProjectionVersions.ForRebuild(subscriptionName);
         await using var session = LightweightSession(sessionOptions);
 
         var source = Options.Projections.All.FirstOrDefault(x => x.Name.EqualsIgnoreCase(subscriptionName));
@@ -439,6 +444,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         }
         else
         {
+            ProjectionVersions.RebuildStarts(session, source.Name);
             teardownProjectionStorageForTenant(source, session, tenantId);
         }
 
@@ -461,9 +467,18 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         // teardown clears them for every tenant
         foreach (var leaf in progressed)
         {
-            session.QueueSqlCommand(
-                $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and tenant_id = ?",
-                leaf.Name, tenantId);
+            if (ProjectionVersions.ForRebuild(leaf.Name) == null)
+            {
+                session.QueueSqlCommand(
+                    $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and tenant_id = ?",
+                    leaf.Name, tenantId);
+            }
+            else
+            {
+                session.QueueSqlCommand(
+                    $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and projection_version = ? and tenant_id = ?",
+                    leaf.Name, (int)leaf.Version, tenantId);
+            }
 
             if (sliceIndexTableFor(leaf.Name, leaf.Version) is { } sliceIndex)
             {
@@ -546,9 +561,20 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         // marten#6003: a rebuild re-folds every identity, so nothing stays parked, and it writes the slice index
         // again from its start
-        session.QueueSqlCommand(
-            $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ?",
-            source.Name);
+        // marten#6420: the prior version that is kept is not rebuilt, so what it parked stays parked
+        var keepsPriorVersion = ProjectionVersions.ForRebuild(source.Name) != null;
+        if (keepsPriorVersion)
+        {
+            session.QueueSqlCommand(
+                $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and projection_version = ?",
+                source.Name, (int)source.Version);
+        }
+        else
+        {
+            session.QueueSqlCommand(
+                $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ?",
+                source.Name);
+        }
 
         if (sliceIndexTableFor(source.Name, source.Version) is { } sliceIndex)
         {
@@ -559,7 +585,10 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         // auto-registered NaturalKeyProjection on the inline-append path. Teardown of the parent
         // projection must also wipe the natural-key table so the rebuild path repopulates it from
         // scratch (the rebuild itself re-emits the upserts via StartProjectionBatchAsync).
-        if (source is IAggregateProjection aggregateSource && aggregateSource.NaturalKeyDefinition != null)
+        // marten#6420: that table has no version, and a prior version that is kept is found through it meanwhile. The
+        // rebuild writes the same rows over it.
+        if (!keepsPriorVersion &&
+            source is IAggregateProjection aggregateSource && aggregateSource.NaturalKeyDefinition != null)
         {
             var naturalKeyTable =
                 $"{Events.DatabaseSchemaName}.mt_natural_key_{aggregateSource.NaturalKeyDefinition.AggregateType.Name.ToLowerInvariant()}";
@@ -588,6 +617,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             sessionOptions.Tracking = DocumentTracking.None;
         }
 
+        sessionOptions.VersionSet = ProjectionVersions.ForShard(range.ShardName);
+
         var session = (DocumentSessionBase)OpenSession(sessionOptions);
 
         // #4685: pass the actual execution mode through. This used to hardcode
@@ -596,7 +627,9 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         // continuous batch masquerading as Rebuild would wrongly opt into it.
         var batch = new ProjectionUpdateBatch(Options.Projections, session, mode, token)
         {
-            ShouldApplyListeners = mode == ShardExecutionMode.Continuous && range.Events.Any()
+            // marten#6420: a listener may publish something, and the new version builds in silence
+            ShouldApplyListeners = mode == ShardExecutionMode.Continuous && range.Events.Any() &&
+                                   sessionOptions.VersionSet == null
         };
 
         if (mode == ShardExecutionMode.Continuous)
@@ -768,6 +801,19 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         string tenantId)
     {
         return LightweightSession(SessionOptions.ForDatabase(tenantId, (IMartenDatabase)database));
+    }
+
+    // marten#6420: the documents of the version the shard builds
+    IDocumentOperations IEventStore<IDocumentOperations, IQuerySession>.OpenSession(IEventDatabase database,
+        string? tenantId, ShardName shardName)
+    {
+        var sessionOptions = tenantId == null
+            ? SessionOptions.ForDatabase((IMartenDatabase)database)
+            : SessionOptions.ForDatabase(tenantId, (IMartenDatabase)database);
+
+        sessionOptions.VersionSet = ProjectionVersions.ForShard(shardName);
+
+        return LightweightSession(sessionOptions);
     }
 
     ErrorHandlingOptions IEventStore<IDocumentOperations, IQuerySession>.ErrorHandlingOptions(ShardExecutionMode mode)
