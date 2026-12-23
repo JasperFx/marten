@@ -59,6 +59,18 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
     // dead-lettered event after event. A non-transient DbException anywhere in the graph is now never
     // dead-lettered; it pauses the shard, and ShardFailure.IsTransient reports false.
 
+    /// <summary>
+    ///     marten#6416 (jasperfx#1501): two copies of a shard starting from no progression row both run
+    ///     <c>InsertProjectionProgress</c>, and the loser fails with a unique violation on <c>mt_event_progression</c>.
+    ///     That means another runner owns the shard's progression, the same verdict as a
+    ///     <see cref="ProgressionProgressOutOfOrderException" />, so the daemon stops the shard instead of pausing it.
+    ///     A unique violation on any other table, a projected document's among them, stays the projection's fault.
+    /// </summary>
+    internal static bool? IsProgressionFirstInsertConflict(Exception exception)
+        => exception is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg
+            ? pg.TableName == EventProgressionTable.Name
+            : null;
+
     DatabaseCardinality IEventStore.DatabaseCardinality => Options.Tenancy.Cardinality;
 
     /// <summary>
