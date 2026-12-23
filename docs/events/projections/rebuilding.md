@@ -620,10 +620,24 @@ already. What was built stays in its table, so `projections release` continues f
   with the new version are gone. If that release has a version of Marten without `KeepPriorVersion()`, run
   `projections abandon` with the current release first, and leave it running until `side_effect_epoch` is empty for the prior
   version in `mt_event_progression`. From then on there is nothing left that the older version of Marten doesn't know.
+- **To the release before step 1, after step 3.** The same, except that nothing kept the prior version up to date since step
+  3. Readers get its old documents until it has caught up, and a tenant that came after step 3 has none until then. The side
+  effects go on from where the new version stopped. When the new version comes back later, it has to catch up first, so it
+  comes back with `KeepPriorVersion()`.
 - **From the release of step 3 to the one with `KeepPriorVersion()`.** Nothing kept the prior version up to date in the
   meantime, so the application goes on with the new version and does not run the prior one. Only if the last node that ran the
   prior version was killed less than two minutes ago can it take the prior version for current. It is read then, and
   catches up while it is.
+- **Because the new version is wrong, without another release.** Until step 3, `projections abandon InvoiceSummary` is enough,
+  and readers notice nothing. After step 3 the prior version is behind, so the command refuses and says by how much. As long
+  as its table is still there, this goes back all the same:
+
+  ```bash
+  dotnet run -- projections abandon InvoiceSummary --version 54 --accept-behind
+  ```
+
+  Applications that are running go on with the new version. Restart them with a release that has `KeepPriorVersion()`: they
+  read the prior version, with old documents until it has caught up. Build the corrected projection as the next version.
 
 ### Starting a New Version Where the Prior Version Left Off {#starting-a-new-version-where-the-prior-version-left-off}
 
