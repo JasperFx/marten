@@ -27,9 +27,21 @@ public class keeping_whichever_version_is_served: KeepPriorVersionContext
 
     private readonly Guid _stream = Guid.NewGuid();
 
-    private void deploy(uint version) => NextRelease(opts => opts.Projections.Add(
-        new TallyProjection($"release {version}") { Version = version }.KeepingWhicheverIsServed(),
-        ProjectionLifecycle.Async));
+    private int _release;
+
+    private void deploy(uint version)
+    {
+        _release++;
+        restart(version);
+    }
+
+    // Another process of the same release
+    private void restart(uint version) => NextRelease(opts =>
+    {
+        opts.Projections.ReleaseName = $"2026.{_release}";
+        opts.Projections.Add(new TallyProjection($"release {version}") { Version = version }.KeepingWhicheverIsServed(),
+            ProjectionLifecycle.Async);
+    });
 
     // Without a daemon, as a pod does that starts next to the others
     private async Task<Tally> read(params ProjectionVersionSelector[] versions)
@@ -60,7 +72,7 @@ public class keeping_whichever_version_is_served: KeepPriorVersionContext
         await Should.ThrowAsync<ProjectionVersionNotReadyException>(() => read(ProjectionVersionSelector.New("Tally")));
 
         // It finds the new version incomplete, and builds on
-        deploy(2);
+        restart(2);
         (await read()).WrittenBy.ShouldBe("release 1");
         await promote(2);
 
@@ -68,7 +80,12 @@ public class keeping_whichever_version_is_served: KeepPriorVersionContext
         (await read()).WrittenBy.ShouldBe("release 1");
         (await read(ProjectionVersionSelector.NewestReady("Tally"))).WrittenBy.ShouldBe("release 2");
 
-        // Every process that starts from now on serves version 2, and doesn't run version 1
+        // Neither does one that restarts, because the others still read version 1 and somebody has to run it
+        restart(2);
+        (await read()).WrittenBy.ShouldBe("release 1");
+        theStore.Options.Projections.AllShards().Count.ShouldBe(2);
+
+        // The next release serves version 2, and doesn't run version 1
         deploy(2);
         (await read()).WrittenBy.ShouldBe("release 2");
         (await read(ProjectionVersionSelector.New("Tally"))).WrittenBy.ShouldBe("release 2");

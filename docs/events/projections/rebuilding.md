@@ -387,7 +387,7 @@ public static async Task<(int Status, InvoiceSummary Body)> GetV2(IDocumentStore
     }
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L60-L87' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_reading_the_new_projection_version' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L85-L112' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_reading_the_new_projection_version' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `ProjectionVersionSelector.New()` names a projection and not a version number, so it needs no change when the version is
@@ -404,7 +404,7 @@ await using var session = store.QuerySession(new SessionOptions
     ProjectionVersions = { ProjectionVersionSelector.NewestReady("InvoiceSummary") }
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L91-L98' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_reading_the_newest_ready_projection_version' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L116-L123' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_reading_the_newest_ready_projection_version' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 A new version has caught up when it is where the prior version was a moment ago, for every tenant and in every database. A
@@ -425,7 +425,7 @@ var table = session.Schema.For<InvoiceSummary>();
 var open = await session.QueryAsync<decimal>(
     $"select coalesce(sum((data ->> 'Open')::numeric), 0) from {table}");
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L107-L115' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_hand_written_sql_for_the_projection_version_of_the_session' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L132-L140' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_hand_written_sql_for_the_projection_version_of_the_session' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `IQuerySession.Schema` follows the rules above. It gives the table of the prior version, and that of the new version in a
@@ -509,6 +509,61 @@ of queries on one database, however many databases there are:
 A process decides this once. What it serves does not change until it starts again. If the database with the
 [state of the versions](#keep-prior-version-pipeline) can't be reached, an application that keeps a prior version does not
 start.
+
+#### One Line That Never Changes {#keep-prior-version-without-number}
+
+Without a number, `KeepPriorVersion()` keeps whichever version is being served. The store knows which one that is, so the line
+can stay in the code for good, and a new version of a projection takes nothing but a higher `Version`:
+
+<!-- snippet: sample_keep_prior_version_without_number -->
+<a id='snippet-sample_keep_prior_version_without_number'></a>
+```cs
+public partial class InvoiceTotalProjection: SingleStreamProjection<InvoiceSummary, Guid>
+{
+    public InvoiceTotalProjection()
+    {
+        Name = "InvoiceTotal";
+
+        // Raise this whenever the documents have to be built again
+        Version = 3;
+
+        // Everybody keeps reading the version that is served now, for as long as that takes
+        KeepPriorVersion();
+    }
+
+    public override InvoiceSummary Evolve(InvoiceSummary snapshot, Guid id, IEvent e)
+    {
+        snapshot ??= new InvoiceSummary { Id = id };
+        if (e.Data is InvoiceSent sent) snapshot.Open += sent.Amount;
+        return snapshot;
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L58-L81' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_keep_prior_version_without_number' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+- **As long as `Version` isn't raised, it does nothing.** The projection has one version and one table.
+- **After it is raised**, the version that was served is kept, and everything on this page goes for it.
+- **The first release after the new version is `Promoted` serves the new version**, and doesn't run the prior one anymore.
+  Any release will do, so there is none in which something has to be removed. What is read changes with a release, as it does
+  with a number. A process that restarts goes along with the other processes of its release.
+- **Raising `Version` again before that is `Promoted`** makes the application refuse to start, as it does with a number. Wait
+  for it, or [give it up](#keep-prior-version-pipeline).
+
+What it means for how you deploy:
+
+- **The database has to be there when the store is built**, because the number decides which tables there are. An application
+  that can't reach it doesn't start. A store only does this if it has a projection with this line: one query, and one for each
+  of at most eight databases as long as nothing is stored about the version. The `codegen` command doesn't need a database.
+- **Marten has to tell one release from another.** It compares the builds of your application and of the assembly with the
+  projection. Set `opts.Projections.ReleaseName`, for example to the tag of the image, if those can be the same in two
+  releases, or if several applications that are released together use the same store.
+- **After a stop of all processes** there is nobody left to go along with, so the new version is served from then on. Use the
+  number if you want to choose the moment yourself.
+- **It doesn't guess.** An application doesn't start when two versions of the projection run next to each other in separate
+  deployments and the higher one is behind. Nor does it when nothing is stored about the projection yet and the first eight
+  databases have no progress for it, while there are more databases. Give the number in that release. The version that is
+  served is known from then on.
 
 #### In a Deployment Pipeline {#keep-prior-version-pipeline}
 

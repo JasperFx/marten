@@ -30,8 +30,11 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
 
     private const string ApplicationName = "marten-handover-node";
 
-    private static void asNode(StoreOptions opts) =>
+    private static Action<StoreOptions> asNode(int release) => opts =>
+    {
         opts.Connection(ConnectionSource.ConnectionString + $";Application Name={ApplicationName}");
+        opts.Projections.ReleaseName = $"release {release}";
+    };
 
     // So that there is nearly always a page on its way when something happens
     protected override TimeSpan PageTakes => 30.Milliseconds();
@@ -58,11 +61,11 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
 
     // Refused as long as the version it replaces isn't there everywhere, which the last thing that happened may have
     // undone. A deployment waits for that.
-    private async Task<(DocumentStore Node, IProjectionDaemon Daemon)> deploy(uint version, uint? prior)
+    private async Task<(DocumentStore Node, IProjectionDaemon Daemon)> deploy(int release, uint version, uint? prior)
     {
         for (var i = 0;; i++)
         {
-            var node = Node(version, prior, asNode);
+            var node = Node(version, prior, asNode(release));
             try
             {
                 return (node, await Run(node));
@@ -89,6 +92,7 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
     public Task also_without_a_number(int seed) => trouble(seed,
     [
         (1, LedgerProjection.WhicheverIsServed), (2, LedgerProjection.WhicheverIsServed),
+        (2, LedgerProjection.WhicheverIsServed), (3, LedgerProjection.WhicheverIsServed),
         (3, LedgerProjection.WhicheverIsServed)
     ]);
 
@@ -142,7 +146,7 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
                         var which = Math.Max(0, release - random.Next(2));
                         try
                         {
-                            running.Add((which, await Run(Node(releases[which].Version, releases[which].Prior, asNode))));
+                            running.Add((which, await Run(Node(releases[which].Version, releases[which].Prior, asNode(which)))));
                             log.Add($"start {releases[which]}");
                         }
                         catch (ProjectionVersionNotServedException e)
@@ -191,7 +195,7 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
             var (version, prior) = releases[release];
             if (prior.HasValue)
             {
-                var (node, daemon) = await deploy(version, prior);
+                var (node, daemon) = await deploy(release, version, prior);
                 running.Add((release, daemon));
                 await Until(node, "Ledger", version, ProjectionRolloutState.Promoted, ProjectionRolloutState.Retired);
                 log.Add($"promoted {version}");

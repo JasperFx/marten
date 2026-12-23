@@ -146,7 +146,7 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         }
 
         Task.Run(() => Options.Projections.FindPriorVersionsAsync(new ProjectionRolloutStorage(Options),
-            () => ((IEventStore)this).AllDatabases(), logger)).GetAwaiter().GetResult();
+            () => ((IEventStore)this).AllDatabases(), logger, CancellationToken.None), CancellationToken.None).GetAwaiter().GetResult();
     }
 
     /// <summary>
