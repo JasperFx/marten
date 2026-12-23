@@ -516,7 +516,7 @@ opts.Projections.CompositeProjectionFor("Orders", projection =>
     });
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_composite_samples.cs#L32-L54' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_keep_prior_version_composite_members' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_composite_samples.cs#L72-L94' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_keep_prior_version_composite_members' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 | | Use it for |
@@ -637,11 +637,43 @@ public partial class InvoiceTotalProjection: SingleStreamProjection<InvoiceSumma
 A [composite projection](#keep-prior-version-composite) has the same line, for all of its members at once:
 
 <!-- snippet: sample_keep_prior_version_composite_without_number -->
+<a id='snippet-sample_keep_prior_version_composite_without_number'></a>
+```cs
+opts.Projections.CompositeProjectionFor("Orders", projection =>
+{
+    // Raise this whenever the documents of a member have to be built again
+    projection.Version = 53;
+    projection.Add(new OrderProjection("53"));
+    projection.Add(new OrderDetailProjection("53"), 2);
+
+    // Never changes
+    projection.KeepPriorVersion();
+});
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_composite_samples.cs#L32-L45' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_keep_prior_version_composite_without_number' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 When a member is new, gone or replaced, say up to which version that was different:
 
 <!-- snippet: sample_keep_prior_version_composite_up_to_version -->
+<a id='snippet-sample_keep_prior_version_composite_up_to_version'></a>
+```cs
+opts.Projections.CompositeProjectionFor("Orders", projection =>
+{
+    projection.Version = 54;
+    projection.Add(new OrderProjection("54"));
+    projection.Add(new OrderDetailProjection("54"), 2);
+    projection.Add(new CustomerTotalProjection("54"), 3);
+    projection.KeepPriorVersion();
+
+    // Version 54 does not have this member any more
+    projection.UpToVersion(53, prior => prior.Add(new OrderCountProjection("53")));
+
+    // New in version 53
+    projection.UpToVersion(52, prior => prior.Without<CustomerTotalProjection>());
+});
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_composite_samples.cs#L50-L67' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_keep_prior_version_composite_up_to_version' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 - **One release fits every environment.** One that serves version 53 uses the first difference, and one that serves version 52
@@ -738,7 +770,7 @@ if (plan.Objections.Count == 0)
     await cleanup.ExecuteAsync(plan, token: token);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_composite_samples.cs#L59-L76' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_remove_a_retired_projection_version' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_composite_samples.cs#L99-L116' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_remove_a_retired_projection_version' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 It refuses when:
