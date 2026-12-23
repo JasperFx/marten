@@ -278,6 +278,58 @@ public class group_by_operator: OneOffConfigurationsContext
             });
     }
 
+    [Fact]
+    public async Task take_and_skip_between_group_by_and_select_page_the_groups()
+    {
+        await SetupTargetData();
+
+        var topTwo = await _session.Query<Target>()
+            .GroupBy(x => x.Color)
+            .OrderByDescending(g => g.Sum(x => x.Number))
+            .Take(2)
+            .Select(g => g.Key)
+            .ToListAsync();
+
+        // Green=120, Red=60, Blue=30
+        topTwo.ShouldBe([Colors.Green, Colors.Red]);
+
+        var middle = await _session.Query<Target>()
+            .GroupBy(x => x.Color)
+            .OrderByDescending(g => g.Sum(x => x.Number))
+            .Skip(1)
+            .Take(1)
+            .Select(g => new { Color = g.Key, Total = g.Sum(x => x.Number) })
+            .ToListAsync();
+
+        middle.Count.ShouldBe(1);
+        middle[0].Color.ShouldBe(Colors.Red);
+        middle[0].Total.ShouldBe(60);
+
+        var count = await _session.Query<Target>()
+            .GroupBy(x => x.Color)
+            .OrderByDescending(g => g.Sum(x => x.Number))
+            .Take(2)
+            .Select(g => g.Key)
+            .CountAsync();
+
+        count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task paging_before_group_by_select_with_ordering_after_select_throws()
+    {
+        await SetupTargetData();
+
+        await Should.ThrowAsync<JasperFx.BadLinqExpressionException>(() =>
+            _session.Query<Target>()
+                .GroupBy(x => x.Color)
+                .OrderByDescending(g => g.Sum(x => x.Number))
+                .Take(2)
+                .Select(g => new { Color = g.Key, Total = g.Sum(x => x.Number) })
+                .OrderBy(x => x.Color)
+                .ToListAsync());
+    }
+
     public class GroupedTarget
     {
         public Colors Category { get; set; }
