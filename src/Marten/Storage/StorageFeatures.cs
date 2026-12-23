@@ -357,6 +357,12 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
     /// </summary>
     internal bool IsBuildingNewVersionOf(Type documentType) => _newVersionBeingBuilt.Value == documentType;
 
+    /// <summary>
+    ///     marten#6420: whether a document type has a mapping already, and one without a new version next to it
+    /// </summary>
+    internal bool IsMappedWithoutNewVersion(Type documentType) =>
+        _documentMappings.Value.TryFind(documentType, out var mapping) && mapping.NewVersion == null;
+
     // marten#6420: built from the same configuration as the type's own mapping, except for the name of the table
     private void addNewVersion(DocumentMapping mapping)
     {
@@ -497,6 +503,11 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
 
         if (leaveOut != null)
         {
+            if (_documentMappings.Value.TryFind(documentType, out var before))
+            {
+                PriorVersionMapping.TakeOverIndexes(before, value);
+            }
+
             PriorVersionMapping.LeaveOut(value, leaveOut);
             _mappings.Swap(d => d.AddOrUpdate(documentType, value));
         }

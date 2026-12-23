@@ -56,6 +56,17 @@ public class a_multi_stream_projection_with_two_versions: KeepPriorVersionContex
         var queried = await session.Query<PerLabel>().SingleOrDefaultAsync(x => x.Id == label);
         var subClass = await session.Query<BigPerLabel>().SingleOrDefaultAsync(x => x.Id == label);
 
+        // Conjoined tenants are in the same table, so SQL written by hand has to filter them
+        var sql = $"select data ->> 'WrittenBy' from {session.Schema.For<PerLabel>()} where id = ?";
+        var byHand = tenant == null
+            ? await session.QueryAsync<string>(sql, label)
+            : await session.ForTenant(tenant).QueryAsync<string>(sql + " and tenant_id = ?", label, tenant);
+        byHand.SingleOrDefault().ShouldBe(loaded?.WrittenBy);
+
+        // A sub class is in the table of its root
+        session.Schema.For<BigPerLabel>().ShouldBe(session.Schema.For<PerLabel>());
+        if (tenant != null) session.ForTenant(tenant).Schema.For<PerLabel>().ShouldBe(session.Schema.For<PerLabel>());
+
         queried?.Total.ShouldBe(loaded.Total);
         subClass?.Total.ShouldBe(loaded.Total);
         return loaded == null ? null : $"{loaded.GetType().Name} {loaded.Total} by {loaded.WrittenBy}";
@@ -458,6 +469,38 @@ public class an_ancillary_store_with_two_versions: KeepPriorVersionContext
         await Should.ThrowAsync<PriorProjectionVersionRemovedException>(() =>
             start(new TallyProjection("release 3") { Version = 2 }));
     }
+
+    [Fact]
+    public async Task hand_written_sql()
+    {
+        var stream = Guid.NewGuid();
+        Release1();
+        await Append(stream, new Counted(1));
+        await CatchUp();
+
+        using var host = await start(new TallyProjection("release 2") { Version = 2 }.Keeping(1));
+        var store = host.Services.GetRequiredService<ITallies>();
+
+        (await read()).ShouldBe("release 1");
+        (await read(ProjectionVersionSelector.NewestReady("Tally"))).ShouldBe("release 1");
+        await Should.ThrowAsync<ProjectionVersionNotReadyException>(() => read(ProjectionVersionSelector.New("Tally")));
+
+        using (var daemon = await store.BuildProjectionDaemonAsync())
+        {
+            await daemon.CatchUpAsync(CancellationToken.None);
+        }
+
+        (await read()).ShouldBe("release 1");
+        (await read(ProjectionVersionSelector.New("Tally"))).ShouldBe("release 2");
+        await host.StopAsync();
+
+        async Task<string> read(params ProjectionVersionSelector[] versions)
+        {
+            await using var session = store.QuerySession(Reading(versions));
+            return (await session.QueryAsync<string>(
+                $"select data ->> 'WrittenBy' from {session.Schema.For<Tally>()} where id = ?", stream)).Single();
+        }
+    }
 }
 
 /// <summary>
@@ -572,7 +615,11 @@ public class two_versions_in_several_databases: IAsyncLifetime
         var options = new SessionOptions { TenantId = tenant };
         foreach (var version in versions) options.ProjectionVersions.Add(version);
         await using var session = store.QuerySession(options);
-        return (await session.Query<Tally>().SingleAsync(x => x.Label == "blue" && x.Id == id)).WrittenBy;
+
+        var writtenBy = (await session.Query<Tally>().SingleAsync(x => x.Label == "blue" && x.Id == id)).WrittenBy;
+        (await session.QueryAsync<string>($"select data ->> 'WrittenBy' from {session.Schema.For<Tally>()} where id = ?",
+            id)).ShouldHaveSingleItem().ShouldBe(writtenBy);
+        return writtenBy;
     }
 
     [Fact]

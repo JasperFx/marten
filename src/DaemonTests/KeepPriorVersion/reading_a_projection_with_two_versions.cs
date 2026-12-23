@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Core;
 using JasperFx.Events.Projections;
@@ -13,6 +14,7 @@ using Marten.Linq;
 using Marten.Services;
 using Marten.Testing.Harness;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Shouldly;
 using Xunit;
 
@@ -47,6 +49,27 @@ public class reading_a_projection_with_two_versions: KeepPriorVersionContext
         ["Select"] = async (s, _) => await s.Query<Tally>().Select(x => x.WrittenBy).SingleOrDefaultAsync(),
         ["Raw SQL"] = async (s, id) =>
             (await s.QueryAsync<Tally>("where id = ?", id)).SingleOrDefault()?.WrittenBy,
+        ["Hand-written SQL"] = async (s, id) =>
+            (await s.QueryAsync<string>($"select data ->> 'WrittenBy' from {s.Schema.For<Tally>()} where id = ?", id))
+            .SingleOrDefault(),
+        ["Advanced SQL"] = async (s, id) =>
+            (await s.AdvancedSql.QueryAsync<Tally>($"select id, data, mt_version from {s.Schema.For<Tally>()} where id = ?",
+                CancellationToken.None, id)).SingleOrDefault()?.WrittenBy,
+        ["Hand-written command"] = async (s, id) =>
+        {
+            var command = new NpgsqlCommand($"select data ->> 'WrittenBy' from {s.Schema.For<Tally>()} where id = $1");
+            command.Parameters.AddWithValue(id);
+            await using var reader = await s.ExecuteReaderAsync(command);
+            return await reader.ReadAsync() ? reader.GetString(0) : null;
+        },
+        ["Hand-written SQL on the connection of the session"] = async (s, id) =>
+        {
+            var conn = await s.GetConnectionAsync();
+            await using var command = conn.CreateCommand();
+            command.CommandText = $"select data ->> 'WrittenBy' from {s.Schema.For<Tally>()} where id = $1";
+            command.Parameters.AddWithValue(id);
+            return (string)await command.ExecuteScalarAsync();
+        },
         ["Compiled query"] = async (s, id) => (await s.QueryAsync(new TallyById { Id = id }))?.WrittenBy,
         ["Compiled query for JSON"] = async (s, id) =>
         {

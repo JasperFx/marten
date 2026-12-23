@@ -410,7 +410,35 @@ A new version has caught up when it is within one `BatchSize` of the prior versi
 A rebuild of the projection rebuilds the new version, which makes it "not caught up" until the rebuild is done. The choice is
 made when the session opens. Nodes find out within about ten seconds, so they may switch a few seconds apart.
 
-Marten does not rewrite SQL that you write by hand: `mt_doc_invoicesummary_2` stays the table of version 2.
+#### SQL You Write Yourself {#keep-prior-version-sql}
+
+Marten does not rewrite SQL that you write by hand. A table name in it stays that table: `mt_doc_invoicesummary_2` is
+version 2 in every session, also after `KeepPriorVersion()` is removed. Ask the session for the name of the table instead:
+
+<!-- snippet: sample_hand_written_sql_for_the_projection_version_of_the_session -->
+<a id='snippet-sample_hand_written_sql_for_the_projection_version_of_the_session'></a>
+```cs
+// The table of the version that this session reads
+var table = session.Schema.For<InvoiceSummary>();
+
+var open = await session.QueryAsync<decimal>(
+    $"select coalesce(sum((data ->> 'Open')::numeric), 0) from {table}");
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L107-L115' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_hand_written_sql_for_the_projection_version_of_the_session' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`IQuerySession.Schema` follows the rules above. It gives the table of the prior version, and that of the new version in a
+session that asks for it with `New()`, or with `NewestReady()` once the new version has caught up. After
+`KeepPriorVersion()` is removed it gives the table of the new version. The SQL has no version number in it and needs no change.
+
+- **Run the SQL in the session that gave the name**, and ask every session again. A session with `New()` throws the
+  `ProjectionVersionNotReadyException` when it runs the SQL, not when it gives the name. A connection that you open yourself
+  has no such check.
+- **`IDocumentStore.Options.Schema` does not know the session.** It gives the table that is read by default: the one of the
+  prior version for as long as `KeepPriorVersion()` is there, and the one of the new version after that.
+- **The two tables can have different columns.** A new duplicated field is not in the
+  [table of the prior version](#keep-prior-version-table), so read its value from the `data` column until
+  `KeepPriorVersion()` is removed.
 
 #### The Table of the Prior Version {#keep-prior-version-table}
 

@@ -77,6 +77,20 @@ internal static class PriorVersionMapping
     }
 
     /// <summary>
+    ///     An index that was added to the mapping itself, like a vector index, is not in the configuration that a mapping
+    ///     is built from. Without this it would be gone when the mapping is built again.
+    /// </summary>
+    public static void TakeOverIndexes(DocumentMapping before, DocumentMapping after)
+    {
+        after.Indexes.AddRange(before.Indexes.Where(x => after.Indexes.All(index => index.Name != x.Name)).ToArray());
+
+        if (before.NewVersion != null && after.NewVersion != null)
+        {
+            TakeOverIndexes(before.NewVersion, after.NewVersion);
+        }
+    }
+
+    /// <summary>
     ///     Do without columns: read them from the JSON, and do not write them. Has to happen before the table and the
     ///     storage of the mapping are built.
     /// </summary>

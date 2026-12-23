@@ -99,4 +99,21 @@ public static class KeepPriorVersionSamples
 
         return await session.LoadAsync<InvoiceSummary>(id);
     }
+
+    public static async Task<decimal> OpenAmount(IDocumentStore store)
+    {
+        await using var session = store.QuerySession();
+
+        #region sample_hand_written_sql_for_the_projection_version_of_the_session
+
+        // The table of the version that this session reads
+        var table = session.Schema.For<InvoiceSummary>();
+
+        var open = await session.QueryAsync<decimal>(
+            $"select coalesce(sum((data ->> 'Open')::numeric), 0) from {table}");
+
+        #endregion
+
+        return open[0];
+    }
 }

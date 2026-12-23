@@ -113,6 +113,12 @@ public partial class QuerySession: IMartenSession, IQuerySession, ITenantedQuery
     internal IProviderGraph Providers => _providers;
 
     /// <summary>
+    ///     marten#6420: for a query that does not run on the connection of this session, which checks this itself.
+    /// </summary>
+    internal ValueTask AssertProjectionVersionsAreReadyAsync(CancellationToken token) =>
+        VersionSet == null ? ValueTask.CompletedTask : _store.ProjectionVersions.AssertReadyAsync(VersionSet, token);
+
+    /// <summary>
     ///     Used for code generation
     /// </summary>
 #nullable disable
@@ -196,6 +202,8 @@ public partial class QuerySession: IMartenSession, IQuerySession, ITenantedQuery
 
     public int RequestCount { get; set; }
     public IDocumentStore DocumentStore => _store;
+
+    public IDocumentSchemaResolver Schema => VersionSet?.Schema ?? Options;
 
     public IAdvancedSql AdvancedSql => this;
     public Task<T> QueryByPlanAsync<T>(IQueryPlan<T> plan, CancellationToken token = default)

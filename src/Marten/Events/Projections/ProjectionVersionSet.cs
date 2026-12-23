@@ -23,8 +23,10 @@ internal sealed class ProjectionVersionSet
     {
         _store = store;
         Projections = projections;
-        Providers = new NewProjectionVersionProviders(store.Options,
+        var providers = new NewProjectionVersionProviders(store.Options,
             projections.Select(x => x.DocumentType).ToHashSet());
+        Providers = providers;
+        Schema = new NewProjectionVersionSchema(store.Options, providers);
         CompiledQueries = new CompiledQueryCollections(store);
     }
 
@@ -34,6 +36,11 @@ internal sealed class ProjectionVersionSet
     public IReadOnlyList<KeptProjection> Projections { get; }
 
     public IProviderGraph Providers { get; }
+
+    /// <summary>
+    ///     The names of the tables that <see cref="Providers" /> read and write
+    /// </summary>
+    public IDocumentSchemaResolver Schema { get; }
 
     /// <summary>
     ///     The shards of the new version that write a document type. Null for a type this set does not have.
