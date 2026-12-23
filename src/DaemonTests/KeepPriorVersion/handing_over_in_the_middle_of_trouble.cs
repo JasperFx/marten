@@ -56,19 +56,63 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
     private static Task loseConnections() => Sql(
         $"select pg_terminate_backend(pid) from pg_stat_activity where application_name = '{ApplicationName}' and datname = current_database()");
 
+    // The releases in the order they are deployed. Each one runs next to the one before it, and sometimes that one comes
+    // back
+    private static readonly (uint Version, uint? Prior)[] releases = [(1, null), (2, 1), (2, null), (3, 2), (3, null)];
+
+    private readonly List<(int Release, DocumentStore Node, IProjectionDaemon Daemon)> _running = new();
+
+    private async Task start(int release)
+    {
+        var node = Node(releases[release].Version, releases[release].Prior, asNode);
+        try
+        {
+            _running.Add((release, node, await Run(node)));
+        }
+        catch (Exception)
+        {
+            await node.DisposeAsync();
+            throw;
+        }
+    }
+
+    // The whole process goes. A daemon that stops in a process that goes on would still say that it is there
+    private async Task stop((int Release, DocumentStore Node, IProjectionDaemon Daemon) node)
+    {
+        _running.Remove(node);
+        await node.Daemon.StopAllAsync();
+        node.Daemon.Dispose();
+        await node.Node.DisposeAsync();
+    }
+
     // Refused as long as the version it replaces isn't there everywhere, which the last thing that happened may have
-    // undone. A deployment waits for that.
-    private async Task<(DocumentStore Node, IProjectionDaemon Daemon)> deploy(uint version, uint? prior)
+    // undone. A deployment waits for that, while the release before it goes on. If nothing of that one is left,
+    // somebody has to put it back
+    private async Task deploy(int release, List<string> log)
     {
         for (var i = 0;; i++)
         {
-            var node = Node(version, prior, asNode);
             try
             {
-                return (node, await Run(node));
+                await start(release);
+                log.Add($"deployed {releases[release]}");
+                return;
             }
             catch (ProjectionVersionNotServedException) when (i < 100)
             {
+                for (var before = release - 1; before >= 0 && _running.All(x => x.Release < before); before--)
+                {
+                    try
+                    {
+                        await start(before);
+                        log.Add($"put back {releases[before]}");
+                    }
+                    catch (ProjectionVersionNotServedException)
+                    {
+                        // The one before that then
+                    }
+                }
+
                 await Task.Delay(200);
             }
         }
@@ -96,14 +140,15 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
     private async Task trouble(int seed, List<string> log)
     {
         var random = new Random(seed);
-        var writer = Node(1);
-        await Append(writer, 20);
-        await CatchUp(writer);
+        await using (var first = Node(1))
+        {
+            await Append(first, 20);
+            await CatchUp(first);
+        }
 
-        // The releases in the order they are deployed. Each one runs next to the one before it, and sometimes that one
-        // comes back
-        (uint Version, uint? Prior)[] releases = [(1, null), (2, 1), (2, null), (3, 2), (3, null)];
-        var running = new List<(int Release, IProjectionDaemon Daemon)>();
+        // Only appends, so nothing thinks that it runs version 1
+        var writer = Node(1);
+
         var events = 20;
 
         using var enough = new CancellationTokenSource();
@@ -129,7 +174,7 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
                         var which = Math.Max(0, release - random.Next(2));
                         try
                         {
-                            running.Add((which, await Run(Node(releases[which].Version, releases[which].Prior, asNode))));
+                            await start(which);
                             log.Add($"start {releases[which]}");
                         }
                         catch (ProjectionVersionNotServedException e)
@@ -144,14 +189,11 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
 
                         break;
                     }
-                    case 3 when running.Count > 1:
+                    case 3 when _running.Count > 1:
                     {
-                        var index = random.Next(running.Count);
-                        var (gone, daemon) = running[index];
-                        running.RemoveAt(index);
-                        await daemon.StopAllAsync();
-                        daemon.Dispose();
-                        log.Add($"stop {releases[gone]}");
+                        var gone = _running[random.Next(_running.Count)];
+                        await stop(gone);
+                        log.Add($"stop {releases[gone.Release]}");
                         break;
                     }
                     case 4:
@@ -167,20 +209,14 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
             }
 
             // This deployment is complete, and the nodes of the ones before it go
-            foreach (var old in running.Where(x => x.Release < release).ToArray())
-            {
-                running.Remove(old);
-                await old.Daemon.StopAllAsync();
-                old.Daemon.Dispose();
-            }
+            await deploy(release, log);
+            foreach (var old in _running.Where(x => x.Release < release).ToArray()) await stop(old);
 
             // The next one follows when the pipeline sees that the version is there
             var (version, prior) = releases[release];
             if (prior.HasValue)
             {
-                var (node, daemon) = await deploy(version, prior);
-                running.Add((release, daemon));
-                await Until(node, "Ledger", version, ProjectionRolloutState.Promoted, ProjectionRolloutState.Retired);
+                await Until(_running[^1].Node, "Ledger", version, ProjectionRolloutState.Promoted, ProjectionRolloutState.Retired);
                 log.Add($"promoted {version}");
             }
         }
@@ -196,7 +232,7 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
         }
         finally
         {
-            foreach (var (_, daemon) in running) daemon.Dispose();
+            foreach (var node in _running) node.Daemon.Dispose();
             foreach (var version in new uint[] { 1, 2, 3 })
             {
                 log.Add($"version {version}: {(await PerformedBy(version)).Length} of {events}");
