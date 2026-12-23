@@ -71,6 +71,9 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
         (3, LedgerProjection.WhicheverIsServed)
     ];
 
+    // Releases that the next one doesn't wait for
+    private int[] _hurried = [];
+
     private readonly List<(int Release, DocumentStore Node, IProjectionDaemon Daemon)> _running = new();
 
     private async Task start(int release)
@@ -142,6 +145,19 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
     public Task also_without_a_number(int seed)
     {
         releases = withoutNumbers;
+        return runAsync(seed);
+    }
+
+    // Version 3 goes out while version 2 is being built, and then version 2 comes back
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public Task also_when_the_next_version_does_not_wait(int seed)
+    {
+        const uint served = LedgerProjection.WhicheverIsServed;
+        releases = [(1, served), (2, served), (3, served), (2, served), (3, served), (3, served)];
+        _hurried = [1, 2];
         return runAsync(seed);
     }
 
@@ -237,7 +253,7 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
 
             // The next one follows when the pipeline sees that the version is there
             var (version, prior) = releases[release];
-            if (prior.HasValue)
+            if (prior.HasValue && !_hurried.Contains(release))
             {
                 await Until(_running[^1].Node, "Ledger", version, ProjectionRolloutState.Promoted, ProjectionRolloutState.Retired);
                 log.Add($"promoted {version}");

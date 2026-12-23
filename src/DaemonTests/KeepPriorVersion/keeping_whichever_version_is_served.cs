@@ -122,28 +122,6 @@ public class keeping_whichever_version_is_served: KeepPriorVersionContext
     }
 
     [Fact]
-    public async Task the_next_release_waits_until_the_one_before_it_is_done()
-    {
-        Release1();
-        await Append(_stream, new Counted(1));
-        await CatchUp();
-        deploy(2);
-        await read();
-
-        deploy(3);
-        var e = await Should.ThrowAsync<ProjectionVersionNotServedException>(() => read());
-        e.ServedVersion.ShouldBe(1u);
-        await Should.ThrowAsync<ProjectionVersionNotServedException>(async () => await theStore.BuildProjectionDaemonAsync());
-
-        // With the build that can't start
-        (await theStore.Advanced.ProjectionRollouts.FindConflictsAsync()).Count.ShouldBe(1);
-        await theStore.Advanced.ProjectionRollouts.AbandonAsync("Tally", 2);
-
-        deploy(3);
-        (await read()).WrittenBy.ShouldBe("release 1");
-    }
-
-    [Fact]
     public async Task looking_for_it_creates_nothing()
     {
         StoreOptions(opts => opts.DatabaseSchemaName = SchemaName);

@@ -501,7 +501,7 @@ of queries on one database, however many databases there are:
 | --- | --- |
 | Version 53 is served | Version 54 is built next to it. |
 | Version 51 is served, and 53 was never built | The application does not start, and says which version to keep. Version 53 is not built from nothing and served half full. |
-| Version 53 is itself still being built | The application does not start until version 53 is `Promoted`, or is given up. |
+| Version 53 is itself still being built, next to version 52 | The application starts and serves version 52. Version 54 [waits](#keep-prior-version-another-one). |
 | Version 54 replaced 53 before, for instance after a rollback | Version 54 is served. Version 53 does not run. |
 | There are events, but the projection never ran | Version 54 is built, and is the one that is read. |
 | The store is empty | Both versions run, and version 53 is read. |
@@ -547,8 +547,7 @@ public partial class InvoiceTotalProjection: SingleStreamProjection<InvoiceSumma
 - **The first release after the new version is `Promoted` serves the new version**, and doesn't run the prior one anymore.
   Any release will do, so there is none in which something has to be removed. What is read changes with a release, as it does
   with a number. A process that restarts goes along with the other processes of its release.
-- **Raising `Version` again before that is `Promoted`** makes the application refuse to start, as it does with a number. Wait
-  for it, or [give it up](#keep-prior-version-pipeline).
+- **Raising `Version` again before that is `Promoted`** is fine as well. The newer version [waits](#keep-prior-version-another-one).
 
 What it means for how you deploy:
 
@@ -564,6 +563,25 @@ What it means for how you deploy:
   deployments and the higher one is behind. Nor does it when nothing is stored about the projection yet and the first eight
   databases have no progress for it, while there are more databases. Give the number in that release. The version that is
   served is known from then on.
+
+#### Another Version While One Is Being Built {#keep-prior-version-another-one}
+
+A build that takes a day or two doesn't keep other releases waiting. If version 54 goes out while version 53 is still being
+built next to version 52, with or without a number in `KeepPriorVersion()`:
+
+- Version 52 is still the one that is read. It is kept up to date and performs the side effects.
+- Version 54 is `Held`, and `projections rollouts` says that it waits for version 53. Nothing of it is built.
+- Version 53 is paused, because no application has it anymore. What was built of it stays in its table.
+
+You decide how it goes on:
+
+- **Complete version 53 first**: deploy the release that has it again. It goes on where it was. When it is `Promoted`, deploy
+  the release with version 54 again.
+- **Skip version 53**: `projections abandon InvoiceSummary --version 53`. Version 54 starts by itself, in the applications
+  that are running.
+
+A pipeline that would rather not interrupt version 53 checks that before the deployment with
+`projections rollouts --assert-not-waiting`. `--assert-deployable` doesn't fail for this, because the release does start.
 
 #### In a Deployment Pipeline {#keep-prior-version-pipeline}
 
@@ -581,6 +599,9 @@ dotnet run -- projections rollouts --assert-promoted
 
 # Does this release fit this environment? Run it with the new build, before the deployment
 dotnet run -- projections rollouts --assert-deployable
+
+# It fits, but would a new version in it have to wait for another one that is still being built?
+dotnet run -- projections rollouts --assert-not-waiting
 
 # Give up on version 53, so that another version can take its place
 dotnet run -- projections abandon InvoiceSummary --version 53

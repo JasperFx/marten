@@ -135,12 +135,13 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         Subject = Internal.StoreSubject.For(Options.StoreName);
     }
 
-    // marten#6420: KeepPriorVersion() without a number. The number decides which tables there are, so it has to be known
-    // before any storage is configured, and there is no asynchronous way into a constructor. Nothing is read for a store
-    // without such a projection. What goes wrong here is thrown when the store starts
+    // marten#6420: KeepPriorVersion() without a number, or with the number of a version that is still being built. Which one
+    // it is decides which tables there are, so it has to be known before any storage is configured, and there is no
+    // asynchronous way into a constructor. Nothing is read for a store without such a projection. What goes wrong here is
+    // thrown when the store starts
     private void findPriorVersions(ILogger logger)
     {
-        if (!Options.Projections.All.Any(x => x.KeepsServedVersion)) return;
+        if (!Options.Projections.KeepsAnyPriorVersion()) return;
 
         if (DynamicCodeBuilder.WithinCodegenCommand)
         {
