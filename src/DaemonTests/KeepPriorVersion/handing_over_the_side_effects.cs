@@ -41,15 +41,24 @@ public partial class LedgerProjection: SingleStreamProjection<Tally, Guid>
         return snapshot;
     }
 
-    public override ValueTask RaiseSideEffects(IDocumentOperations operations, IEventSlice<Tally> slice)
+    /// <summary>
+    ///     How long a page is on its way before it is committed
+    /// </summary>
+    public TimeSpan Takes { get; init; }
+
+    public override async ValueTask RaiseSideEffects(IDocumentOperations operations, IEventSlice<Tally> slice)
     {
+        if (Takes > TimeSpan.Zero) await Task.Delay(Takes);
+
+        // The prior version runs the same code, so the table is what tells them apart
+        var table = operations.Schema.For<Tally>();
+        var version = int.TryParse(table[(table.LastIndexOf('_') + 1)..], out var suffix) ? suffix : 1;
+
         foreach (var e in slice.Events())
         {
-            operations.QueueSqlCommand($"insert into {_schema}.ledger (seq, version) values (?, ?)", e.Sequence,
-                (int)Version);
+            operations.QueueSqlCommand($"insert into {_schema}.ledger (seq, version, tenant) values (?, ?, ?)", e.Sequence,
+                version, e.TenantId);
         }
-
-        return ValueTask.CompletedTask;
     }
 }
 
@@ -60,11 +69,12 @@ public abstract class HandoverContext: IAsyncLifetime
 {
     private readonly List<DocumentStore> _stores = new();
     protected readonly Guid Stream = Guid.NewGuid();
+    protected virtual TimeSpan PageTakes => TimeSpan.Zero;
     protected string Schema => GetType().Name.ToLowerInvariant();
 
     public async ValueTask InitializeAsync()
     {
-        await Sql($"drop schema if exists {Schema} cascade; create schema {Schema}; create table {Schema}.ledger (seq bigint, version int)");
+        await Sql($"drop schema if exists {Schema} cascade; create schema {Schema}; create table {Schema}.ledger (seq bigint, version int, tenant varchar)");
     }
 
     public async ValueTask DisposeAsync()
@@ -84,11 +94,25 @@ public abstract class HandoverContext: IAsyncLifetime
             opts.DisableNpgsqlLogging = true;
             opts.Projections.VersionComparisonTime = 100.Milliseconds();
             opts.Projections.VersionTakeoverTime = 1.Seconds();
-            opts.Projections.Add(new LedgerProjection(Schema, version, prior), ProjectionLifecycle.Async);
+            opts.Projections.Add(new LedgerProjection(Schema, version, prior) { Takes = PageTakes }, ProjectionLifecycle.Async);
             configure?.Invoke(opts);
         });
         _stores.Add(store);
         return store;
+    }
+
+    protected static async Task Until(DocumentStore store, string projection, uint version,
+        params ProjectionRolloutState[] states)
+    {
+        ProjectionRolloutState? state = null;
+        for (var i = 0; i < 600; i++)
+        {
+            state = await store.Advanced.ProjectionRollouts.FetchStateAsync(projection, version);
+            if (state.HasValue && states.Contains(state.Value)) return;
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException($"Version {version} of {projection} is still {state}");
     }
 
     protected static async Task<IProjectionDaemon> Run(DocumentStore node)
@@ -104,9 +128,9 @@ public abstract class HandoverContext: IAsyncLifetime
         await daemon.CatchUpAsync(CancellationToken.None);
     }
 
-    protected async Task Append(DocumentStore node, int events)
+    protected async Task Append(DocumentStore node, int events, string tenant = null)
     {
-        await using var session = node.LightweightSession();
+        await using var session = tenant == null ? node.LightweightSession() : node.LightweightSession(tenant);
         session.Events.Append(Stream, Enumerable.Range(0, events).Select(object (_) => new Counted(1)).ToArray());
         await session.SaveChangesAsync();
     }
@@ -118,13 +142,17 @@ public abstract class HandoverContext: IAsyncLifetime
         await conn.CreateCommand(sql).ExecuteNonQueryAsync();
     }
 
-    protected static async Task<long[]> Numbers(string sql)
+    protected static Task<long[]> Numbers(string sql) => rows<long>(sql);
+
+    protected static Task<string[]> Lines(string sql) => rows<string>(sql);
+
+    private static async Task<T[]> rows<T>(string sql)
     {
         await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
         await conn.OpenAsync();
         await using var reader = await conn.CreateCommand(sql).ExecuteReaderAsync();
-        var values = new List<long>();
-        while (await reader.ReadAsync()) values.Add(reader.GetInt64(0));
+        var values = new List<T>();
+        while (await reader.ReadAsync()) values.Add(await reader.GetFieldValueAsync<T>(0));
         return values.ToArray();
     }
 
@@ -139,11 +167,11 @@ public abstract class HandoverContext: IAsyncLifetime
         {
             await Task.Delay(100);
             missing = await Numbers(
-                $"select seq_id from {Schema}.mt_events where seq_id not in (select seq from {Schema}.ledger) order by 1");
+                $"select seq_id from {Schema}.mt_events where type = 'counted' and (tenant_id, seq_id) not in (select tenant, seq from {Schema}.ledger) order by 1");
         } while (missing.Length > 0 && DateTime.UtcNow < until);
 
         await Task.Delay(500);
-        var twice = await Numbers($"select seq from {Schema}.ledger group by seq having count(*) > 1 order by 1");
+        var twice = await Numbers($"select seq from {Schema}.ledger group by tenant, seq having count(*) > 1 order by 1");
 
         ($"{missing.Length} missing: {string.Join(",", missing.Take(20))}, {twice.Length} double: {string.Join(",", twice.Take(20))}")
             .ShouldBe("0 missing: , 0 double: ");

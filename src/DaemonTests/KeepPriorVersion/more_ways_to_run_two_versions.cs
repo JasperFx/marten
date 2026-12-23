@@ -605,6 +605,9 @@ public class two_versions_in_several_databases: IAsyncLifetime
         {
             await conn.CreateCommand($"drop database if exists {name} with (force)").ExecuteNonQueryAsync();
         }
+
+        // Where the state of the versions is, which is not one of the two
+        await conn.DropSchemaAsync(Schema);
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
