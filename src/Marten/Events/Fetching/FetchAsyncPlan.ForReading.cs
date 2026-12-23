@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data.Common;
 using System.IO;
 using System.Linq;
@@ -64,12 +65,16 @@ internal partial class FetchAsyncPlan<TDoc, TId>
             var loadHandler = new LoadByIdHandler<TDoc, TId>(_storage, id);
             writeLatestReads(builder, session, id, loadHandler);
 
-            var batch = builder.Compile();
-            await using var reader =
-                await session.ExecuteReaderAsync(batch, cancellation).ConfigureAwait(false);
+            // The reader is closed before the fold, see StreamRead
+            (TDoc? Document, IReadOnlyList<IEvent> Events) read;
+            await using (var reader =
+                             await session.ExecuteReaderAsync(builder.Compile(), cancellation).ConfigureAwait(false))
+            {
+                read = await readLatest(session, id, cancellation, loadHandler, reader, selector, detect)
+                    .ConfigureAwait(false);
+            }
 
-            return await readLatest(session, id, cancellation, loadHandler, reader, selector, detect)
-                .ConfigureAwait(false);
+            return await foldLatest(session, id, read.Document, read.Events, cancellation).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 
@@ -139,27 +144,32 @@ internal partial class FetchAsyncPlan<TDoc, TId>
         writeLatestReads(builder, session, id, new LoadByIdHandler<TDoc, TId>(_storage, id));
 
         var batch = builder.Compile();
-        await using var reader = await session.ExecuteReaderAsync(batch, cancellation).ConfigureAwait(false);
 
-        // First result set: the newer events
-        var delta = await readDeltaAsync(reader, selector, cancellation).ConfigureAwait(false);
-
-        // Second result set: buffer raw JSONB (don't deserialize yet)
-        await reader.NextResultAsync(cancellation).ConfigureAwait(false);
-        bool hasDocument = await reader.ReadAsync(cancellation).ConfigureAwait(false);
+        Delta delta;
         MemoryStream? rawJsonBuffer = null;
         long? snapshotVersion = null;
 
-        if (hasDocument)
+        // The reader is closed before the fold below, see StreamRead
+        await using (var reader = await session.ExecuteReaderAsync(batch, cancellation).ConfigureAwait(false))
         {
-            snapshotVersion = await readSnapshotVersionAsync(reader, cancellation).ConfigureAwait(false);
+            // First result set: the newer events
+            delta = await readDeltaAsync(reader, selector, cancellation).ConfigureAwait(false);
 
-            var ordinal = reader.GetOrdinal("data");
-            if (!await reader.IsDBNullAsync(ordinal, cancellation).ConfigureAwait(false))
+            // Second result set: buffer raw JSONB (don't deserialize yet)
+            await reader.NextResultAsync(cancellation).ConfigureAwait(false);
+            var hasDocument = await reader.ReadAsync(cancellation).ConfigureAwait(false);
+
+            if (hasDocument)
             {
-                rawJsonBuffer = SharedMemoryStreamManager.GetStream();
-                var source = await ((NpgsqlDataReader)reader).GetStreamAsync(ordinal, cancellation).ConfigureAwait(false);
-                await source.CopyStreamSkippingSOHAsync(rawJsonBuffer, cancellation).ConfigureAwait(false);
+                snapshotVersion = await readSnapshotVersionAsync(reader, cancellation).ConfigureAwait(false);
+
+                var ordinal = reader.GetOrdinal("data");
+                if (!await reader.IsDBNullAsync(ordinal, cancellation).ConfigureAwait(false))
+                {
+                    rawJsonBuffer = SharedMemoryStreamManager.GetStream();
+                    var source = await ((NpgsqlDataReader)reader).GetStreamAsync(ordinal, cancellation).ConfigureAwait(false);
+                    await source.CopyStreamSkippingSOHAsync(rawJsonBuffer, cancellation).ConfigureAwait(false);
+                }
             }
         }
 
@@ -214,8 +224,9 @@ internal partial class FetchAsyncPlan<TDoc, TId>
         return null;
     }
 
-    private async Task<TDoc?> readLatest(DocumentSessionBase session, TId id, CancellationToken cancellation,
-        LoadByIdHandler<TDoc, TId> loadHandler, DbDataReader reader, IEventStorage selector, bool detectSnapshotRace)
+    private async Task<(TDoc? Document, IReadOnlyList<IEvent> Events)> readLatest(DocumentSessionBase session, TId id,
+        CancellationToken cancellation, LoadByIdHandler<TDoc, TId> loadHandler, DbDataReader reader,
+        IEventStorage selector, bool detectSnapshotRace)
     {
         // The events after the snapshot, then the snapshot itself -- if any!
         var delta = await readDeltaAsync(reader, selector, cancellation).ConfigureAwait(false);
@@ -224,6 +235,12 @@ internal partial class FetchAsyncPlan<TDoc, TId>
         var document = await loadHandler.HandleAsync(reader, session, cancellation).ConfigureAwait(false);
 
         var events = eventsAfterSnapshot(id, document != null, snapshotVersionFor(session, id), delta, detectSnapshotRace);
+        return (document, events);
+    }
+
+    private async Task<TDoc?> foldLatest(DocumentSessionBase session, TId id, TDoc? document,
+        IReadOnlyList<IEvent> events, CancellationToken cancellation)
+    {
         if (events.Any())
         {
             document = await _aggregator.BuildAsync(events, session, document, id, _storage, cancellation).ConfigureAwait(false);
@@ -267,12 +284,17 @@ internal partial class FetchAsyncPlan<TDoc, TId>
             _parent.writeLatestReads(builder, session, _id, _loadHandler);
         }
 
-        public Task<TDoc?> HandleAsync(DbDataReader reader, IStorageSession session, CancellationToken token)
+        public async Task<TDoc?> HandleAsync(DbDataReader reader, IStorageSession session, CancellationToken token)
         {
             var documentSessionBase = (DocumentSessionBase)session;
             var eventStorage = documentSessionBase.EventStorage();
             // Detection ON: a batch cannot redo itself. See ForUpdateQueryHandler.
-            return _parent.readLatest(documentSessionBase, _id, token, _loadHandler, reader, eventStorage, true);
+            var (document, events) = await _parent
+                .readLatest(documentSessionBase, _id, token, _loadHandler, reader, eventStorage, true)
+                .ConfigureAwait(false);
+
+            // In a batch the reader is shared with the other handlers, so the fold runs with it open
+            return await _parent.foldLatest(documentSessionBase, _id, document, events, token).ConfigureAwait(false);
         }
 
         public Task<int> StreamJson(Stream stream, DbDataReader reader, CancellationToken token)
