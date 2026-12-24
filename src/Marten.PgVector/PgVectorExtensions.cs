@@ -81,11 +81,10 @@ public static class PgVectorExtensions
 
         var member = GetMemberInfo(vectorProperty);
 
-        // marten#6420: added when the mapping is built and not here, because only then is it known whether a projection
-        // that keeps its prior version has two tables. An index that is new in this release is only for the new version,
-        // because the table of the prior version is left as it is
-        opts.Storage.BuilderFor<T>().Alter = mapping =>
-            addVectorIndex(opts, mapping, member, dimensions, distance, m, efConstruction);
+        // marten#6420: a projection that keeps its prior version has two tables. An index that is new in this release is
+        // only for the new version, because the table of the prior version is left as it is
+        opts.Storage.AlterMappingOf<T>(mapping =>
+            addVectorIndex(opts, mapping, member, dimensions, distance, m, efConstruction));
 
         return opts;
     }
