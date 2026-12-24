@@ -273,6 +273,23 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
         return (DocumentMappingBuilder<T>)builder;
     }
 
+    /// <summary>
+    ///     marten#6420: change the mapping of a document type, and the one of its new version if there is one. That
+    ///     happens when they are built, because it isn't known before that how many there are, or right away for a type
+    ///     that was mapped already.
+    /// </summary>
+    internal void AlterMappingOf<T>(Action<DocumentMapping> alteration)
+    {
+        lock (_mappingBuildLock)
+        {
+            BuilderFor<T>().Alter = alteration;
+            if (!_documentMappings.Value.TryFind(typeof(T), out var mapping)) return;
+
+            alteration(mapping);
+            if (mapping.NewVersion != null) alteration(mapping.NewVersion);
+        }
+    }
+
     internal void BuildAllMappings()
     {
         foreach (var pair in _builders.Value.ToArray())
