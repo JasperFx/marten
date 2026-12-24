@@ -143,7 +143,7 @@ builder.Services.AddMarten(opts =>
     opts.Projections.RebuildWithBulkCopy = true;
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L39-L50' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_with_bulk_copy' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L57-L68' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_with_bulk_copy' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 When enabled, a **rebuild** batch buffers document inserts and flushes them through the same
@@ -221,7 +221,7 @@ of old and new projection versions.
 For a deeper discussion of this deployment strategy, see
 [Projections, Consistency Models, and Zero Downtime Deployments](https://jeremydmiller.com/2025/03/26/projections-consistency-models-and-zero-downtime-deployments-with-the-critter-stack/).
 
-### Suppressing Side Effects During the Blue/Green Warm-up
+### Suppressing Side Effects During the Blue/Green Warm-up {#suppressing-side-effects-during-the-blue-green-warm-up}
 
 A projection that raises [side effects](/events/projections/side-effects) (appended events or
 published messages via `RaiseSideEffects()`) presents a problem for blue/green versioning: when the
@@ -285,6 +285,360 @@ Behavioral notes:
   `(N, old_final]` overlap. Stop the old version before (or as) the new one starts to avoid the
   window; fully coordinated drain-and-handoff is a separate concern.
 
+### Keeping the Prior Version in the Same Deployment <Badge type="tip" text="10.8" /> {#keep-prior-version}
+
+With a separate green deployment, two builds have to run next to each other for as long as the new version catches up.
+`KeepPriorVersion()` needs only one: the application you deploy runs both versions of the projection. Everybody keeps
+reading the prior version while the new one is built, so raising `Version` can be an ordinary release:
+
+<!-- snippet: sample_keep_prior_version -->
+<a id='snippet-sample_keep_prior_version'></a>
+```cs
+public partial class InvoiceSummaryProjection: SingleStreamProjection<InvoiceSummary, Guid>
+{
+    public InvoiceSummaryProjection()
+    {
+        Name = "InvoiceSummary";
+
+        // This release adds Customer to the document, so the documents have to be built again
+        Version = 3;
+
+        // Everybody keeps reading version 2 until a later release removes this line
+        KeepPriorVersion(2);
+    }
+
+    public override InvoiceSummary Evolve(InvoiceSummary snapshot, Guid id, IEvent e)
+    {
+        snapshot ??= new InvoiceSummary { Id = id };
+        switch (e.Data)
+        {
+            case InvoiceSent sent:
+                snapshot.Open += sent.Amount;
+                snapshot.Customer = sent.Customer;
+                break;
+            case InvoicePaid paid:
+                snapshot.Open -= paid.Amount;
+                break;
+        }
+
+        return snapshot;
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L23-L56' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_keep_prior_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+1. **Raise `Version` and add `KeepPriorVersion()`** with the version that is being served. Deploy as usual. The new version
+   is built in a table of its own, and nothing changes for readers.
+2. **Wait until the new version is `Promoted`.** It has caught up in every database then, and performs the
+   [side effects](#keep-prior-version-side-effects). `projections rollouts` tells how far it is.
+3. **Remove `KeepPriorVersion()`** in a later release. From then on everybody reads the new version.
+
+If step 3 comes before the new version has caught up, the application does not start. It throws a
+`ProjectionVersionNotServedException` before it accepts any traffic, because the release would otherwise serve incomplete
+data. Going back to the release before step 1 is possible at any time, because its table was kept up to date. See
+[going back](#keep-prior-version-going-back).
+
+`KeepPriorVersion()` is available for single-stream and multi-stream projections with the `Async` lifecycle that are
+registered on their own. It is not supported for a member of a composite projection, for a projection to EF Core or other
+storage of its own, or for a document in a TimescaleDB hypertable. A projection can keep one prior version.
+
+::: warning
+The code of the release runs **both** versions. Only the new version processes history again. The prior version goes on
+where it was, with the new code. So the table of the prior version holds a mix: what was there comes from the old code, and
+every document that gets a new event is written by the new code.
+
+That is what you want for a bug fix, a new index, or a new member, which is absent from documents that get no new events. It
+is not what you want when an existing member gets another meaning or type, or when events are grouped in another way. Use two
+separate deployments for that.
+:::
+
+#### Which Version Does a Session Read? {#keep-prior-version-reading}
+
+As long as `KeepPriorVersion()` is in the code, everything reads the prior version: `Query()`, `LoadAsync()`, compiled and
+batched queries, `FetchForWriting()` and `FetchLatest()`. A read model that is not complete can't be read by accident. A
+session can ask for the new version, for instance for a new version of an API that needs the new member:
+
+<!-- snippet: sample_reading_the_new_projection_version -->
+<a id='snippet-sample_reading_the_new_projection_version'></a>
+```cs
+// GET /v1/invoices/{id}: the version that is being served
+public static async Task<InvoiceSummary> GetV1(IDocumentStore store, Guid id)
+{
+    await using var session = store.QuerySession();
+    return await session.LoadAsync<InvoiceSummary>(id);
+}
+
+// GET /v2/invoices/{id}: needs Customer, so it needs the new version
+public static async Task<(int Status, InvoiceSummary Body)> GetV2(IDocumentStore store, Guid id)
+{
+    await using var session = store.QuerySession(new SessionOptions
+    {
+        ProjectionVersions = { ProjectionVersionSelector.New("InvoiceSummary") }
+    });
+
+    try
+    {
+        return (200, await session.LoadAsync<InvoiceSummary>(id));
+    }
+    catch (ProjectionVersionNotReadyException)
+    {
+        return (503, null);
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L85-L112' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_reading_the_new_projection_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`ProjectionVersionSelector.New()` names a projection and not a version number, so it needs no change when the version is
+raised again. The first use of the session throws a `ProjectionVersionNotReadyException` as long as the new version has not
+caught up. A serializable session, which opens asynchronously, throws it when it opens.
+
+Code that gives a correct answer from both versions can switch by itself as soon as the new version has caught up:
+
+<!-- snippet: sample_reading_the_newest_ready_projection_version -->
+<a id='snippet-sample_reading_the_newest_ready_projection_version'></a>
+```cs
+await using var session = store.QuerySession(new SessionOptions
+{
+    ProjectionVersions = { ProjectionVersionSelector.NewestReady("InvoiceSummary") }
+});
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L116-L123' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_reading_the_newest_ready_projection_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+A new version has caught up when it is where the prior version was a moment ago, for every tenant and in every database. A
+rebuild of the projection rebuilds the new version, which makes it "not caught up" until the rebuild is done. The choice is
+made when the session opens. Nodes find out within a few seconds, so they may switch a few seconds apart.
+
+#### SQL You Write Yourself {#keep-prior-version-sql}
+
+Marten does not rewrite SQL that you write by hand. A table name in it stays that table: `mt_doc_invoicesummary_2` is
+version 2 in every session, also after `KeepPriorVersion()` is removed. Ask the session for the name of the table instead:
+
+<!-- snippet: sample_hand_written_sql_for_the_projection_version_of_the_session -->
+<a id='snippet-sample_hand_written_sql_for_the_projection_version_of_the_session'></a>
+```cs
+// The table of the version that this session reads
+var table = session.Schema.For<InvoiceSummary>();
+
+var open = await session.QueryAsync<decimal>(
+    $"select coalesce(sum((data ->> 'Open')::numeric), 0) from {table}");
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L132-L140' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_hand_written_sql_for_the_projection_version_of_the_session' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`IQuerySession.Schema` follows the rules above. It gives the table of the prior version, and that of the new version in a
+session that asks for it with `New()`, or with `NewestReady()` once the new version has caught up. After
+`KeepPriorVersion()` is removed it gives the table of the new version. The SQL has no version number in it and needs no change.
+
+- **Run the SQL in the session that gave the name**, and ask every session again. A session with `New()` throws the
+  `ProjectionVersionNotReadyException` when it runs the SQL, not when it gives the name. A connection that you open yourself
+  has no such check.
+- **`IDocumentStore.Options.Schema` does not know the session.** It gives the table that is read by default: the one of the
+  prior version for as long as `KeepPriorVersion()` is there, and the one of the new version after that.
+- **The two tables can have different columns.** A new duplicated field is not in the
+  [table of the prior version](#keep-prior-version-table), so read its value from the `data` column until
+  `KeepPriorVersion()` is removed.
+
+#### The Table of the Prior Version {#keep-prior-version-table}
+
+The table of the prior version is never altered. That keeps the release that built it working, during the deployment and
+after a rollback. So the current code uses the columns that the table has:
+
+- A **new index** is only created for the new version.
+- A **new duplicated field**, or one with another type, is only a column of the new version. A query on the prior version
+  reads it from the JSON, which gives the same answer without the help of the column.
+- A **new optional metadata column**, such as the correlation id, is only stored for the new version.
+- Anything else that the table would need, such as soft deletes, is an error when the application starts.
+
+An index that you give a name yourself needs the number of the version in that name, for example `idx_invoice_customer_3`,
+because both tables exist at the same time and an index name is unique in a schema. The same name for both is a configuration
+error.
+
+#### Side Effects {#keep-prior-version-side-effects}
+
+One of the two versions performs the [side effects](/events/projections/side-effects): appending events, publishing messages
+and calling the `AsyncListeners`. The other one is silent. For each shard, so for each tenant when tenants have shards of
+their own, the progression table says which one it is:
+
+- **While the new version is built, the prior version has them**, with the current code.
+- **Once the new version has caught up in every database, they go over to the new version.** That is recorded in one
+  transaction, at one position: the prior version has done everything up to there, and the new version does everything after
+  it. The new version is `Promoted` when this is done everywhere.
+- **The prior version keeps running and is silent from then on**, because it is still the one that is read. It never gets
+  past the version that has the side effects, so it is a moment behind it.
+- **The prior version takes them back** when the new version does not get any further for longer than
+  `opts.Projections.VersionTakeoverTime` (30 seconds), when the new version is rebuilt or given up, and when a release that
+  doesn't have the new version comes back.
+
+So removing `KeepPriorVersion()` once the new version is `Promoted` changes nothing about the side effects. A node that
+still works with an older answer can't commit its page, whether it was cut off or just slow, because every update of the
+progress repeats which hand-over it knows about.
+
+What is stored in the transaction of the page happens once for each event: appended events, and messages that go through a
+transactional outbox such as that of Wolverine. A listener that calls something else after the commit has the guarantee it
+always had, which is that a node that stops at the wrong moment may skip or repeat it.
+
+::: warning
+A node that runs a version of Marten without `KeepPriorVersion()` does not know about any of this. As soon as the side
+effects of a shard have gone over, a check on `mt_event_progression` makes the page of such a node fail instead of performing
+the side effects again. The projection stands still on that node until it is replaced. This only concerns the first release
+that uses `KeepPriorVersion()` together with the upgrade of Marten, see [going back](#keep-prior-version-going-back).
+
+The check only works while it is there. An older version of Marten removes columns that it doesn't know when it migrates the
+schema, and the check with them. So upgrade Marten in a release of its own before you use `KeepPriorVersion()`, or run the
+nodes with the older version with `AutoCreate.None`.
+:::
+
+#### Which Version Is Served in This Environment? {#keep-prior-version-environments}
+
+The same code goes to environments that may be a few releases apart. So `KeepPriorVersion(53)` is what the code expects, and
+the store knows from its own history whether that is right. An application finds out when it starts, with a fixed small number
+of queries on one database, however many databases there are:
+
+| In this environment | What happens with `Version = 54; KeepPriorVersion(53)` |
+| --- | --- |
+| Version 53 is served | Version 54 is built next to it. |
+| Version 51 is served, and 53 was never built | The application does not start, and says which version to keep. Version 53 is not built from nothing and served half full. |
+| Version 53 is itself still being built, next to version 52 | The application starts and serves version 52. Version 54 [waits](#keep-prior-version-another-one). |
+| Version 54 replaced 53 before, for instance after a rollback | Version 54 is served. Version 53 does not run. |
+| There are events, but the projection never ran | Version 54 is built, and is the one that is read. |
+| The store is empty | Both versions run, and version 53 is read. |
+
+A process decides this once. What it serves does not change until it starts again. If the database with the
+[state of the versions](#keep-prior-version-pipeline) can't be reached, an application that keeps a prior version does not
+start.
+
+#### One Line That Never Changes {#keep-prior-version-without-number}
+
+Without a number, `KeepPriorVersion()` keeps whichever version is being served. The store knows which one that is, so the line
+can stay in the code for good, and a new version of a projection takes nothing but a higher `Version`:
+
+<!-- snippet: sample_keep_prior_version_without_number -->
+<a id='snippet-sample_keep_prior_version_without_number'></a>
+```cs
+public partial class InvoiceTotalProjection: SingleStreamProjection<InvoiceSummary, Guid>
+{
+    public InvoiceTotalProjection()
+    {
+        Name = "InvoiceTotal";
+
+        // Raise this whenever the documents have to be built again
+        Version = 3;
+
+        // Everybody keeps reading the version that is served now, for as long as that takes
+        KeepPriorVersion();
+    }
+
+    public override InvoiceSummary Evolve(InvoiceSummary snapshot, Guid id, IEvent e)
+    {
+        snapshot ??= new InvoiceSummary { Id = id };
+        if (e.Data is InvoiceSent sent) snapshot.Open += sent.Amount;
+        return snapshot;
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/KeepPriorVersion/keep_prior_version_samples.cs#L58-L81' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_keep_prior_version_without_number' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+- **As long as `Version` isn't raised, it does nothing.** The projection has one version and one table.
+- **After it is raised**, the version that was served is kept, and everything on this page goes for it.
+- **The first release after the new version is `Promoted` serves the new version**, and doesn't run the prior one anymore.
+  Any release will do, so there is none in which something has to be removed. What is read changes with a release, as it does
+  with a number. A process that restarts goes along with the other processes of its release.
+- **Raising `Version` again before that is `Promoted`** is fine as well. The newer version [waits](#keep-prior-version-another-one).
+
+What it means for how you deploy:
+
+- **The database has to be there when the store is built**, because the number decides which tables there are. An application
+  that can't reach it doesn't start. A store only does this if it has a projection with this line: one query, and one for each
+  of at most eight databases as long as nothing is stored about the version. The `codegen` command doesn't need a database.
+- **Marten has to tell one release from another.** It compares the builds of your application and of the assemblies with the
+  projection and its document. Set `opts.Projections.ReleaseName`, for example to the tag of the image, if those can be the same in two
+  releases, or if several applications that are released together use the same store.
+- **After a stop of all processes** there is nobody left to go along with, so the new version is served from then on. Use the
+  number if you want to choose the moment yourself.
+- **It doesn't guess.** An application doesn't start when two versions of the projection run next to each other in separate
+  deployments and the higher one is behind. Nor does it when nothing is stored about the projection yet and the first eight
+  databases have no progress for it, while there are more databases. Give the number in that release. The version that is
+  served is known from then on.
+
+#### Another Version While One Is Being Built {#keep-prior-version-another-one}
+
+A build that takes a day or two doesn't keep other releases waiting. If version 54 goes out while version 53 is still being
+built next to version 52, with or without a number in `KeepPriorVersion()`:
+
+- Version 52 is still the one that is read. It is kept up to date and performs the side effects.
+- Version 54 is `Held`, and `projections rollouts` says that it waits for version 53. Nothing of it is built.
+- Version 53 is paused, because no application has it anymore. What was built of it stays in its table.
+
+You decide how it goes on:
+
+- **Complete version 53 first**: deploy the release that has it again. It goes on where it was. When it is `Promoted`, deploy
+  the release with version 54 again.
+- **Skip version 53**: `projections abandon InvoiceSummary --version 53`. Version 54 starts by itself, in the applications
+  that are running.
+
+A pipeline that would rather not interrupt version 53 checks that before the deployment with
+`projections rollouts --assert-not-waiting`. `--assert-deployable` doesn't fail for this, because the release does start.
+
+#### In a Deployment Pipeline {#keep-prior-version-pipeline}
+
+The state of a version is stored once for the whole store, in `mt_event_projection_rollouts`. That table is in the database
+that the tenancy uses for its own administration, or else in the default or the first database. The nodes that run the
+projections keep it up to date.
+
+```bash
+# How far is every version, how much is it behind, and which databases and tenants does it wait for?
+dotnet run -- projections rollouts
+dotnet run -- projections rollouts --json
+
+# Can KeepPriorVersion() be removed? The exit code is not 0 until every new version is promoted
+dotnet run -- projections rollouts --assert-promoted
+
+# Does this release fit this environment? Run it with the new build, before the deployment
+dotnet run -- projections rollouts --assert-deployable
+
+# It fits, but would a new version in it have to wait for another one that is still being built?
+dotnet run -- projections rollouts --assert-not-waiting
+
+# Give up on version 53, so that another version can take its place
+dotnet run -- projections abandon InvoiceSummary --version 53
+```
+
+`KeepPriorVersion()` can be combined with
+[`StartWhenReleased()`](/events/projections/async-daemon#holding-a-new-projection-version-until-you-release-it): only the
+new version waits for `projections release`, and the prior version goes on.
+
+A version that is given up is `Held`. Its agents stop, and the prior version takes the side effects back if they had gone over
+already. What was built stays in its table, so `projections release` continues from there.
+
+#### Going Back to an Earlier Release {#keep-prior-version-going-back}
+
+- **To the release before step 1.** The prior version is up to date, and its nodes take the side effects over once the nodes
+  with the new version are gone. If that release has a version of Marten without `KeepPriorVersion()`, run
+  `projections abandon` with the current release first, and leave it running until `side_effect_epoch` is empty for the prior
+  version in `mt_event_progression`. From then on there is nothing left that the older version of Marten doesn't know.
+- **To the release before step 1, after step 3.** The same, except that nothing kept the prior version up to date since step
+  3. Readers get its old documents until it has caught up, and a tenant that came after step 3 has none until then. The side
+  effects go on from where the new version stopped. When the new version comes back later, it has to catch up first, so it
+  comes back with `KeepPriorVersion()`.
+- **From the release of step 3 to the one with `KeepPriorVersion()`.** Nothing kept the prior version up to date in the
+  meantime, so the application goes on with the new version and does not run the prior one. Only if the last node that ran the
+  prior version was killed less than two minutes ago can it take the prior version for current. It is read then, and
+  catches up while it is.
+- **Because the new version is wrong, without another release.** Until step 3, `projections abandon InvoiceSummary` is enough,
+  and readers notice nothing. After step 3 the prior version is behind, so the command refuses and says by how much. As long
+  as its table is still there, this goes back all the same:
+
+  ```bash
+  dotnet run -- projections abandon InvoiceSummary --version 54 --accept-behind
+  ```
+
+  Applications that are running go on with the new version. Restart them with a release that has `KeepPriorVersion()`: they
+  read the prior version, with old documents until it has caught up. Build the corrected projection as the next version.
+
 ### Starting a New Version Where the Prior Version Left Off {#starting-a-new-version-where-the-prior-version-left-off}
 
 By default a new version catches up over the entire event history. `SubscribeFromPriorVersionMark(backfillName)` starts
@@ -338,6 +692,92 @@ works on what the prior version wrote, such as an [event projection](/events/pro
 the same documents, and only when the new version has no need to see the earlier events.
 :::
 
+### Deploying a New Version Without Starting It <Badge type="tip" text="10.8" /> {#deploying-a-new-version-without-starting-it}
+
+A new version normally starts building as soon as the green nodes start. With `StartWhenReleased()` you deploy it now
+and start it later, at night for example, when the database has room for the work:
+
+<!-- snippet: sample_projection_that_starts_when_released -->
+<a id='snippet-sample_projection_that_starts_when_released'></a>
+```cs
+public class RouteProjection: SingleStreamProjection<Trip, Guid>
+{
+    public RouteProjection()
+    {
+        Name = "Route";
+        Version = 2;
+
+        // Deploy version 2, but don't build it until somebody releases it
+        Options.StartWhenReleased();
+    }
+
+    // Apply(...) methods as usual
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L30-L46' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_projection_that_starts_when_released' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Version 2 is now registered, but it's *held*: it has no agents, loads no events and writes nothing. Start it from the
+command line, using the build that contains the new version:
+
+```bash
+dotnet run -- projections release Route --version 2
+```
+
+or from code:
+
+<!-- snippet: sample_release_a_projection_version -->
+<a id='snippet-sample_release_a_projection_version'></a>
+```cs
+// True if this call released it, false if it wasn't held
+var released = await store.Advanced.ProjectionRollouts.ReleaseAsync("Route", 2, token);
+
+// Every version that waits, or waited, for a release: Held or Building
+foreach (var rollout in await store.Advanced.ProjectionRollouts.AllAsync(token))
+{
+    Console.WriteLine($"{rollout.ProjectionName} version {rollout.Version}: {rollout.State}");
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L73-L84' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_release_a_projection_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Running applications pick the release up by themselves, without a restart: the daemon looks for one every
+`opts.Projections.LeadershipPollingTime`, 5 seconds by default. Releasing is safe to do twice, so it can be the job of a
+nightly schedule. `dotnet run -- projections rollouts` lists what is held.
+
+- **One release covers the whole store**: every database and every tenant, including those you add later.
+- **It's permanent.** The release survives restarts, rebuilds and `ResetAllData()`.
+- **A held version you replace is simply gone.** Deploy version 3 while version 2 is still held, and there is nothing
+  to clean up. Version 3 waits for its own release if it also calls `StartWhenReleased()`.
+- **A version that already has progress isn't held.** Adding `StartWhenReleased()` to a version that already runs
+  doesn't stop it.
+- **On a [composite projection](/events/projections/composite)**, set it on the composite. Its members run inside it.
+- **An inline projection can't wait.** The store refuses that combination when it's built.
+
+While a version is held, its documents don't exist yet, so `LoadAsync()` and `Query()` find nothing for it.
+`FetchForWriting()` and `FetchLatest()` still work, by applying the stream's events each time. Starting, rebuilding or
+rewinding a held version is refused, `WaitForNonStaleProjectionDataAsync()` doesn't wait for it, and
+[stream compaction](/events/compacting) treats it like any other version that hasn't seen the events yet: a stream it
+reads isn't compacted.
+
+Releases are stored in the `mt_event_projection_rollouts` table. The state of a version is one decision for the whole
+store, so only one database's table is used, and looking for a release is one query, however many databases there are:
+
+- a store with a master database (a master tenant table, sharded databases, or one server that Marten creates the
+  databases on) uses the master database;
+- any other store uses its default database, or the first one you registered if there is no default. Add new databases
+  after it, so that it stays the first.
+
+Marten creates the table in every event store schema, whether or not you use this. On a server that Marten creates the
+databases on, it only puts the table in the maintenance database when a projection waits for a release. Under
+`AutoCreate.None`, apply the migration before you release anything.
+
+This works with Marten's own daemon in `Solo` and `HotCold` mode, and with Wolverine's managed event subscription
+distribution. If blue and green nodes run in one Wolverine cluster, Wolverine has to
+[look for releases on every node](https://wolverinefx.net/guide/durability/marten/distribution.html#deploying-a-projection-version-without-starting-it).
+A version that doesn't do that yet starts the released projection after a restart of the green nodes. A daemon you build yourself with `BuildProjectionDaemonAsync()` looks for a release when it starts a shard,
+not while it runs.
+
 ## Rebuilding a Single Stream <Badge type="tip" text="7.28" /> {#rebuilding-a-single-stream}
 
 A long standing request has been to be able to rebuild only a single stream or subset of streams
@@ -388,7 +828,7 @@ var result = await daemon.RebuildIdentityAsync("Trip", tenantId: null, identity:
 
 // The document is now consistent with every event of its stream up to result.BoundCeiling
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L55-L61' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_one_identity_through_the_daemon' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L89-L95' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_one_identity_through_the_daemon' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Any other multi-stream projection is refused with `IdentityRebuildRefusal.IdentityNotFindable`. For those,

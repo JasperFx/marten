@@ -105,6 +105,13 @@ internal class EventProgressionTable: Table
         // for a node that is down. Null when the shard doesn't park. Always created, like the columns above (#5309).
         AddColumn("parked_count", "integer").AllowNulls();
 
+        // marten#6420: which of two versions of a projection performs the side effects of this shard, see
+        // SideEffectRight. Null for a shard that was never handed over. Always created, like the columns above (#5309).
+        // SideEffectFence keeps a node that doesn't know these columns from writing to a row that uses them.
+        AddColumn("side_effect_epoch", "bigint").AllowNulls();
+        AddColumn("side_effects_after", "bigint").AllowNulls();
+        AddColumn("side_effect_position", "bigint").AllowNulls();
+
         PrimaryKeyName = "pk_mt_event_progression";
     }
 }

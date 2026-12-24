@@ -50,6 +50,12 @@ public class AdvancedOperations
     public ISerializer Serializer => _store.Serializer;
 
     /// <summary>
+    ///     Release a projection or subscription version that was registered with
+    ///     <see cref="AsyncOptions.StartWhenReleased" />, and see which versions are still held (#6420).
+    /// </summary>
+    public ProjectionRollouts ProjectionRollouts => ((IEventStore)_store).ProjectionRollouts!;
+
+    /// <summary>
     ///     Mostly for testing support. Register a new IInitialData object
     ///     that would be called from ResetAllData() later.
     /// </summary>

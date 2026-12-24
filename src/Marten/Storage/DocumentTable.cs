@@ -1,8 +1,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using JasperFx.Core;
 using Marten.Internal.CodeGeneration;
 using Marten.Schema;
@@ -163,6 +166,20 @@ internal class DocumentTable: Table
     }
 
     public Type DocumentType => _mapping.DocumentType;
+
+    /// <summary>
+    ///     marten#6420: the table of a prior version that is kept is created where it does not exist, in a new database
+    ///     for instance, and never altered. The release that built it decided what it looks like, the current code
+    ///     describes the table of the new version.
+    /// </summary>
+    public override async Task<ISchemaObjectDelta> CreateDeltaAsync(DbDataReader reader, CancellationToken ct = default)
+    {
+        var delta = await base.CreateDeltaAsync(reader, ct).ConfigureAwait(false);
+
+        return _mapping.NewVersion != null && delta is TableDelta { Actual: not null }
+            ? new SchemaObjectDelta(this, SchemaPatchDifference.None)
+            : delta;
+    }
 
     public void AddIfActive(MetadataColumn column)
     {

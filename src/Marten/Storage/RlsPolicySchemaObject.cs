@@ -40,6 +40,11 @@ internal class RlsPolicySchemaObject: ISchemaObject
     /// <inheritdoc />
     public DbObjectName Identifier { get; }
 
+    /// <summary>
+    ///     marten#6420: leave a table that exists as it is. The prior version of a projection is not altered.
+    /// </summary>
+    public bool OnlyForNewTable { get; init; }
+
     /// <inheritdoc />
     public void WriteCreateStatement(Migrator migrator, TextWriter writer)
     {
@@ -80,7 +85,15 @@ internal class RlsPolicySchemaObject: ISchemaObject
         // for writing the placeholder. AppendParameter does both, so we use it
         // rather than interpolating {param.ParameterName} (which emits "p0"
         // without the "@" prefix and is read by PG as a column identifier).
-        if (_enabled)
+        if (OnlyForNewTable)
+        {
+            builder.Append("SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE n.nspname = ");
+            builder.AppendParameter(_tableName.Schema);
+            builder.Append(" AND c.relname = ");
+            builder.AppendParameter(_tableName.Name);
+            builder.Append(";");
+        }
+        else if (_enabled)
         {
             // Match both RLS flags AND that the policy's USING / WITH CHECK
             // clauses reference current_setting('<settingName>'). If the user

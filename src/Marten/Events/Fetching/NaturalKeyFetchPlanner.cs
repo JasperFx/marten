@@ -23,6 +23,11 @@ internal class NaturalKeyFetchPlanner: IFetchPlanner
     public bool TryMatch<TDoc, TId>(IEventIdentityStrategy<TId> identity,
         StoreOptions options,
         [NotNullWhen(true)] out IAggregateFetchPlan<TDoc, TId>? plan) where TDoc : class where TId : notnull
+        => TryMatch(identity, options, options.Providers, out plan);
+
+    public bool TryMatch<TDoc, TId>(IEventIdentityStrategy<TId> identity, StoreOptions options,
+        IProviderGraph providers,
+        [NotNullWhen(true)] out IAggregateFetchPlan<TDoc, TId>? plan) where TDoc : class where TId : notnull
     {
         // #5344: the built-in planners handle the store's own stream identity type, Guid or string, so only that
         // type is excluded (EventStore.IsNaturalKeyIdentity). A string key on a Guid-identity store is a natural
@@ -39,8 +44,8 @@ internal class NaturalKeyFetchPlanner: IFetchPlanner
             var builder = new NaturalKeyQueryBuilder(options.EventGraph, lookup);
 
             plan = options.EventGraph.StreamIdentity == StreamIdentity.AsGuid
-                ? buildPlan<TDoc, TId, Guid>(options, projection, naturalKey, builder)
-                : buildPlan<TDoc, TId, string>(options, projection, naturalKey, builder);
+                ? buildPlan<TDoc, TId, Guid>(options, providers, projection, naturalKey, builder)
+                : buildPlan<TDoc, TId, string>(options, providers, projection, naturalKey, builder);
             return true;
         }
 
@@ -53,7 +58,7 @@ internal class NaturalKeyFetchPlanner: IFetchPlanner
     /// aggregate without revision metadata is fetched by the Live plan there, so it is here too.
     /// </summary>
     private static IAggregateFetchPlan<TDoc, TNaturalKey> buildPlan<TDoc, TNaturalKey, TStreamId>(
-        StoreOptions options, IAggregateProjection projection, NaturalKeyDefinition naturalKey,
+        StoreOptions options, IProviderGraph providers, IAggregateProjection projection, NaturalKeyDefinition naturalKey,
         NaturalKeyQueryBuilder builder)
         where TDoc : class where TNaturalKey : notnull where TStreamId : notnull
     {
@@ -69,7 +74,7 @@ internal class NaturalKeyFetchPlanner: IFetchPlanner
         {
             // Never through the identity map, as for AsyncFetchPlanner: the events are folded onto this document
             return new FetchNaturalKeyAsyncPlan<TDoc, TNaturalKey, TStreamId>(events, naturalKey, builder,
-                options.ResolveCorrectedDocumentStorage<TDoc, TStreamId>(DocumentTracking.None));
+                options.ResolveCorrectedDocumentStorage<TDoc, TStreamId>(providers, DocumentTracking.None));
         }
 
         IIdentitySetter<TDoc, TStreamId> identitySetter = new NulloIdentitySetter<TDoc, TStreamId>();
