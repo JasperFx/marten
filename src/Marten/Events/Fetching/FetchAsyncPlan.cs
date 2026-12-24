@@ -38,7 +38,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>: IAggregateFetchPlan<TDoc, TId>
     [UnconditionalSuppressMessage("Trimming", "IL2026",
         Justification = "Consumes RUC-annotated members (ISerializer, JasperFx.Events aggregator graph, CloseAndBuildAs / GenericFactoryCache fallbacks, FastExpressionCompiler). Document/event/projection types flow in from StoreOptions / Schema.For<T>() / projection registration and are preserved per the AOT publishing guide; AOT consumers supply a source-generator-backed serializer + pre-generated codegen artifacts.")]
     public FetchAsyncPlan(EventGraph events, IEventIdentityStrategy<TId> identityStrategy,
-        IDocumentStorage<TDoc, TId> storage)
+        IDocumentStorage<TDoc, TId> storage, bool useWriteCache = true)
     {
         IsGlobal = events.GlobalAggregates.Contains(typeof(TDoc));
 
@@ -62,7 +62,7 @@ internal partial class FetchAsyncPlan<TDoc, TId>: IAggregateFetchPlan<TDoc, TId>
         // let every take miss -- Marten deliberately does not. The cached path builds an
         // AggregateCacheKey per fetch, which boxes the stream id, and dropping the branch would put
         // that allocation on every FetchForWriting in every store that never opted in.
-        if (_events.AggregateWriteCaching.IsEnabled(typeof(TDoc)))
+        if (useWriteCache && _events.AggregateWriteCaching.IsEnabled(typeof(TDoc)))
         {
             _cache = _events.AggregateWriteCaching.ResolveCache(typeof(TDoc));
         }

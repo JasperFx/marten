@@ -30,7 +30,7 @@ public class advanced_sql_query: IntegrationContext
         session.Store(new DocWithMeta { Id = 1, Name = "Max" });
         await session.SaveChangesAsync();
         #region sample_advanced_sql_query_single_scalar
-        var schema = session.DocumentStore.Options.Schema;
+        var schema = session.Schema;
         var name = (await session.AdvancedSql.QueryAsync<string>(
             $"select data ->> 'Name' from {schema.For<DocWithMeta>()} limit 1",
             CancellationToken.None)).First();
@@ -73,7 +73,7 @@ public class advanced_sql_query: IntegrationContext
         session.Store(new DocWithoutMeta { Id = 2, Name = "Anne" });
         await session.SaveChangesAsync();
         #region sample_advanced_sql_query_documents
-        var schema = session.DocumentStore.Options.Schema;
+        var schema = session.Schema;
         var docs = await session.AdvancedSql.QueryAsync<DocWithoutMeta>(
             $"select id, data from {schema.For<DocWithoutMeta>()} order by data ->> 'Name'",
             CancellationToken.None);
@@ -91,7 +91,7 @@ public class advanced_sql_query: IntegrationContext
         session.Store(new DocWithMeta { Id = 1, Name = "Max" });
         await session.SaveChangesAsync();
         #region sample_advanced_sql_query_documents_with_metadata
-        var schema = session.DocumentStore.Options.Schema;
+        var schema = session.Schema;
         var doc = (await session.AdvancedSql.QueryAsync<DocWithMeta>(
             $"select id, data, mt_version from {schema.For<DocWithMeta>()} where data ->> 'Name' = 'Max'",
             CancellationToken.None)).First();
@@ -117,7 +117,7 @@ public class advanced_sql_query: IntegrationContext
         session.Store(new DocDetailsWithMeta { Id = 4, Detail = "Likes to cook" });
         await session.SaveChangesAsync();
 
-        var schema = session.DocumentStore.Options.Schema;
+        var schema = session.Schema;
         IReadOnlyList<(DocWithMeta doc, DocDetailsWithMeta detail, long totalResults)> results =
             await session.AdvancedSql.QueryAsync<DocWithMeta, DocDetailsWithMeta, long>(
                 $"""
@@ -155,7 +155,7 @@ public class advanced_sql_query: IntegrationContext
         await session.SaveChangesAsync();
 
         #region sample_advanced_sql_query_parameters
-        var schema = session.DocumentStore.Options.Schema;
+        var schema = session.Schema;
 
         var name = (await session.AdvancedSql.QueryAsync<string>(
             $"select data ->> ? from {schema.For<DocWithMeta>()} limit 1",
@@ -191,7 +191,7 @@ public class advanced_sql_query: IntegrationContext
         session.Store(new DocDetailsWithMeta { Id = 4, Detail = "Likes to cook" });
         await session.SaveChangesAsync();
 
-        var schema = session.DocumentStore.Options.Schema;
+        var schema = session.Schema;
 
         var asyncEnumerable = session.AdvancedSql.StreamAsync<DocWithMeta, DocDetailsWithMeta, long>(
                 $"""

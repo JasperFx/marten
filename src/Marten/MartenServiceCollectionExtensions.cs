@@ -24,6 +24,7 @@ using Marten.Services;
 using Marten.Sessions;
 using Marten.Subscriptions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -249,6 +250,7 @@ public static class MartenServiceCollectionExtensions
         // bare AddSingleton<IAsyncConfigureMarten, T>() works the same way bare
         // AddSingleton<IConfigureMarten, T>() does. The helper is idempotent.
         services.EnsureAsyncConfigureMartenApplicationIsRegistered();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ProjectionVersionStartup>());
         services.AddSingleton<ISystemPart, MartenSystemPart>();
         services.AddSingleton<IEventStore>(s => (IEventStore)s.GetRequiredService<IDocumentStore>());
 
@@ -457,6 +459,9 @@ public static class MartenServiceCollectionExtensions
         });
 
         services.AddSingleton<IMasterTableMultiTenancy>(s => (IMasterTableMultiTenancy)s.GetRequiredService<T>());
+
+        // marten#6420: also without a daemon, because it is about what this process reads
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ProjectionVersionStartup<T>>());
 
         return new MartenStoreExpression<T>(services);
     }

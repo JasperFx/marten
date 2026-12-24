@@ -1110,8 +1110,9 @@ public static async Task CorrectProgression(IDocumentStore store, CancellationTo
 If you're using [Marten's command line support](/configuration/cli), you have the new `projections` command to help
 manage the daemon at development or even deployment time.
 
-The command takes an action as its first argument: `run` (the default), `list`, `rebuild`, `parked` or `floor`.
-Options like `--projection` and `--tenant` are flags.
+The command takes an action as its first argument: `run` (the default), `list`, `rebuild`, `parked`, `floor`, `release`,
+`rollouts` or `abandon`. The name of a projection can follow it, which is the same as `--projection`. Options like `--tenant` are
+flags.
 
 To just start up and run the async daemon for your application in a console window, use:
 
@@ -1169,6 +1170,16 @@ dotnet run -- projections parked --projection Trip --discard --identity [stream 
 `--replay --all`, `--replay --oldest N` and `--wait` are described in the JasperFx documentation for
 [the parked command line](https://shared-libs.jasperfx.net/events/parked-identities#command-line).
 
+To start a projection version that [waits for a release](/events/projections/rebuilding#deploying-a-new-version-without-starting-it),
+to give up on one that is [built next to the prior version](/events/projections/rebuilding#keep-prior-version-pipeline), and
+to see how far each of them is:
+
+```bash
+dotnet run -- projections release [projection name] --version 2
+dotnet run -- projections abandon [projection name] --version 2
+dotnet run -- projections rollouts
+```
+
 These are the `projections` command's own flags. `dotnet run -- help projections` lists them along with the shared
 host flags such as `--environment`.
 
@@ -1176,13 +1187,17 @@ host flags such as `--environment`.
 | --- | --- | --- |
 | `-p`, `--projection <name>` | all but `list` | Only this projection. `floor` and `parked` need it to change anything. |
 | `-s`, `--store <store>` | all but `list` | Only the event store whose subject uri matches, or whose uri scheme matches a bare name. Ignored when there's only one store. |
-| `-d`, `--database <identifier>` | all but `list` | Only this database of a store with several. Ignored with only one database. |
-| `-t`, `--tenant <tenant>` | all but `list` | Only the database that holds this tenant, all of it. For `floor` and `parked`, also that tenant's own floor or parked identities. |
+| `-d`, `--database <identifier>` | all but `list`, `release`, `rollouts` and `abandon` | Only this database of a store with several. Ignored with only one database. |
+| `-t`, `--tenant <tenant>` | all but `list`, `release`, `rollouts` and `abandon` | Only the database that holds this tenant, all of it. For `floor` and `parked`, also that tenant's own floor or parked identities. |
 | `--shard-timeout <time>` | `rebuild` | How long each shard's rebuild may take, such as `10m` or `90s`. The default is 5 minutes. |
 | `-a`, `--advance` | `run`, `rebuild` | First advance the high water mark of every selected database to the latest committed event sequence. Any gap below it is skipped for good. |
 | `--max-concurrent <n>` | `rebuild` | The most projections rebuilt at once within one database. The default is `MaxConcurrentRebuildsPerDatabase`. |
 | `--show`, `--pin-current`, `--set <n>`, `--clear` | `floor` | See [the floor action](#the-floor-action) below. |
 | `--replay`, `--discard`, `--identity <id>`, `--all`, `--oldest <n>`, `--wait <seconds>` | `parked` | See the [parked command line](https://shared-libs.jasperfx.net/events/parked-identities#command-line). |
+| `--version <n>` | `release`, `rollouts`, `abandon` | Only this version of the projection. The default is the version the application registers. |
+| `--json` | `rollouts` | Write everything as JSON, for a script. |
+| `--assert-promoted` | `rollouts` | Exit with an error as long as a new version is not promoted. |
+| `--assert-deployable` | `rollouts` | Exit with an error when this build would refuse to start in this environment. |
 | `--yes` | `floor`, `parked` | Don't ask for confirmation before changing anything. |
 
 `--advance` is the command line form of `AdvanceHighWaterMarkToLatestAsync()`, with the same warning as in

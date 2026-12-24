@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using JasperFx.Core.Reflection;
 using Marten.Internal.Sessions;
+using Marten.Schema;
 using Marten.Util;
 using Npgsql;
 using NpgsqlTypes;
@@ -79,8 +80,18 @@ public static class PgVectorExtensions
         }
 
         var member = GetMemberInfo(vectorProperty);
-        var mapping = opts.Storage.MappingFor(typeof(T));
 
+        // marten#6420: a projection that keeps its prior version has two tables. An index that is new in this release is
+        // only for the new version, because the table of the prior version is left as it is
+        opts.Storage.AlterMapping<T>(mapping =>
+            addVectorIndex(opts, mapping, member, dimensions, distance, m, efConstruction));
+
+        return opts;
+    }
+
+    private static void addVectorIndex(StoreOptions opts, DocumentMapping mapping, MemberInfo member, int dimensions,
+        Neutral.DistanceFunction distance, int? m, int? efConstruction)
+    {
         // Named per (member, metric) rather than per member, because declaring the same member for two
         // metrics is legitimate -- each serves queries the other cannot -- and two indexes cannot share
         // a name.
@@ -93,8 +104,6 @@ public static class PgVectorExtensions
         if (efConstruction.HasValue) index.StorageParameters["ef_construction"] = efConstruction.Value;
 
         mapping.Indexes.Add(index);
-
-        return opts;
     }
 
     /// <summary>

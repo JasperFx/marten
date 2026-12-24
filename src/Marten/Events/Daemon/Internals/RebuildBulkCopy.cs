@@ -85,13 +85,15 @@ internal sealed class BulkCopyableInsert: Weasel.Storage.IStorageOperation
 internal sealed class RebuildBulkCopyBuffer: ITransactionParticipant
 {
     private readonly IMartenDatabase _database;
+    private readonly IProviderGraph _providers;
     private readonly ISerializer _serializer;
     private readonly List<BulkCopyableInsert> _inserts = new();
     private ImHashMap<Type, IRebuildBulkCopier?> _copiers = ImHashMap<Type, IRebuildBulkCopier?>.Empty;
 
-    public RebuildBulkCopyBuffer(IMartenDatabase database, ISerializer serializer)
+    public RebuildBulkCopyBuffer(IMartenDatabase database, IProviderGraph providers, ISerializer serializer)
     {
         _database = database;
+        _providers = providers;
         _serializer = serializer;
     }
 
@@ -159,7 +161,7 @@ internal sealed class RebuildBulkCopyBuffer: ITransactionParticipant
             var copier = copierFor(group.Key.DocumentType)!;
             var tenant = new Tenant(group.Key.TenantId, _database);
 
-            await copier.CopyAsync(group.Select(x => x.Document), tenant, _serializer, connection, token)
+            await copier.CopyAsync(group.Select(x => x.Document), tenant, _providers, _serializer, connection, token)
                 .ConfigureAwait(false);
         }
     }
@@ -176,7 +178,7 @@ internal sealed class RebuildBulkCopyBuffer: ITransactionParticipant
         }
 
         var built = typeof(RebuildBulkCopier<>).CloseAndBuildAs<IRebuildBulkCopier>(documentType);
-        copier = built.HasBulkLoader(_database) ? built : null;
+        copier = built.HasBulkLoader(_providers) ? built : null;
 
         _copiers = _copiers.AddOrUpdate(documentType, copier);
         return copier;
@@ -185,9 +187,9 @@ internal sealed class RebuildBulkCopyBuffer: ITransactionParticipant
 
 internal interface IRebuildBulkCopier
 {
-    bool HasBulkLoader(IMartenDatabase database);
+    bool HasBulkLoader(IProviderGraph providers);
 
-    Task CopyAsync(IEnumerable<object> documents, Tenant tenant, ISerializer serializer,
+    Task CopyAsync(IEnumerable<object> documents, Tenant tenant, IProviderGraph providers, ISerializer serializer,
         NpgsqlConnection connection, CancellationToken token);
 }
 
@@ -200,16 +202,16 @@ internal interface IRebuildBulkCopier
 /// </summary>
 internal sealed class RebuildBulkCopier<T>: IRebuildBulkCopier where T : notnull
 {
-    public bool HasBulkLoader(IMartenDatabase database)
-        => database.Providers.StorageFor<T>() is MartenDocumentProvider<T>
+    public bool HasBulkLoader(IProviderGraph providers)
+        => providers.StorageFor<T>() is MartenDocumentProvider<T>
         {
             BulkLoader: not SpikeNotImplementedBulkLoader<T>
         };
 
-    public async Task CopyAsync(IEnumerable<object> documents, Tenant tenant, ISerializer serializer,
+    public async Task CopyAsync(IEnumerable<object> documents, Tenant tenant, IProviderGraph providers, ISerializer serializer,
         NpgsqlConnection connection, CancellationToken token)
     {
-        var provider = (MartenDocumentProvider<T>)tenant.Database.Providers.StorageFor<T>();
+        var provider = (MartenDocumentProvider<T>)providers.StorageFor<T>();
 
         try
         {
