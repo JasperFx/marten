@@ -273,23 +273,6 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
         return (DocumentMappingBuilder<T>)builder;
     }
 
-    /// <summary>
-    ///     marten#6420: change the mapping of a document type, and the one of its new version if there is one. That
-    ///     happens when they are built, because it isn't known before that how many there are, or right away for a type
-    ///     that was mapped already.
-    /// </summary>
-    internal void AlterMappingOf<T>(Action<DocumentMapping> alteration)
-    {
-        lock (_mappingBuildLock)
-        {
-            BuilderFor<T>().Alter = alteration;
-            if (!_documentMappings.Value.TryFind(typeof(T), out var mapping)) return;
-
-            alteration(mapping);
-            if (mapping.NewVersion != null) alteration(mapping.NewVersion);
-        }
-    }
-
     internal void BuildAllMappings()
     {
         foreach (var pair in _builders.Value.ToArray())
@@ -373,6 +356,22 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
     ///     code moves to, rather than for the prior version that is kept.
     /// </summary>
     internal bool IsBuildingNewVersionOf(Type documentType) => _newVersionBeingBuilt.Value == documentType;
+
+    /// <summary>
+    ///     marten#6420: change the mapping of a document type when it is built, and also when that has happened already. A
+    ///     change that only goes on the builder is lost without a word once something has asked for the mapping.
+    /// </summary>
+    internal void AlterMapping<T>(Action<DocumentMapping> alter)
+    {
+        lock (_mappingBuildLock)
+        {
+            BuilderFor<T>().Alter = alter;
+            if (!_documentMappings.Value.TryFind(typeof(T), out var mapping)) return;
+
+            alter(mapping);
+            if (mapping.NewVersion != null) alter(mapping.NewVersion);
+        }
+    }
 
     /// <summary>
     ///     marten#6420: whether a document type has a mapping already, and one without a new version next to it
