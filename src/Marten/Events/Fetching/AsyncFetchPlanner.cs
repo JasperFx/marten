@@ -15,6 +15,11 @@ internal class AsyncFetchPlanner: IFetchPlanner
     public bool TryMatch<TDoc, TId>(IEventIdentityStrategy<TId> identity,
         StoreOptions options,
         [NotNullWhen(true)] out IAggregateFetchPlan<TDoc, TId>? plan) where TDoc : class where TId : notnull
+        => TryMatch(identity, options, options.Providers, out plan);
+
+    public bool TryMatch<TDoc, TId>(IEventIdentityStrategy<TId> identity, StoreOptions options,
+        IProviderGraph providers,
+        [NotNullWhen(true)] out IAggregateFetchPlan<TDoc, TId>? plan) where TDoc : class where TId : notnull
     {
         // #5144: a null identity strategy means planning came down the natural-key branch. These
         // lifecycle planners match on the projection alone, so without this they would happily hand
@@ -49,7 +54,8 @@ internal class AsyncFetchPlanner: IFetchPlanner
                     // this document, so it has to be an instance nothing else can reach: the map would hand a
                     // second fetch the folded document, to fold the same events onto again, and would hand the
                     // first fetch a document the caller loaded, to be changed under them.
-                    plan = new FetchAsyncPlan<TDoc, TId>(options.EventGraph, identity, options.ResolveCorrectedDocumentStorage<TDoc, TId>(DocumentTracking.None));
+                    plan = new FetchAsyncPlan<TDoc, TId>(options.EventGraph, identity,
+                        options.ResolveCorrectedDocumentStorage<TDoc, TId>(providers, DocumentTracking.None), providers);
                     return true;
                 }
             }

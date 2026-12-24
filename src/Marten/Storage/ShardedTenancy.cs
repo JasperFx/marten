@@ -9,6 +9,7 @@ using JasperFx;
 using JasperFx.Core;
 using JasperFx.Descriptors;
 using JasperFx.MultiTenancy;
+using Marten.Events.Schema;
 using Marten.Exceptions;
 using Marten.Schema;
 using Microsoft.Extensions.Logging;
@@ -1471,11 +1472,13 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
 
     internal class PoolFeatureSchema : FeatureSchemaBase
     {
+        private readonly StoreOptions _options;
         private readonly string _schemaName;
 
         public PoolFeatureSchema(string schemaName, StoreOptions options)
             : base("ShardedTenancyPool", options.Advanced.Migrator)
         {
+            _options = options;
             _schemaName = schemaName;
         }
 
@@ -1486,6 +1489,8 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
             // (Disable/Enable lifecycle) without requiring a Weasel release. The
             // additive column-add migration upgrades existing pools in place.
             yield return new MartenTenantAssignmentTable(_schemaName);
+            // #6420: the rollout state of the projections is for the whole store, so it lives with the list of databases
+            yield return new ProjectionRolloutTable(_options.EventGraph);
         }
     }
 

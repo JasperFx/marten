@@ -60,6 +60,8 @@ public class ProjectionCoordinator: ProjectionCoordinatorBase, IProjectionCoordi
 
     public DocumentStore Store { get; }
 
+    protected override ProjectionRollouts? Rollouts => ((IEventStore)Store).ProjectionRollouts;
+
     // 9.0 (#4349 dedupe): the Solo / SingleTenant / MultiTenanted distributors live in
     // JasperFx.Events. Marten wires them with closures over its own tenancy, shard, and lock
     // surfaces. ProjectionSet (Marten-side) remains the IProjectionSet implementation, and the
@@ -73,7 +75,7 @@ public class ProjectionCoordinator: ProjectionCoordinatorBase, IProjectionCoordi
         var projections = store.Options.Projections;
         var baseLockId = projections.DaemonLockId;
 
-        Func<IEnumerable<ShardName>> allShards = () => projections.AllShards().Select(x => x.Name);
+        Func<IEnumerable<ShardName>> allShards = () => projections.StartableShards().Select(x => x.Name);
 
         Func<IProjectionDatabase, IReadOnlyList<ShardName>, int, IProjectionSet> setFactory =
             (db, names, lockId) => new ProjectionSet(lockId, (MartenDatabase)db, names);

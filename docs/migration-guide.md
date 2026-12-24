@@ -73,6 +73,19 @@ list of what you get.
 - `opts.RestoreV9Defaults()` puts every changed `StoreOptions` default back in one call, except the daemon's
   transient retries and the per-projection `MaximumHopperSize` ([details](#restoring-v9-defaults)).
 
+## Key Changes in 10.8.0 {#key-changes-in-10-8-0}
+
+`mt_event_progression` gets three nullable columns, `side_effect_epoch`, `side_effects_after` and `side_effect_position`, and
+the check `ck_mt_event_progression_side_effects`. They stay empty until a projection uses
+[`KeepPriorVersion()`](/events/projections/rebuilding#keep-prior-version). Under `AutoCreate.None`, apply the generated patch
+before the first node with this version starts. An older version of Marten that migrates the schema drops them again, so in a
+rolling upgrade run those nodes with `AutoCreate.None`.
+
+The table of a `FlatTableProjection`, or the `SchemaObjects` of an `EventProjection`, that is a member of a
+[composite projection](/events/projections/composite) is part of the schema of the store now, like that of a projection that is
+registered on its own. Marten didn't create or check it before. If you have made such a table yourself, compare it with the
+generated patch before you apply that.
+
 ## Key Changes in 10.0.0
 
 Several of the changes below add tables or columns to an existing Marten 9 schema. Under `AutoCreate.None`, apply the

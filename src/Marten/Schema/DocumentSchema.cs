@@ -61,6 +61,8 @@ internal class DocumentSchema: IFeatureSchema
             : rules.TemplateFor("default");
 
         Table.WriteTemplate(template, writer);
+
+        ((IFeatureSchema?)_mapping.NewVersion?.Schema)?.WritePermissions(rules, writer);
     }
 
     public bool IsActive(StoreOptions options)
@@ -77,7 +79,13 @@ internal class DocumentSchema: IFeatureSchema
             var (enabled, settingName) = _mapping.ResolveRowLevelSecurity();
             yield return new RlsPolicySchemaObject(
                 _mapping.TableName,
-                enabled ? settingName : null);
+                enabled ? settingName : null) { OnlyForNewTable = _mapping.IsKeptPriorVersion };
+        }
+
+        // marten#6420: one document type, and two tables while its projection keeps the prior version
+        if (_mapping.NewVersion != null)
+        {
+            foreach (var schemaObject in _mapping.NewVersion.Schema.toSchemaObjects()) yield return schemaObject;
         }
     }
 }

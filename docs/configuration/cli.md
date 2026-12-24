@@ -161,6 +161,13 @@ dotnet run -- projections rebuild -p Course
 
 (where `Course` is the name of the projection, from the list)
 
+To remove what a [retired version of a projection](/events/projections/rebuilding#removing-a-retired-version) left behind,
+after it has shown what that is and you have confirmed it:
+
+```bash
+dotnet run -- projections cleanup Orders --version 52
+```
+
 The action (`list`, `rebuild`, `parked` and so on) is the first argument, and options are flags. See
 [Command Line Support](/events/projections/async-daemon#command-line-support) in the async daemon documentation for the
 rest of the `projections` command.

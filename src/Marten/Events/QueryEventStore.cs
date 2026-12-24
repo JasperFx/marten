@@ -88,7 +88,7 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
 
         if (version != 0 && version > events[events.Count - 1].Version) return null;
 
-        var aggregator = _store.Options.Projections.AggregatorFor<T>();
+        var aggregator = _store.Options.Projections.AggregatorFor<T>(_session.Providers);
         var aggregate = await aggregator.BuildAsync(events, _session, state, token).ConfigureAwait(false);
 
         if (aggregate == null)
@@ -142,7 +142,7 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
 
         if (version != 0 && version > events[events.Count - 1].Version) return null;
 
-        var aggregator = _store.Options.Projections.AggregatorFor<T>();
+        var aggregator = _store.Options.Projections.AggregatorFor<T>(_session.Providers);
 
         var aggregate = await aggregator.BuildAsync(events, _session, state, token).ConfigureAwait(false);
 
@@ -189,7 +189,7 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
     private async Task<T?> buildToLastKnownAsync<T>(IReadOnlyList<IEvent> events, CancellationToken token)
         where T : class
     {
-        var aggregator = _store.Options.Projections.AggregatorFor<T>();
+        var aggregator = _store.Options.Projections.AggregatorFor<T>(_session.Providers);
 
         T? state = null;
         var lastKnown = 0;

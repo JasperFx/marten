@@ -21,6 +21,7 @@ using Marten.Storage.Metadata;
 using Weasel.Core;
 using Weasel.Core.Migrations;
 using Weasel.Postgresql;
+using Weasel.Postgresql.Tables;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Marten.Storage;
@@ -272,6 +273,23 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
         return (DocumentMappingBuilder<T>)builder;
     }
 
+    /// <summary>
+    ///     marten#6420: change the mapping of a document type, and the one of its new version if there is one. That
+    ///     happens when they are built, because it isn't known before that how many there are, or right away for a type
+    ///     that was mapped already.
+    /// </summary>
+    internal void AlterMappingOf<T>(Action<DocumentMapping> alteration)
+    {
+        lock (_mappingBuildLock)
+        {
+            BuilderFor<T>().Alter = alteration;
+            if (!_documentMappings.Value.TryFind(typeof(T), out var mapping)) return;
+
+            alteration(mapping);
+            if (mapping.NewVersion != null) alteration(mapping.NewVersion);
+        }
+    }
+
     internal void BuildAllMappings()
     {
         foreach (var pair in _builders.Value.ToArray())
@@ -348,7 +366,112 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
         }
     }
 
-    private DocumentMapping buildAndPublishMapping(Type documentType)
+    private readonly ThreadLocal<Type?> _newVersionBeingBuilt = new();
+
+    /// <summary>
+    ///     marten#6420: whether the mapping this thread is building for a document type is the one for the version the
+    ///     code moves to, rather than for the prior version that is kept.
+    /// </summary>
+    internal bool IsBuildingNewVersionOf(Type documentType) => _newVersionBeingBuilt.Value == documentType;
+
+    /// <summary>
+    ///     marten#6420: whether a document type has a mapping already, and one that knows nothing about the versions of
+    ///     its projection
+    /// </summary>
+    internal bool IsMappedWithoutVersions(Type documentType) =>
+        _documentMappings.Value.TryFind(documentType, out var mapping) &&
+        mapping is { IsKeptPriorVersion: false, IsOnlyInNewVersion: false };
+
+    /// <summary>
+    ///     marten#6420: a mapping as the configuration has it, before a version is added to the name of its table
+    /// </summary>
+    internal DocumentMapping BuildWithoutVersion(Type documentType)
+    {
+        var before = _withoutVersion.Value;
+        _withoutVersion.Value = documentType;
+        try
+        {
+            return Build(documentType, _options);
+        }
+        finally
+        {
+            _withoutVersion.Value = before;
+        }
+    }
+
+    private readonly ThreadLocal<Type?> _withoutVersion = new();
+
+    internal bool IsBuildingWithoutVersion(Type documentType) => _withoutVersion.Value == documentType;
+
+    // marten#6420: built from the same configuration as the type's own mapping, except for the name of the table
+    private void addNewVersion(DocumentMapping mapping)
+    {
+        if (_options.Projections?.FindKeptDocument(mapping.DocumentType) is not { } kept) return;
+
+        mapping.IsOnlyInNewVersion = kept.Prior == null;
+        mapping.IsKeptPriorVersion = kept.Prior != null;
+        if (kept.Prior == null || kept.Current == null) return;
+
+        _newVersionBeingBuilt.Value = mapping.DocumentType;
+        try
+        {
+            mapping.NewVersion = Build(mapping.DocumentType, _options);
+            mapping.NewVersion.CompileAndValidate();
+        }
+        finally
+        {
+            _newVersionBeingBuilt.Value = null;
+        }
+
+        PriorVersionMapping.SeparateIndexNames(mapping, mapping.NewVersion, kept.PriorVersion, kept.Version);
+    }
+
+    /// <summary>
+    ///     marten#6420: leave everything out of the mapping of a prior version that its table does not have. The table was
+    ///     built by an earlier release, and it is not altered to match what the current code would have built.
+    /// </summary>
+    /// <param name="documentType">The document of a projection that keeps its prior version</param>
+    /// <param name="tables">The table of the prior version in every database that has it</param>
+    internal void FitPriorVersionToItsTable(Type documentType, IReadOnlyCollection<Table> tables)
+    {
+        lock (_mappingBuildLock)
+        {
+            var mapping = MappingFor(documentType);
+            if (mapping.FitsItsTable) return;
+
+            var columns = tables.SelectMany(x => PriorVersionMapping.ColumnsToLeaveOut(mapping, x)).ToHashSet();
+            if (columns.Count == 0)
+            {
+                mapping.FitsItsTable = true;
+                return;
+            }
+
+            buildAndPublishMapping(documentType, columns).FitsItsTable = true;
+        }
+
+        ((ProviderGraph)_options.Providers).Forget(documentType);
+    }
+
+    /// <summary>
+    ///     marten#6420: the same for a store that was not started by a host and is used without a daemon. Finding out
+    ///     cannot wait for an asynchronous call, because the SQL of a query is written before there is one.
+    /// </summary>
+    internal void EnsurePriorVersionFitsItsTable(DocumentMapping mapping)
+    {
+        // With several databases there is no telling which one to ask here
+        if (!mapping.IsKeptPriorVersion || mapping.FitsItsTable || _options.Tenancy is not DefaultTenancy tenancy) return;
+
+        var table = new Table(mapping.TableName);
+        using var conn = tenancy.Default.Database.CreateConnection();
+        conn.Open();
+
+        var delta = SynchronousFeatureMigration.Determine(conn, _options.Advanced.Migrator, [table]).Deltas
+            .OfType<TableDelta>().Single();
+
+        FitPriorVersionToItsTable(mapping.DocumentType, delta.Actual == null ? [] : [delta.Actual]);
+    }
+
+    private DocumentMapping buildAndPublishMapping(Type documentType, IReadOnlySet<string>? leaveOut = null)
     {
         // Whether this type was explicitly registered (via Schema.For<T>()
         // or AddMappingFor) decides whether we apply CompileAndValidate.
@@ -413,6 +536,19 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
         if (explicitlyRegistered)
         {
             value.CompileAndValidate();
+        }
+
+        addNewVersion(value);
+
+        if (leaveOut != null)
+        {
+            if (_documentMappings.Value.TryFind(documentType, out var before))
+            {
+                PriorVersionMapping.TakeOverIndexes(before, value);
+            }
+
+            PriorVersionMapping.LeaveOut(value, leaveOut);
+            _mappings.Swap(d => d.AddOrUpdate(documentType, value));
         }
 
         _documentMappings.Swap(d => d.AddOrUpdate(documentType, value));

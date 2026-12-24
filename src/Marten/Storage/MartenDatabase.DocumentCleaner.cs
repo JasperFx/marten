@@ -63,6 +63,8 @@ WHERE  s.sequence_name like 'mt_%' and s.sequence_schema = ANY(:schemas);";
             .Where(x => !x.Name.EqualsIgnoreCase(ProjectionFloorTable.Name))
             // jasperfx#1215 / #1222: the same goes for the ceilings and cursors of rewrites and backfills
             .Where(x => !x.Name.EqualsIgnoreCase(EventRangeMarkTable.Name))
+            // #6420: and for which projection versions were released
+            .Where(x => !x.Name.EqualsIgnoreCase(ProjectionRolloutTable.Name))
             // GH-6396: the managed tenant registry is configuration too. Truncating it unregistered every
             // tenant of a partitioned store while their partitions stayed behind. Removing a tenant is
             // RemoveMartenManagedTenantsAsync's job; CompletelyRemoveAllAsync still drops the table.
@@ -83,8 +85,24 @@ WHERE  s.sequence_name like 'mt_%' and s.sequence_schema = ANY(:schemas);";
     public async Task DeleteDocumentsByTypeAsync(Type documentType, CancellationToken ct = default)
     {
         await EnsureStorageExistsAsync(documentType, ct).ConfigureAwait(false);
-        var storage = Providers.StorageFor(documentType);
-        await storage.TruncateDocumentStorageAsync(this, ct).ConfigureAwait(false);
+        await truncateDocumentsAsync(documentType, ct).ConfigureAwait(false);
+    }
+
+    private async Task truncateDocumentsAsync(Type documentType, CancellationToken ct)
+    {
+        var root = Options.Storage.FindMapping(documentType).Root as DocumentMapping;
+        if (root is not { IsOnlyInNewVersion: true })
+        {
+            await Providers.StorageFor(documentType).TruncateDocumentStorageAsync(this, ct).ConfigureAwait(false);
+        }
+
+        // marten#6420: a projection that keeps its prior version has its documents in two tables
+        if (root is { NewVersion: not null } or { IsOnlyInNewVersion: true })
+        {
+            await new NewProjectionVersionProviders(Options, new HashSet<Type> { root.DocumentType })
+                .StorageFor(documentType)
+                .TruncateDocumentStorageAsync(this, ct).ConfigureAwait(false);
+        }
     }
 
     public async Task DeleteDocumentsExceptAsync(CancellationToken ct, params Type[] documentTypes)
@@ -93,8 +111,7 @@ WHERE  s.sequence_name like 'mt_%' and s.sequence_schema = ANY(:schemas);";
             Options.Storage.DocumentMappingsWithSchema.Where(x => !documentTypes.Contains(x.DocumentType));
         foreach (var mapping in documentMappings)
         {
-            var storage = Providers.StorageFor(mapping.DocumentType);
-            await storage.TruncateDocumentStorageAsync(this, ct).ConfigureAwait(false);
+            await truncateDocumentsAsync(mapping.DocumentType, ct).ConfigureAwait(false);
         }
     }
 

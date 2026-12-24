@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Transactions;
 using JasperFx;
+using JasperFx.CodeGeneration;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using JasperFx.Descriptors;
@@ -45,6 +46,7 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 {
     private readonly IMartenLogger _logger;
     private readonly INpgsqlDataSourceFactory dataSourceFactory;
+    private readonly ProjectionRollouts _projectionRollouts;
 
     /// <summary>
     ///     Creates a new DocumentStore with the supplied StoreOptions
@@ -66,6 +68,9 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         {
             d.Initialize();
         }
+
+        var rolloutLogger = Options.LogFactory?.CreateLogger<ProjectionRollouts>() ?? Options.DotNetLogger ?? NullLogger.Instance;
+        findPriorVersions(rolloutLogger);
 
         StorageFeatures.PostProcessConfiguration();
         Events.Initialize(this);
@@ -90,20 +95,22 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         Options.Projections.AssertMappedNaturalKeysAgreeOnGlobalTenancy();
         Options.Projections.AssertNaturalKeysAreNotStreamIdentities();
         Options.Projections.AssertNoPriorVersionMarkOnVersionedAggregates();
+        Options.Projections.AssertPriorVersionsCanBeKept();
 
         if (Options.LogFactory != null)
         {
             Options.Projections.AttachLogging(Options.LogFactory);
         }
 
+        _projectionRollouts = ProjectionRollouts.For(this, new ProjectionRolloutStorage(Options), rolloutLogger);
+        Options.Projections.EventStore = this;
+
         Advanced = new AdvancedOperations(this);
 
         Diagnostics = new Diagnostics(this);
 
-        _lightweightCompiledQueries = new CompiledQueryCollection(DocumentTracking.None, this);
-        _identityMapCompiledQueries = new CompiledQueryCollection(DocumentTracking.IdentityOnly, this);
-        _dirtyTrackedCompiledQueries = new CompiledQueryCollection(DocumentTracking.DirtyTracking, this);
-        _queryOnlyCompiledQueries = new CompiledQueryCollection(DocumentTracking.QueryOnly, this);
+        _compiledQueries = new CompiledQueryCollections(this);
+        ProjectionVersions = new ProjectionVersionSets(this, _projectionRollouts);
 
         warnIfAsyncDaemonIsDisabledWithAsyncProjections();
 
@@ -128,6 +135,28 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         Subject = Internal.StoreSubject.For(Options.StoreName);
     }
 
+    // marten#6420: KeepPriorVersion() without a number. The number decides which tables there are, so it has to be known
+    // before any storage is configured, and there is no asynchronous way into a constructor. Nothing is read for a store
+    // without such a projection. What goes wrong here is thrown when the store starts
+    private void findPriorVersions(ILogger logger)
+    {
+        if (!Options.Projections.All.Any(x => x.KeepsServedVersion)) return;
+
+        if (DynamicCodeBuilder.WithinCodegenCommand)
+        {
+            Options.Projections.SkipPriorVersions("The code generation command doesn't look into a database.");
+            return;
+        }
+
+        Task.Run(() => Options.Projections.FindPriorVersionsAsync(new ProjectionRolloutStorage(Options),
+            () => ((IEventStore)this).AllDatabases(), logger, CancellationToken.None), CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    ///     marten#6420: the projections that keep their prior version
+    /// </summary>
+    internal ProjectionVersionSets ProjectionVersions { get; }
+
     public ITenancy Tenancy => Options.Tenancy;
 
     public EventGraph Events => Options.EventGraph;
@@ -142,15 +171,20 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 
     public virtual void Dispose()
     {
+        // marten#6420: only does something for a store with two versions of a projection
+        Task.Run(() => _projectionRollouts.StopWatchingAsync()).Wait(TimeSpan.FromSeconds(5));
         (dataSourceFactory as IDisposable)?.SafeDispose();
         (Options.Events as IDisposable)?.SafeDispose();
         Tenancy.Dispose();
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
-        return DisposableExtensions
-            .MaybeDisposeAllAsync<object>([dataSourceFactory, Options.Events, Tenancy]);
+        // marten#6420: before the databases go, because it tells the others that this process is gone
+        await _projectionRollouts.DisposeAsync().ConfigureAwait(false);
+
+        await DisposableExtensions
+            .MaybeDisposeAllAsync<object>([dataSourceFactory, Options.Events, Tenancy]).ConfigureAwait(false);
     }
 
     public AdvancedOperations Advanced { get; }
@@ -660,6 +694,10 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 
         await database.EnsureStorageExistsAsync(typeof(IEvent)).ConfigureAwait(false);
 
+        // marten#6420: done already for a store that was started by its host
+        await ProjectionVersions.StartAsync(CancellationToken.None).ConfigureAwait(false);
+        await PriorCompositeMembers.AssertMatchAsync(this, database, CancellationToken.None).ConfigureAwait(false);
+
         return database.As<MartenDatabase>().StartProjectionDaemon(this, logger);
     }
 
@@ -670,6 +708,10 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         var database = await Tenancy.FindDatabase(id).ConfigureAwait(false);
 
         await database.EnsureStorageExistsAsync(typeof(IEvent)).ConfigureAwait(false);
+
+        // marten#6420: done already for a store that was started by its host
+        await ProjectionVersions.StartAsync(CancellationToken.None).ConfigureAwait(false);
+        await PriorCompositeMembers.AssertMatchAsync(this, database, CancellationToken.None).ConfigureAwait(false);
 
         return database.As<MartenDatabase>().StartProjectionDaemon(this, logger);
     }

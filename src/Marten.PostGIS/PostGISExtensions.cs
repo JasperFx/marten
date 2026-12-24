@@ -53,7 +53,7 @@ public static class PostGISExtensions
         SpatialType spatialType = SpatialType.Geography) where T : class
     {
         var store = (DocumentStore)session.DocumentStore;
-        var tableName = ((IReadOnlyStoreOptions)store.Options).Schema.For<T>();
+        var tableName = session.Schema.For<T>();
         var member = GetMemberInfo(spatialProperty);
         var jsonPath = member.Name;
         var pgType = spatialType == SpatialType.Geography ? "geography" : "geometry";
@@ -79,7 +79,7 @@ public static class PostGISExtensions
         SpatialType spatialType = SpatialType.Geography) where T : class
     {
         var store = (DocumentStore)session.DocumentStore;
-        var tableName = ((IReadOnlyStoreOptions)store.Options).Schema.For<T>();
+        var tableName = session.Schema.For<T>();
         var member = GetMemberInfo(spatialProperty);
         var jsonPath = member.Name;
         var pgType = spatialType == SpatialType.Geography ? "geography" : "geometry";
@@ -89,9 +89,7 @@ public static class PostGISExtensions
                   $"ST_GeomFromGeoJSON(d.data->'{jsonPath}')::{pgType}, " +
                   $"$1, $2)";
 
-        var database = session.As<QuerySession>().Database;
-        await using var conn = database.CreateConnection();
-        await conn.OpenAsync().ConfigureAwait(false);
+        await using var conn = await openConnectionAsync(session).ConfigureAwait(false);
 
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
@@ -113,7 +111,7 @@ public static class PostGISExtensions
         SpatialType spatialType = SpatialType.Geography) where T : class
     {
         var store = (DocumentStore)session.DocumentStore;
-        var tableName = ((IReadOnlyStoreOptions)store.Options).Schema.For<T>();
+        var tableName = session.Schema.For<T>();
         var member = GetMemberInfo(spatialProperty);
         var jsonPath = member.Name;
         var pgType = spatialType == SpatialType.Geography ? "geography" : "geometry";
@@ -123,9 +121,7 @@ public static class PostGISExtensions
                   $"ST_GeomFromGeoJSON(d.data->'{jsonPath}')::{pgType}, " +
                   $"$1)";
 
-        var database = session.As<QuerySession>().Database;
-        await using var conn = database.CreateConnection();
-        await conn.OpenAsync().ConfigureAwait(false);
+        await using var conn = await openConnectionAsync(session).ConfigureAwait(false);
 
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
@@ -146,7 +142,7 @@ public static class PostGISExtensions
         SpatialType spatialType = SpatialType.Geography) where T : class
     {
         var store = (DocumentStore)session.DocumentStore;
-        var tableName = ((IReadOnlyStoreOptions)store.Options).Schema.For<T>();
+        var tableName = session.Schema.For<T>();
         var member = GetMemberInfo(spatialProperty);
         var jsonPath = member.Name;
         var pgType = spatialType == SpatialType.Geography ? "geography" : "geometry";
@@ -156,9 +152,7 @@ public static class PostGISExtensions
                   $"ST_GeomFromGeoJSON(d.data->'{jsonPath}')::{pgType}, " +
                   $"$1)";
 
-        var database = session.As<QuerySession>().Database;
-        await using var conn = database.CreateConnection();
-        await conn.OpenAsync().ConfigureAwait(false);
+        await using var conn = await openConnectionAsync(session).ConfigureAwait(false);
 
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
@@ -169,6 +163,28 @@ public static class PostGISExtensions
     }
 
     #region Private helpers
+
+    /// <summary>
+    ///     marten#6420: the queries run on a connection of their own, where nothing checks that the projection versions
+    ///     the session asked for can be read already.
+    /// </summary>
+    private static async Task<NpgsqlConnection> openConnectionAsync(IQuerySession session)
+    {
+        var querySession = session.As<QuerySession>();
+        await querySession.AssertProjectionVersionsAreReadyAsync(CancellationToken.None).ConfigureAwait(false);
+
+        var conn = querySession.Database.CreateConnection();
+        try
+        {
+            await conn.OpenAsync().ConfigureAwait(false);
+            return conn;
+        }
+        catch
+        {
+            await conn.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
 
     /// <summary>
     ///     #5731: every spatial query used to read the jsonb column as a .NET string, encode that back
@@ -194,9 +210,7 @@ public static class PostGISExtensions
         IQuerySession session, DocumentStore store, string sql,
         Point point, int limit) where T : class
     {
-        var database = session.As<QuerySession>().Database;
-        await using var conn = database.CreateConnection();
-        await conn.OpenAsync().ConfigureAwait(false);
+        await using var conn = await openConnectionAsync(session).ConfigureAwait(false);
 
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;

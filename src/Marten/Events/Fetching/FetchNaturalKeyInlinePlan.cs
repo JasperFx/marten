@@ -28,7 +28,7 @@ internal class FetchNaturalKeyInlinePlan<TDoc, TNaturalKey, TId>: FetchNaturalKe
     where TDoc : class where TNaturalKey : notnull where TId : notnull
 {
     public FetchNaturalKeyInlinePlan(EventGraph events, NaturalKeyDefinition naturalKey,
-        NaturalKeyQueryBuilder lookup): base(events, naturalKey, lookup)
+        NaturalKeyQueryBuilder lookup): base(events, naturalKey, lookup, true)
     {
     }
 
@@ -37,8 +37,6 @@ internal class FetchNaturalKeyInlinePlan<TDoc, TNaturalKey, TId>: FetchNaturalKe
     // The document itself goes into the identity map through the IdentityOnly storage, as for
     // FetchInlinedPlan, rather than the stream.
     protected override bool RemembersStreamInIdentityMap => false;
-
-    protected override bool UsesWriteCache => true;
 
     // An Inline snapshot is always exactly at the stream head, so a cached one has to be too
     protected override bool cachedSnapshotFits(long cachedVersion, long streamVersion) =>

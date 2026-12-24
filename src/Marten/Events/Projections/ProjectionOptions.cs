@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using ImTools;
 using JasperFx;
 using JasperFx.Core;
@@ -11,6 +13,7 @@ using JasperFx.Events.Aggregation;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Subscriptions;
+using Marten.Internal;
 using Marten.Events.Aggregation;
 using Marten.Events.Fetching;
 using Marten.Internal.OpenTelemetry;
@@ -33,6 +36,11 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     private readonly StoreOptions _options;
 
     /// <summary>
+    ///     #6420: whether the rollout state of any projection or subscription of this store is ever stored.
+    /// </summary>
+    internal bool UsesRollouts => HasAnyWaitingForRelease() || KeepsAnyPriorVersion();
+
+    /// <summary>
     ///     Register session listeners that will ONLY be applied within the asynchronous daemon updates.
     /// </summary>
     public readonly List<IChangeListener> AsyncListeners = new();
@@ -49,6 +57,32 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         // skip back. JasperFx's own default stays skip, so this is Marten's choice, not the library's.
         Errors.ApplyErrors = ProjectionErrorAction.Park;
         Errors.SerializationErrors = ProjectionErrorAction.Park;
+    }
+
+    /// <summary>
+    ///     The store these projections run in. Null until the <see cref="DocumentStore" /> is built.
+    /// </summary>
+    internal IEventStore<IDocumentOperations, IQuerySession>? EventStore { get; set; }
+
+    /// <summary>
+    ///     #6420: every async shard except those of versions that wait for their release, as far as this process has
+    ///     seen. This, not <c>AllShards()</c>, is what runs and what can be waited for.
+    /// </summary>
+    internal IReadOnlyList<AsyncShard<IDocumentOperations, IQuerySession>> StartableShards()
+        => EventStore?.StartableShards() ?? AllShards();
+
+    /// <summary>
+    ///     <see cref="StartableShards" />, including what another process has released in the meantime.
+    /// </summary>
+    internal async Task<IReadOnlyList<AsyncShard<IDocumentOperations, IQuerySession>>> FetchStartableShardsAsync(
+        CancellationToken token)
+    {
+        if (EventStore?.ProjectionRollouts is { } rollouts)
+        {
+            await rollouts.RefreshAsync(token).ConfigureAwait(false);
+        }
+
+        return StartableShards();
     }
 
     /// <summary>
@@ -243,6 +277,8 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
 
     internal static Assembly[] CachedLoadedAssemblies =>
         _cachedLoadedAssemblies ??= AppDomain.CurrentDomain.GetAssemblies();
+
+    protected override bool CanKeepPriorVersions => true;
 
     protected override void onAddProjection(object projection)
     {
@@ -637,6 +673,228 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
             throw new InvalidProjectionException(messages);
         }
     }
+
+    /// <summary>
+    /// marten#6420: the projections that keep their prior version.
+    /// </summary>
+    internal IEnumerable<KeptProjection> KeptProjections()
+    {
+        foreach (var source in All)
+        {
+            if (source.PriorVersion is not { } prior) continue;
+
+            if (source is CompositeProjection composite)
+            {
+                var members = composite.AllProjections().Concat(composite.PriorProjections()).Distinct().ToArray();
+                yield return new KeptProjection(source.Name, source.Version, prior,
+                    members.SelectMany(DocumentTypesOf).Distinct().ToArray())
+                {
+                    MemberNames = members.Select(x => x.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+                };
+            }
+            else
+            {
+                yield return new KeptProjection(source.Name, source.Version, prior, DocumentTypesOf(source).ToArray());
+            }
+        }
+    }
+
+    internal static IEnumerable<Type> DocumentTypesOf(IProjectionSource<IDocumentOperations, IQuerySession> source) =>
+        source is IAggregateProjection aggregate && aggregate.AggregateType != typeof(void)
+            ? [aggregate.AggregateType]
+            : source.PublishedTypes();
+
+    /// <summary>
+    ///     marten#6420: what a mapping of a document that is written by a projection is about
+    /// </summary>
+    /// <param name="Projection">Null for a document that no aggregate projection writes</param>
+    /// <param name="Version">The version of the projection</param>
+    /// <param name="HasVersionInTableName"></param>
+    /// <param name="TableOf">
+    ///     For a document of the prior version of a composite that has another document type in its place now: that type
+    /// </param>
+    internal readonly record struct ProjectedVersion(IProjectionSource<IDocumentOperations, IQuerySession>? Projection,
+        uint Version, bool HasVersionInTableName, Type? TableOf = null);
+
+    /// <summary>
+    ///     marten#6420: the projection, and the version of it, that a mapping has the table of
+    /// </summary>
+    internal ProjectedVersion VersionFor(DocumentMapping mapping)
+    {
+        var documentType = mapping.DocumentType;
+        if (FindKeptDocument(documentType) is { } kept)
+        {
+            var isNew = kept.Prior == null || mapping.StoreOptions.Storage.IsBuildingNewVersionOf(documentType);
+            var projection = isNew ? kept.Current : kept.Prior;
+            var version = isNew ? kept.Version : kept.PriorVersion;
+
+            return new ProjectedVersion(projection, version,
+                isAggregateOf(projection, documentType)
+                    ? version > 1
+                    : (kept.Registration as CompositeProjection)?.HasOwnTableFor(documentType, version) == true,
+                kept.Current == null && kept.Replacement is IAggregateProjection replacement &&
+                replacement.AggregateType != typeof(void)
+                    ? replacement.AggregateType
+                    : null);
+        }
+
+        if (TryFindAggregate(documentType, out var aggregate))
+        {
+            return new ProjectedVersion(aggregate as IProjectionSource<IDocumentOperations, IQuerySession>,
+                aggregate.Version, aggregate.Version > 1);
+        }
+
+        foreach (var composite in All.OfType<CompositeProjection>())
+        {
+            if (composite.HasOwnTableFor(documentType, composite.Version))
+            {
+                return new ProjectedVersion(null, composite.Version, true);
+            }
+        }
+
+        return default;
+    }
+
+    private static bool isAggregateOf(IProjectionSource<IDocumentOperations, IQuerySession>? projection,
+        Type documentType) => projection is IAggregateProjection aggregate && aggregate.AggregateType == documentType;
+
+    /// <summary>
+    ///     marten#6420: a prior version needs tables that Marten manages, next to the ones of the new version
+    /// </summary>
+    internal void AssertPriorVersionsCanBeKept()
+    {
+        var messages = new List<string>();
+        foreach (var kept in KeptProjections())
+        {
+            var subject = $"Projection '{kept.Name}' keeps prior version {kept.PriorVersion}, but";
+
+            messages.AddRange(kept.DocumentTypes
+                .Where(x => _options.CustomProjectionStorageProviders.ContainsKey(x))
+                .Select(x =>
+                    $"{subject} {x.FullNameInCode()} is stored outside of the document tables of Marten. KeepPriorVersion() is not supported there."));
+
+            // The mapping of a document that is asked for before its projection is registered has one table, and both
+            // versions would write to it
+            messages.AddRange(kept.DocumentTypes
+                .Where(x => _options.Storage.IsMappedWithoutVersions(x))
+                .Select(x =>
+                    $"{subject} the storage of {x.FullNameInCode()} was configured before the projection was registered, so it has no table for version {kept.Version}. Register the projection first."));
+        }
+
+        foreach (var composite in All.OfType<CompositeProjection>().Where(x => x.PriorVersion.HasValue || x.KeepsServedVersion))
+        {
+            messages.AddRange(findSharedStorage(composite));
+        }
+
+        // Without a number there may be nothing to keep yet, or nothing in this environment. What would be refused as soon as
+        // the version is raised is refused now, everywhere, and not for the first time in production
+        foreach (var source in All.Where(x => x is { KeepsServedVersion: true, PriorVersion: null }))
+        {
+            var members = source is CompositeProjection composite ? composite.AllProjections() : [source];
+            messages.AddRange(members.SelectMany(DocumentTypesOf).Distinct()
+                .Where(x => _options.CustomProjectionStorageProviders.ContainsKey(x))
+                .Select(x =>
+                    $"Projection '{source.Name}' keeps its prior version, but {x.FullNameInCode()} is stored outside of the document tables of Marten. KeepPriorVersion() is not supported there."));
+        }
+
+        if (messages.Count > 0) throw new InvalidProjectionException(messages.ToArray());
+    }
+
+    // The documents of an aggregate have a table for each version. Whatever else a member writes is only separate when
+    // the configuration says so, and otherwise the version that is built would write over the version that is served.
+    private static IEnumerable<string> findSharedStorage(CompositeProjection composite)
+    {
+        var current = composite.AllProjections();
+        if (composite.PriorVersion is { } priorVersion)
+        {
+            var subject = $"Composite projection '{composite.Name}' keeps prior version {priorVersion}, but both versions";
+            var difference = composite.KeepsServedVersion
+                ? $"UpToVersion({priorVersion}, prior => prior.Replace<...>(...))"
+                : $"KeepPriorVersion({priorVersion}, prior => prior.Replace<...>(...))";
+            var prior = composite.PriorProjections();
+
+            foreach (var documentType in documentsBesidesAggregates(current).Intersect(documentsBesidesAggregates(prior)))
+            {
+                if (composite.HasOwnTableFor(documentType, composite.Version)) continue;
+
+                yield return composite.IsVersioned(documentType)
+                    ? $"{subject} would write {documentType.FullNameInCode()} to the same table, because VersionDocument<{documentType.NameInCode()}>() says that a table for each version starts later than version {composite.Version}."
+                    : $"{subject} would write {documentType.FullNameInCode()} to the same table, because it is not the document of an aggregate projection. Give it a table for each version from now on with VersionDocument<{documentType.NameInCode()}>({composite.Version}) on the composite, and keep that in the configuration.";
+            }
+
+            foreach (var table in tablesOf(current).Intersect(tablesOf(prior), StringComparer.OrdinalIgnoreCase))
+            {
+                yield return
+                    $"{subject} would write to the table {table}. Give the projection of version {composite.Version} another table, and use {difference} for the projection with the table of version {priorVersion}.";
+            }
+
+            foreach (var member in current.Where(x => writesUnknown(x) && prior.Any(other => runsTheSame(x, other))))
+            {
+                yield return
+                    $"{subject} would run '{member.Name}', and that does not say what it writes. Both versions may write to the same place. Declare its document types, with RegisterPublishedType() or with Options.DeleteViewTypeOnTeardown(), or use {difference} to say what the prior version runs instead.";
+            }
+
+            yield break;
+        }
+
+        // There is nothing to keep yet, or nothing in this environment. What the version before this one or the one after it
+        // could not have next to it is refused now, everywhere, and not for the first time where that matters
+        foreach (var documentType in documentsBesidesAggregates(current).Where(x => !composite.HasOwnTableFor(x, composite.Version + 1)))
+        {
+            yield return
+                $"Composite projection '{composite.Name}' keeps its prior version when there is one, but both versions would write {documentType.FullNameInCode()} to the same table, because it is not the document of an aggregate projection. Give it a table for each version with VersionDocument<{documentType.NameInCode()}>({composite.Version + 1}) on the composite, or {composite.Version} if this release raises the version, and keep that in the configuration.";
+        }
+
+        if (composite.Version == 1) yield break;
+
+        var before = composite.PriorProjectionsOf(composite.Version - 1);
+        foreach (var member in current.Where(x => before.Any(other => ReferenceEquals(x, other)) &&
+                                                  (TablesOf(x).Any() || writesUnknown(x))))
+        {
+            yield return
+                $"Composite projection '{composite.Name}' keeps its prior version when there is one, but both versions would run '{member.Name}', and Marten can't give what it writes a table for each version. Give the table another name in version {composite.Version}, and use UpToVersion({composite.Version - 1}, prior => prior.Replace<...>(...)) for the projection with the table before that.";
+        }
+    }
+
+    private static IEnumerable<Type> documentsBesidesAggregates(
+        IEnumerable<IProjectionSource<IDocumentOperations, IQuerySession>> members) =>
+        members.SelectMany(member => member.PublishedTypes().Concat(member.Options.StorageTypes)
+            .Where(x => !isAggregateOf(member, x))).Distinct();
+
+    private static IEnumerable<string> tablesOf(
+        IEnumerable<IProjectionSource<IDocumentOperations, IQuerySession>> members) =>
+        members.SelectMany(TablesOf);
+
+    /// <summary>
+    ///     The tables besides those of documents that a projection has of its own
+    /// </summary>
+    internal static IEnumerable<string> TablesOf(IProjectionSource<IDocumentOperations, IQuerySession> member) =>
+        schemaObjectsOf(member).OfType<Weasel.Core.ITable>().Select(x => x.Identifier.QualifiedName);
+
+    private static IEnumerable<Weasel.Core.ISchemaObject> schemaObjectsOf(
+        IProjectionSource<IDocumentOperations, IQuerySession> member) => member switch
+    {
+        Flattened.FlatTableProjection flat => [flat.Table],
+        EventProjection events => events.SchemaObjects,
+        _ => []
+    };
+
+    private static bool writesUnknown(IProjectionSource<IDocumentOperations, IQuerySession> member) =>
+        !(member is IAggregateProjection aggregate && aggregate.AggregateType != typeof(void)) &&
+        !member.PublishedTypes().Any() && member.Options.StorageTypes.Count == 0 && !schemaObjectsOf(member).Any();
+
+    private static bool runsTheSame(IProjectionSource<IDocumentOperations, IQuerySession> one,
+        IProjectionSource<IDocumentOperations, IQuerySession> other) =>
+        ReferenceEquals(one, other) || one.Name == other.Name && one.ImplementationType == other.ImplementationType;
+
+    /// <summary>
+    ///     The aggregator for a session with these providers: of the version that is served, or of the new version when
+    ///     the session uses that one.
+    /// </summary>
+    internal IAggregator<T, IQuerySession> AggregatorFor<T>(IProviderGraph providers) where T : class =>
+        providers is NewProjectionVersionProviders newVersion && newVersion.Uses(typeof(T))
+            ? NewVersionAggregatorFor<T>()
+            : AggregatorFor<T>();
 
     /// <summary>
     /// #6186: <c>SubscribeFromPriorVersionMark()</c> starts a new projection version where the prior version left

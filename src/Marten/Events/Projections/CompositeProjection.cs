@@ -43,11 +43,78 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
     {
         _services = services;
 
-        foreach (var source in AllProjections().OfType<ICompositeProjectionServiceSource>())
+        // marten#6420: a member that only the prior version has needs them too
+        foreach (var source in AllProjections().Concat(PriorProjections()).Concat(DescribedPriorProjections()).Distinct()
+                     .OfType<ICompositeProjectionServiceSource>())
         {
             source.AttachServiceProvider(services);
         }
     }
+
+    /// <summary>
+    ///     marten#6420: keep running <paramref name="version" /> of this composite next to the current version, and keep
+    ///     serving readers from it while the current version is built. Remove this call in a later deployment, once the
+    ///     current version has caught up.
+    /// </summary>
+    /// <remarks>
+    ///     Every member runs in both versions, with document tables and progression of its own in each. The members of a
+    ///     later stage only see what the stages before it produced in the same version. The prior version performs the
+    ///     side effects of all members, and the current version builds silently.
+    /// </remarks>
+    /// <param name="version">The version that is being served, lower than the current one</param>
+    /// <param name="configure">
+    ///     What is different about the members of the prior version. A member that is not mentioned runs the same code in
+    ///     both versions.
+    /// </param>
+    public void KeepPriorVersion(uint version, Action<PriorCompositeVersion>? configure = null)
+    {
+        var prior = new PriorCompositeVersion(_options, () => _services);
+        configure?.Invoke(prior);
+        keepPriorVersion(version, prior);
+    }
+
+    /// <summary>
+    ///     marten#6420: the members of this composite changed after <paramref name="version" />. It says what was different in
+    ///     that version and in every version before it, so one release fits environments that serve different versions. Use it
+    ///     once for each version after which something changed, and remove it when nothing serves that version anymore.
+    /// </summary>
+    /// <remarks>
+    ///     It is about the members as they were in the version right after it. It only matters while a prior version is kept,
+    ///     see <see cref="CompositeProjection{TOperations,TQuerySession}.KeepPriorVersion()" />.
+    /// </remarks>
+    /// <param name="version">The last version with these differences</param>
+    /// <param name="configure">What was different about the members</param>
+    public void UpToVersion(uint version, Action<PriorCompositeVersion> configure)
+    {
+        var prior = new PriorCompositeVersion(_options, () => _services);
+        configure(prior);
+        upToVersion(version, prior);
+    }
+
+    private readonly Dictionary<Type, uint> _versionedDocuments = new();
+
+    /// <summary>
+    ///     Give the documents of a member that is not an aggregate, like an event projection, a table for each version of
+    ///     this composite. The table of version 5 is <c>mt_doc_[document]_5</c>, as it is for an aggregate.
+    /// </summary>
+    /// <remarks>
+    ///     This is needed to use <see cref="KeepPriorVersion" /> with such a member, because both versions would write to
+    ///     the same table without it. It has to stay in the configuration afterwards.
+    /// </remarks>
+    /// <param name="sinceVersion">
+    ///     The first version of this composite with a table of its own. Every version before that has the table without a
+    ///     version in its name.
+    /// </param>
+    /// <typeparam name="T">The document type that the member writes</typeparam>
+    public void VersionDocument<T>(uint sinceVersion) where T : notnull => _versionedDocuments[typeof(T)] = sinceVersion;
+
+    /// <summary>
+    ///     marten#6420: whether the table of a document that is not an aggregate has the version in its name
+    /// </summary>
+    internal bool HasOwnTableFor(Type documentType, uint version) =>
+        _versionedDocuments.TryGetValue(documentType, out var since) && version >= since;
+
+    internal bool IsVersioned(Type documentType) => _versionedDocuments.ContainsKey(documentType);
 
     /// <summary>
     /// Add a snapshot (self-aggregating) projection to this composite.
@@ -71,8 +138,19 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
         // Make sure there's a DocumentMapping for the aggregate
         var expression = _options.Schema.For<T>();
 
+        // Found out once: a mapping applies the policies, and those ask this composite for its prior version
         var identityType = new DocumentMapping(typeof(T), _options).IdType;
+        StageFor(stageNumber).Add(SnapshotOf<T>(identityType), () => SnapshotOf<T>(identityType));
 
+        return expression;
+    }
+
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "Uses Type.MakeGenericType / Activator.CreateInstance. See Snapshot<T>().")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "Document types are preserved at the projection registration boundary. See Snapshot<T>().")]
+    internal static IProjectionSource<IDocumentOperations, IQuerySession> SnapshotOf<T>(Type identityType)
+    {
         // jasperfx#1420: an [AggregateByTag] document is a single-tag projection over its identity member
         var source = AggregateByTagProjections.FindAttribute(typeof(T)) is { } byTag
             ? AggregateByTagProjections.Build(typeof(T), byTag.TagType, identityType)
@@ -81,9 +159,7 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
 
         source.AssembleAndAssertValidity();
 
-        StageFor(stageNumber).Add((IProjectionSource<IDocumentOperations, IQuerySession>)source);
-
-        return expression;
+        return (IProjectionSource<IDocumentOperations, IQuerySession>)source;
     }
 
     /// <summary>
@@ -137,7 +213,15 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
     /// <typeparam name="T"></typeparam>
     public void Add<T>(int stageNumber = 1) where T : IProjectionSource<IDocumentOperations, IQuerySession>, new()
     {
-        Add(new T(), stageNumber);
+        // marten#6420: the prior version that is kept gets an instance of its own
+        StageFor(stageNumber).Add(create(), create);
+
+        static IProjectionSource<IDocumentOperations, IQuerySession> create()
+        {
+            var projection = new T();
+            if (projection is ProjectionBase b) b.AssembleAndAssertValidity();
+            return projection;
+        }
     }
 
     /// <summary>
@@ -153,14 +237,14 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
     public void AddProjectionWithServices<TProjection>(ServiceLifetime lifetime = ServiceLifetime.Scoped,
         int stageNumber = 1, Action<ProjectionBase>? configure = null) where TProjection : class, IMartenRegistrable
     {
-        var source = new CompositeProjectionWithServicesSource<TProjection>(lifetime, configure);
+        StageFor(stageNumber).Add(create(false), () => create(true));
 
-        if (_services != null)
+        CompositeProjectionWithServicesSource<TProjection> create(bool forPriorVersion)
         {
-            source.AttachServiceProvider(_services);
+            var source = new CompositeProjectionWithServicesSource<TProjection>(lifetime, configure, forPriorVersion);
+            if (_services != null) source.AttachServiceProvider(_services);
+            return source;
         }
-
-        StageFor(stageNumber).Add(source);
     }
 }
 
@@ -172,6 +256,7 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
     ISubscriptionFactory<IDocumentOperations, IQuerySession>,
     IAggregateProjection,
     IMartenAggregateProjection,
+    ICompositeMember,
     ICompositeProjectionServiceSource where TProjection : class, IMartenRegistrable
 {
     private readonly Type? _aggregateType;
@@ -182,9 +267,18 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
     private IProjectionSource<IDocumentOperations, IQuerySession>? _inner;
     private object? _innerLock;
     private IServiceProvider? _services;
+    private readonly bool _forPriorVersion;
 
-    public CompositeProjectionWithServicesSource(ServiceLifetime lifetime, Action<ProjectionBase>? configure)
+    /// <param name="lifetime"></param>
+    /// <param name="configure"></param>
+    /// <param name="forPriorVersion">
+    ///     marten#6420: this runs in the prior version that a composite keeps, so it does not share a singleton with the
+    ///     member of the current version
+    /// </param>
+    public CompositeProjectionWithServicesSource(ServiceLifetime lifetime, Action<ProjectionBase>? configure,
+        bool forPriorVersion = false)
     {
+        _forPriorVersion = forPriorVersion;
         _lifetime = lifetime;
         _configure = configure;
         Lifecycle = ProjectionLifecycle.Async;
@@ -206,6 +300,8 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
             RegisterPublishedType(aggregateType);
         }
     }
+
+    Type ICompositeMember.ProjectionType => typeof(TProjection);
 
     public SubscriptionType Type => Source.Type;
     public ShardName[] ShardNames() => Source.ShardNames();
@@ -256,7 +352,7 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
 
         if (_lifetime == ServiceLifetime.Singleton)
         {
-            source = buildSingletonSource(services);
+            source = asSource(_forPriorVersion ? createForPriorVersion(services) : findSingleton(services));
         }
         else if (typeof(TProjection).CanBeCastTo<IProjection>() &&
                  !typeof(TProjection).CanBeCastTo<IProjectionSource<IDocumentOperations, IQuerySession>>())
@@ -304,11 +400,25 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
         return source;
     }
 
-    private static IProjectionSource<IDocumentOperations, IQuerySession> buildSingletonSource(IServiceProvider services)
-    {
-        var projection = services.GetService<TProjection>() ??
-                         ActivatorUtilities.CreateInstance<TProjection>(services);
+    private static TProjection findSingleton(IServiceProvider services) =>
+        services.GetService<TProjection>() ?? ActivatorUtilities.CreateInstance<TProjection>(services);
 
+    // What a singleton remembers of the documents of one version must not end up in the other version
+    private static TProjection createForPriorVersion(IServiceProvider services)
+    {
+        try
+        {
+            return ActivatorUtilities.CreateInstance<TProjection>(services);
+        }
+        catch (InvalidOperationException e)
+        {
+            throw new InvalidProjectionException(
+                $"{typeof(TProjection).FullNameInCode()} is a singleton in a composite projection that keeps its prior version. That version needs an instance of its own, and the container cannot create one: {e.Message} Register the projection as Scoped, or give the prior version its own instance with KeepPriorVersion(version, prior => prior.Replace<{typeof(TProjection).NameInCode()}>(...)).");
+        }
+    }
+
+    private static IProjectionSource<IDocumentOperations, IQuerySession> asSource(TProjection projection)
+    {
         if (projection is IProjection martenProjection &&
             projection is not IProjectionSource<IDocumentOperations, IQuerySession>)
         {
