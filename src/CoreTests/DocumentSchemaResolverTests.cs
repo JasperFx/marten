@@ -23,7 +23,7 @@ public class DocumentSchemaResolverTests : OneOffConfigurationsContext
         }, false);
 
         #region sample_document_schema_resolver_resolve_schemas
-        var schema = theSession.DocumentStore.Options.Schema;
+        var schema = theSession.Schema;
 
         schema.DatabaseSchemaName.ShouldBe("public");
         schema.EventsSchemaName.ShouldBe("public");
@@ -92,7 +92,7 @@ public class DocumentSchemaResolverTests : OneOffConfigurationsContext
         }, false);
 
         #region sample_document_schema_resolver_resolve_documents
-        var schema = theSession.DocumentStore.Options.Schema;
+        var schema = theSession.Schema;
 
         schema.For<Account>().ShouldBe("public.mt_doc_account");
         schema.For<Company>().ShouldBe("public.mt_doc_company");

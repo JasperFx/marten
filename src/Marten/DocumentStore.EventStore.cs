@@ -261,18 +261,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         foreach (var name in names)
         {
-            if (sequenceFloor.Value == 0)
-            {
-                session.QueueSqlCommand($"delete from {Options.EventGraph.ProgressionTable} where name = ?",
-                    name.Identity);
-            }
-            else
-            {
-                session.QueueSqlCommand(
-                    // #4981: keep last_updated in step with the rewound progress on the update branch
-                $"insert into {Options.EventGraph.ProgressionTable} (name, last_seq_id) values (?, ?) on conflict (name) do update set last_seq_id = ?, last_updated = transaction_timestamp()",
-                    name.Identity, sequenceFloor, sequenceFloor);
-            }
+            await queueRewindAsync(session, name, sequenceFloor!.Value, token).ConfigureAwait(false);
         }
 
         // marten#6003: an identity parked above the new floor parks again when the shard gets there, and the slice
@@ -303,6 +292,38 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         await session.SaveChangesAsync(token).ConfigureAwait(false);
     }
 
+    // marten#6420: a shard whose side effects are handed over between versions keeps its row, because that is where the
+    // version that has them is stored
+    private async Task queueRewindAsync(IDocumentSession session, ShardName name, long floor, CancellationToken token)
+    {
+        var table = Options.EventGraph.ProgressionTable;
+        var isHandedOver = await _projectionRollouts.HandsOverSideEffectsAsync(name, token).ConfigureAwait(false);
+        if (isHandedOver)
+        {
+            session.QueueSqlCommand(
+                $"update {table} set last_seq_id = ?, side_effect_position = ?, side_effect_epoch = side_effect_epoch + 1, last_updated = transaction_timestamp() where name = ? and side_effect_epoch is not null",
+                floor, floor, name.Identity);
+        }
+
+        if (floor == 0)
+        {
+            session.QueueSqlCommand(
+                $"delete from {table} where name = ?{(isHandedOver ? " and side_effect_epoch is null" : "")}",
+                name.Identity);
+        }
+        else
+        {
+            // #4981: keep last_updated in step with the rewound progress on the update branch
+            session.QueueSqlCommand(
+                $"insert into {table} as stored (name, last_seq_id) values (?, ?) on conflict (name) do update set last_seq_id = ?, last_updated = transaction_timestamp(){(isHandedOver ? " where stored.side_effect_epoch is null" : "")}",
+                name.Identity, floor, floor);
+        }
+    }
+
+    private async Task queueProgressDeletionAsync(IDocumentSession session, ShardName name, CancellationToken token)
+        => session.QueueOperation(new DeleteProjectionProgress(Events, name.Identity,
+            await _projectionRollouts.HandsOverSideEffectsAsync(name, token).ConfigureAwait(false)));
+
     // A tenant agent's identity on a tenant-partitioned store, when its base shard is registered. Exact
     // store-global identities are matched first by the caller, mirroring the daemon's StartAgentAsync.
     private ShardName? findTenantShard(string identity)
@@ -323,16 +344,15 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         if (sequenceFloor > 0)
         {
-            session.QueueSqlCommand(
-                // #4981: keep last_updated in step with the rewound progress on the update branch
-                $"insert into {Options.EventGraph.ProgressionTable} (name, last_seq_id) values (?, ?) on conflict (name) do update set last_seq_id = ?, last_updated = transaction_timestamp()",
-                shardName, sequenceFloor, sequenceFloor);
+            if (!ShardName.TryParse(shardName, out var parsed) || parsed == null)
+            {
+                throw new ArgumentOutOfRangeException(nameof(shardName), $"'{shardName}' is not a shard name");
+            }
+
+            await queueRewindAsync(session, parsed, sequenceFloor, token).ConfigureAwait(false);
 
             // marten#6003: as RewindSubscriptionProgressAsync
-            if (ShardName.TryParse(shardName, out var parsed) && parsed != null)
-            {
-                queueParkedRewind(session, parsed, sequenceFloor);
-            }
+            queueParkedRewind(session, parsed, sequenceFloor);
         }
 
         await session.SaveChangesAsync(token).ConfigureAwait(false);
@@ -342,6 +362,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
     {
         var sessionOptions = SessionOptions.ForDatabase((IMartenDatabase)database);
         sessionOptions.AllowAnyTenant = true;
+        // marten#6420: a rebuild is of the version the code moves to. The prior version keeps serving its documents
+        sessionOptions.VersionSet = ProjectionVersions.ForRebuild(subscriptionName);
         await using var session = LightweightSession(sessionOptions);
 
         var source = Options.Projections.All.FirstOrDefault(x => x.Name.EqualsIgnoreCase(subscriptionName));
@@ -355,18 +377,18 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         {
             foreach (var leafSource in composite.AllProjections())
             {
-                teardownProjectionStorage(leafSource, session);
+                await teardownProjectionStorageAsync(leafSource, session, token).ConfigureAwait(false);
             }
 
             // #5175: the parent composite goes through the SAME teardown as any other source rather
             // than only having its progression rows dropped. Previously its own AsyncOptions were
             // never consulted at all, so `composite.Options.DeleteViewTypeOnTeardown<T>()` and
             // `composite.Options.TeardownDataOnRebuild = false` were silent no-ops.
-            teardownProjectionStorage(composite, session);
+            await teardownProjectionStorageAsync(composite, session, token).ConfigureAwait(false);
         }
         else
         {
-            teardownProjectionStorage(source, session);
+            await teardownProjectionStorageAsync(source, session, token).ConfigureAwait(false);
         }
 
         await session.SaveChangesAsync(token).ConfigureAwait(false);
@@ -387,7 +409,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         foreach (var agent in source.Shards())
         {
-            session.QueueOperation(new DeleteProjectionProgress(Events, agent.Name.Identity));
+            await queueProgressDeletionAsync(session, agent.Name, token).ConfigureAwait(false);
         }
 
         await session.SaveChangesAsync(token).ConfigureAwait(false);
@@ -428,6 +450,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         var sessionOptions = SessionOptions.ForDatabase((IMartenDatabase)database);
         sessionOptions.AllowAnyTenant = true;
+        // marten#6420: a rebuild is of the version the code moves to. The prior version keeps serving its documents
+        sessionOptions.VersionSet = ProjectionVersions.ForRebuild(subscriptionName);
         await using var session = LightweightSession(sessionOptions);
 
         var source = Options.Projections.All.FirstOrDefault(x => x.Name.EqualsIgnoreCase(subscriptionName));
@@ -466,16 +490,25 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             // Compose the per-tenant ShardName so its Identity carries the
             // trailing :tenantId — that's the row this DELETE targets.
             var tenantShardName = ShardName.Compose(agent.Name.Name, agent.Name.ShardKey, tenantId, agent.Name.Version);
-            session.QueueOperation(new DeleteProjectionProgress(Events, tenantShardName.Identity));
+            await queueProgressDeletionAsync(session, tenantShardName, token).ConfigureAwait(false);
         }
 
         // marten#6003: the tenant's parked identities and slice index rows for this projection, as the store-global
         // teardown clears them for every tenant
         foreach (var leaf in progressed)
         {
-            session.QueueSqlCommand(
-                $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and tenant_id = ?",
-                leaf.Name, tenantId);
+            if (!ProjectionVersions.IsKept(leaf.Name))
+            {
+                session.QueueSqlCommand(
+                    $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and tenant_id = ?",
+                    leaf.Name, tenantId);
+            }
+            else
+            {
+                session.QueueSqlCommand(
+                    $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and projection_version = ? and tenant_id = ?",
+                    leaf.Name, (int)leaf.Version, tenantId);
+            }
 
             if (sliceIndexTableFor(leaf.Name, leaf.Version) is { } sliceIndex)
             {
@@ -541,7 +574,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         }
     }
 
-    private void teardownProjectionStorage(IProjectionSource<IDocumentOperations, IQuerySession> source, IDocumentSession session)
+    private async Task teardownProjectionStorageAsync(IProjectionSource<IDocumentOperations, IQuerySession> source,
+        IDocumentSession session, CancellationToken token)
     {
         if (source.Options.TeardownDataOnRebuild)
         {
@@ -550,7 +584,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         foreach (var agent in source.Shards())
         {
-            session.QueueOperation(new DeleteProjectionProgress(Events, agent.Name.Identity));
+            await queueProgressDeletionAsync(session, agent.Name, token).ConfigureAwait(false);
         }
 
         // Rewind previous DeadLetterEvents because you're going to replay them all anyway
@@ -558,9 +592,20 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         // marten#6003: a rebuild re-folds every identity, so nothing stays parked, and it writes the slice index
         // again from its start
-        session.QueueSqlCommand(
-            $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ?",
-            source.Name);
+        // marten#6420: the prior version that is kept is not rebuilt, so what it parked stays parked
+        var keepsPriorVersion = ProjectionVersions.IsKept(source.Name);
+        if (keepsPriorVersion)
+        {
+            session.QueueSqlCommand(
+                $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and projection_version = ?",
+                source.Name, (int)source.Version);
+        }
+        else
+        {
+            session.QueueSqlCommand(
+                $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ?",
+                source.Name);
+        }
 
         if (sliceIndexTableFor(source.Name, source.Version) is { } sliceIndex)
         {
@@ -571,7 +616,10 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         // auto-registered NaturalKeyProjection on the inline-append path. Teardown of the parent
         // projection must also wipe the natural-key table so the rebuild path repopulates it from
         // scratch (the rebuild itself re-emits the upserts via StartProjectionBatchAsync).
-        if (source is IAggregateProjection aggregateSource && aggregateSource.NaturalKeyDefinition != null)
+        // marten#6420: that table has no version, and a prior version that is kept is found through it meanwhile. The
+        // rebuild writes the same rows over it.
+        if (!keepsPriorVersion &&
+            source is IAggregateProjection aggregateSource && aggregateSource.NaturalKeyDefinition != null)
         {
             var naturalKeyTable =
                 $"{Events.DatabaseSchemaName}.mt_natural_key_{aggregateSource.NaturalKeyDefinition.AggregateType.Name.ToLowerInvariant()}";
@@ -600,6 +648,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             sessionOptions.Tracking = DocumentTracking.None;
         }
 
+        sessionOptions.VersionSet = ProjectionVersions.ForShard(range.ShardName);
+
         var session = (DocumentSessionBase)OpenSession(sessionOptions);
 
         // #4685: pass the actual execution mode through. This used to hardcode
@@ -608,7 +658,9 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         // continuous batch masquerading as Rebuild would wrongly opt into it.
         var batch = new ProjectionUpdateBatch(Options.Projections, session, mode, token)
         {
-            ShouldApplyListeners = mode == ShardExecutionMode.Continuous && range.Events.Any()
+            // marten#6420: a listener may publish something, and only one of two versions does that
+            ShouldApplyListeners = mode == ShardExecutionMode.Continuous && range.Events.Any() &&
+                                   !range.IsSilent()
         };
 
         if (mode == ShardExecutionMode.Continuous)
@@ -782,6 +834,19 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         return LightweightSession(SessionOptions.ForDatabase(tenantId, (IMartenDatabase)database));
     }
 
+    // marten#6420: the documents of the version the shard builds
+    IDocumentOperations IEventStore<IDocumentOperations, IQuerySession>.OpenSession(IEventDatabase database,
+        string? tenantId, ShardName shardName)
+    {
+        var sessionOptions = tenantId == null
+            ? SessionOptions.ForDatabase((IMartenDatabase)database)
+            : SessionOptions.ForDatabase(tenantId, (IMartenDatabase)database);
+
+        sessionOptions.VersionSet = ProjectionVersions.ForShard(shardName);
+
+        return LightweightSession(sessionOptions);
+    }
+
     ErrorHandlingOptions IEventStore<IDocumentOperations, IQuerySession>.ErrorHandlingOptions(ShardExecutionMode mode)
     {
         return mode == ShardExecutionMode.Rebuild ? Options.Projections.RebuildErrors : Options.Projections.Errors;
@@ -819,6 +884,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         await session.ExecuteBatchAsync(batch, token).ConfigureAwait(false);
     }
 
+    ProjectionRollouts? IEventStore.ProjectionRollouts => _projectionRollouts;
+
     /// <summary>
     ///     JasperFx/wolverine#5002 — just the database half of <c>TryCreateUsage</c>, straight from the tenancy.
     ///     Wolverine asks for it on every leader heartbeat, and the full usage also reads the highest event
@@ -826,6 +893,10 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
     /// </summary>
     async Task<DatabaseUsage?> IEventStore.TryDescribeDatabasesAsync(CancellationToken token)
     {
+        // #6420: Wolverine asks for the shards it can start right after this, and that answer is not asynchronous. A
+        // version that was released elsewhere has to be in it. Reads nothing unless a version waits for its release.
+        await _projectionRollouts.RefreshAsync(token).ConfigureAwait(false);
+
         return await Options.Tenancy.DescribeDatabasesAsync(token).ConfigureAwait(false);
     }
 

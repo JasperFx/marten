@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Linq;
 using ImTools;
 using JasperFx.Core.Reflection;
 using JasperFx.Events;
@@ -80,6 +81,13 @@ public class ProviderGraph: IProviderGraph
 
         var mapping = _options.Storage.FindMapping(documentType);
 
+        // marten#6420
+        if (mapping.Root is DocumentMapping { NewVersion: not null, FitsItsTable: false } prior)
+        {
+            _options.Storage.EnsurePriorVersionFitsItsTable(prior);
+            mapping = _options.Storage.FindMapping(documentType);
+        }
+
         switch (mapping)
         {
             case DocumentMapping m:
@@ -107,12 +115,7 @@ public class ProviderGraph: IProviderGraph
             }
             case SubClassMapping s:
             {
-                var loader =
-                    typeof(SubClassLoader<,,>).CloseAndBuildAs<ISubClassLoader<T>>(mapping.Root.DocumentType,
-                        documentType,
-                        mapping.IdType);
-
-                var slot = loader.BuildPersistence(this, s);
+                var slot = BuildSubClassProvider<T>(this, s);
                 _storage = _storage.AddOrUpdate(documentType, slot);
 
                 return slot;
@@ -131,6 +134,32 @@ public class ProviderGraph: IProviderGraph
                 throw new NotSupportedException("Unable to build document persistence handlers for " +
                                                 mapping.DocumentType.FullNameInCode());
         }
+    }
+
+    /// <summary>
+    ///     marten#6420: build the storage of a document type, and of its sub classes, again on its next use
+    /// </summary>
+    internal void Forget(Type documentType)
+    {
+        lock (_storageLock)
+        {
+            foreach (var type in _storage.Enumerate().Select(x => x.Key).Where(documentType.IsAssignableFrom).ToArray())
+            {
+                _storage = _storage.Remove(type);
+            }
+        }
+    }
+
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "Uses Type.MakeGenericType — runtime code generation. See CreateDocumentProvider.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "Document types are preserved at the StoreOptions / Schema.For<T>() boundary. See CreateDocumentProvider.")]
+    internal static DocumentProvider<T> BuildSubClassProvider<T>(IProviderGraph graph, SubClassMapping mapping)
+        where T : notnull
+    {
+        return typeof(SubClassLoader<,,>)
+            .CloseAndBuildAs<ISubClassLoader<T>>(((IDocumentMapping)mapping).Root.DocumentType, mapping.DocumentType, mapping.IdType)
+            .BuildPersistence(graph, mapping);
     }
 
     private interface ISubClassLoader<T> where T : notnull

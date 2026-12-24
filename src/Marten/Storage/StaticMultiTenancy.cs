@@ -118,6 +118,7 @@ public class StaticMultiTenancy: Tenancy, ITenancy, IStaticMultiTenancy, IAsyncD
             identifier
         );
         _databases = _databases.AddOrUpdate(identifier, database);
+        FirstDatabase ??= database;
 
         return new DatabaseExpression(this, database);
     }
@@ -130,6 +131,7 @@ public class StaticMultiTenancy: Tenancy, ITenancy, IStaticMultiTenancy, IAsyncD
             tenantId
         );
         _databases = _databases.AddOrUpdate(tenantId, database);
+        FirstDatabase ??= database;
 
         var expression = new DatabaseExpression(this, database).ForTenants(tenantId);
 
@@ -138,6 +140,12 @@ public class StaticMultiTenancy: Tenancy, ITenancy, IStaticMultiTenancy, IAsyncD
             expression.AsDefault();
         }
     }
+
+    /// <summary>
+    ///     #6420: the first database that was registered, which stays the same when others are added after it.
+    ///     The databases themselves are not kept in the order of their registration.
+    /// </summary>
+    internal MartenDatabase? FirstDatabase { get; private set; }
 
     public ValueTask<IReadOnlyList<IDatabase>> BuildDatabases()
     {

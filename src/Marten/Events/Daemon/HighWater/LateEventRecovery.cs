@@ -334,11 +334,16 @@ select count(*) from purged;";
     ///     The shard whose runner owns late event detection for a database: the first of the store's async shards
     ///     by identity. Every node of one application computes the same one.
     /// </summary>
+    /// <remarks>
+    ///     #6420: a version that is held runs nowhere, so it can't own this. Versions that waited for a release come
+    ///     last even after it, because nodes don't see a release at the same moment.
+    /// </remarks>
     internal static ShardName? LeadShard(EventGraph graph)
     {
-        return graph.Options.Projections.AllShards()
+        return graph.Options.Projections.StartableShards()
+            .OrderBy(x => x.Options.WaitsForRelease)
+            .ThenBy(x => x.Name.Identity, StringComparer.Ordinal)
             .Select(x => x.Name)
-            .OrderBy(x => x.Identity, StringComparer.Ordinal)
             .FirstOrDefault();
     }
 

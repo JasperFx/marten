@@ -983,6 +983,12 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
     public override bool SupportsEventRangeMarks => true;
 
     /// <summary>
+    ///     marten#6420. <c>StartWhenReleased()</c>, with the releases in <c>mt_event_projection_rollouts</c>, which,
+    ///     like the floors, no rebuild or data reset touches.
+    /// </summary>
+    public override bool SupportsProjectionRollouts => true;
+
+    /// <summary>
     ///     jasperfx#1215. <c>IEventStore.RewriteStoredEventsAsync</c> runs Marten's stored-event rewriter with the
     ///     page's cursor written in the page's own transaction, and the registrar forwards named transforms.
     /// </summary>

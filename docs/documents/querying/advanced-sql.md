@@ -35,7 +35,7 @@ Querying for a simple scalar value can be done like this:
 <!-- snippet: sample_advanced_sql_query_single_scalar -->
 <a id='snippet-sample_advanced_sql_query_single_scalar'></a>
 ```cs
-var schema = session.DocumentStore.Options.Schema;
+var schema = session.Schema;
 var name = (await session.AdvancedSql.QueryAsync<string>(
     $"select data ->> 'Name' from {schema.For<DocWithMeta>()} limit 1",
     CancellationToken.None)).First();
@@ -72,7 +72,7 @@ Querying for documents requires to return the correct columns:
 <!-- snippet: sample_advanced_sql_query_documents -->
 <a id='snippet-sample_advanced_sql_query_documents'></a>
 ```cs
-var schema = session.DocumentStore.Options.Schema;
+var schema = session.Schema;
 var docs = await session.AdvancedSql.QueryAsync<DocWithoutMeta>(
     $"select id, data from {schema.For<DocWithoutMeta>()} order by data ->> 'Name'",
     CancellationToken.None);
@@ -86,7 +86,7 @@ important!:
 <!-- snippet: sample_advanced_sql_query_documents_with_metadata -->
 <a id='snippet-sample_advanced_sql_query_documents_with_metadata'></a>
 ```cs
-var schema = session.DocumentStore.Options.Schema;
+var schema = session.Schema;
 var doc = (await session.AdvancedSql.QueryAsync<DocWithMeta>(
     $"select id, data, mt_version from {schema.For<DocWithMeta>()} where data ->> 'Name' = 'Max'",
     CancellationToken.None)).First();
@@ -109,7 +109,7 @@ session.Store(new DocWithMeta { Id = 4, Name = "Beatrix" });
 session.Store(new DocDetailsWithMeta { Id = 4, Detail = "Likes to cook" });
 await session.SaveChangesAsync();
 
-var schema = session.DocumentStore.Options.Schema;
+var schema = session.Schema;
 IReadOnlyList<(DocWithMeta doc, DocDetailsWithMeta detail, long totalResults)> results =
     await session.AdvancedSql.QueryAsync<DocWithMeta, DocDetailsWithMeta, long>(
         $"""
@@ -144,7 +144,7 @@ All `AdvancedSql` methods also support parameters:
 <!-- snippet: sample_advanced_sql_query_parameters -->
 <a id='snippet-sample_advanced_sql_query_parameters'></a>
 ```cs
-var schema = session.DocumentStore.Options.Schema;
+var schema = session.Schema;
 
 var name = (await session.AdvancedSql.QueryAsync<string>(
     $"select data ->> ? from {schema.For<DocWithMeta>()} limit 1",
@@ -177,7 +177,7 @@ session.Store(new DocWithMeta { Id = 4, Name = "Beatrix" });
 session.Store(new DocDetailsWithMeta { Id = 4, Detail = "Likes to cook" });
 await session.SaveChangesAsync();
 
-var schema = session.DocumentStore.Options.Schema;
+var schema = session.Schema;
 
 var asyncEnumerable = session.AdvancedSql.StreamAsync<DocWithMeta, DocDetailsWithMeta, long>(
         $"""
@@ -205,12 +205,17 @@ await foreach (var result in asyncEnumerable)
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Reading/advanced_sql_query.cs#L183-L218' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_advanced_sql_stream_related_documents_and_scalar' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-Using this you can resolve schemas:
+`session.Schema` gives the names of the tables that the session reads, so there is no need to write them in your SQL. For a
+projection that [keeps its prior version](/events/projections/rebuilding#keep-prior-version-sql), that is the table of the
+version the session uses. Without a session, `IDocumentStore.Options.Schema` has the same members and gives the table that is
+read by default.
+
+You can resolve schemas:
 
 <!-- snippet: sample_document_schema_resolver_resolve_schemas -->
 <a id='snippet-sample_document_schema_resolver_resolve_schemas'></a>
 ```cs
-var schema = theSession.DocumentStore.Options.Schema;
+var schema = theSession.Schema;
 
 schema.DatabaseSchemaName.ShouldBe("public");
 schema.EventsSchemaName.ShouldBe("public");
@@ -223,7 +228,7 @@ And documents/aggregates:
 <!-- snippet: sample_document_schema_resolver_resolve_documents -->
 <a id='snippet-sample_document_schema_resolver_resolve_documents'></a>
 ```cs
-var schema = theSession.DocumentStore.Options.Schema;
+var schema = theSession.Schema;
 
 schema.For<Account>().ShouldBe("public.mt_doc_account");
 schema.For<Company>().ShouldBe("public.mt_doc_company");
