@@ -99,9 +99,9 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
         await node.Node.DisposeAsync();
     }
 
-    // Refused as long as the version it replaces isn't there everywhere, which the last thing that happened may have
-    // undone. A deployment waits for that, while the release before it goes on. If nothing of that one is left,
-    // somebody has to put it back
+    // Refused, or left waiting, as long as the version it replaces isn't there everywhere, which the last thing that
+    // happened may have undone. A deployment waits for that, while the release before it goes on. If nothing of that one
+    // is left, somebody has to put it back
     private async Task deploy(int release, List<string> log)
     {
         for (var i = 0;; i++)
@@ -109,25 +109,41 @@ public class handing_over_in_the_middle_of_trouble: HandoverContext
             try
             {
                 await start(release);
-                log.Add($"deployed {releases[release]}");
-                return;
+                if (_hurried.Contains(release) || !await waits(_running[^1].Node, releases[release].Version) || i == 100)
+                {
+                    log.Add($"deployed {releases[release]}");
+                    return;
+                }
+
+                // What 'projections rollouts --assert-not-waiting' is for: without the release before this one, nobody
+                // would complete that version
+                await stop(_running[^1]);
+                await putBack(release, log);
+                await Task.Delay(200);
             }
             catch (ProjectionVersionNotServedException) when (i < 100)
             {
-                for (var before = release - 1; before >= 0 && _running.All(x => x.Release < before); before--)
-                {
-                    try
-                    {
-                        await start(before);
-                        log.Add($"put back {releases[before]}");
-                    }
-                    catch (ProjectionVersionNotServedException)
-                    {
-                        // The one before that then
-                    }
-                }
-
+                await putBack(release, log);
                 await Task.Delay(200);
+            }
+        }
+    }
+
+    private static async Task<bool> waits(DocumentStore node, uint version)
+        => (await node.Advanced.ProjectionRollouts.AllAsync()).Any(x => x.Version == version && x.WaitsForVersion != null);
+
+    private async Task putBack(int release, List<string> log)
+    {
+        for (var before = release - 1; before >= 0 && _running.All(x => x.Release < before || x.Release >= release); before--)
+        {
+            try
+            {
+                await start(before);
+                log.Add($"put back {releases[before]}");
+            }
+            catch (ProjectionVersionNotServedException)
+            {
+                // The one before that then
             }
         }
     }
