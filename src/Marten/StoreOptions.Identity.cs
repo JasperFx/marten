@@ -22,13 +22,16 @@ namespace Marten;
     Justification = "Class-level: reflects PublicMethods/PublicProperties on a Type whose runtime instance is preserved at the StoreOptions / projection-registration boundary.")]
 public partial class StoreOptions
 {
+    internal IDocumentStorage<TDoc, TId> ResolveCorrectedDocumentStorage<TDoc, TId>(DocumentTracking tracking) where TDoc : notnull where TId : notnull
+        => ResolveCorrectedDocumentStorage<TDoc, TId>(Providers, tracking);
+
     [UnconditionalSuppressMessage("AOT", "IL3050",
         Justification = "Uses Type.MakeGenericType / MethodInfo.MakeGenericMethod / Activator.CreateInstance / FastExpressionCompiler — runtime code generation. AOT consumers supply source-generator-backed serializer impls per the AOT publishing guide.")]
     [UnconditionalSuppressMessage("Trimming", "IL2026",
         Justification = "Consumes RUC-annotated members (ISerializer, JasperFx.Events aggregator graph, CloseAndBuildAs / GenericFactoryCache fallbacks, FastExpressionCompiler). Document/event/projection types flow in from StoreOptions / Schema.For<T>() / projection registration and are preserved per the AOT publishing guide; AOT consumers supply a source-generator-backed serializer + pre-generated codegen artifacts.")]
-    internal IDocumentStorage<TDoc, TId> ResolveCorrectedDocumentStorage<TDoc, TId>(DocumentTracking tracking) where TDoc : notnull where TId : notnull
+    internal IDocumentStorage<TDoc, TId> ResolveCorrectedDocumentStorage<TDoc, TId>(IProviderGraph providers, DocumentTracking tracking) where TDoc : notnull where TId : notnull
     {
-        var provider = Providers.StorageFor<TDoc>();
+        var provider = providers.StorageFor<TDoc>();
         var raw = provider.Select(tracking);
 
         if (raw is IDocumentStorage<TDoc, TId> storage) return storage;

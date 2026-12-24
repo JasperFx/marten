@@ -46,6 +46,12 @@ var sumResults = await session
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Reading/query_by_sql.cs#L489-L494' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_query_by_full_sql' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+::: tip
+Use `session.Schema.For<Target>()` instead of a table name in the SQL, see
+[advanced SQL](/documents/querying/advanced-sql). It gives the table that the session reads, also when the schema name or the
+version of a projection changes.
+:::
+
 When querying single JSONB properties into a primitive/value type, you'll need to cast the value to the respective postgres type:
 
 <!-- snippet: sample_using-queryasync-casting -->

@@ -35,7 +35,7 @@ public partial class DocumentStore
     {
         ArgumentNullException.ThrowIfNull(position);
 
-        var shards = ProjectionPositionWait.ShardsNamed(((IEventStore)this).RegisteredShardNames(), projectionNames);
+        var shards = ProjectionPositionWait.ShardsNamed(this, projectionNames);
         var database = await ProjectionPositionWait.FindDatabaseAsync(this, position, token).ConfigureAwait(false);
         return await ProjectionPositionWait.WaitAsync(database, position, shards, timeout, token).ConfigureAwait(false);
     }

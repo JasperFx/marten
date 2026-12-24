@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using ImTools;
 using JasperFx;
 using JasperFx.Core;
@@ -33,6 +35,11 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     private readonly StoreOptions _options;
 
     /// <summary>
+    ///     #6420: whether the rollout state of any projection or subscription of this store is ever stored.
+    /// </summary>
+    internal bool UsesRollouts => HasAnyWaitingForRelease() || KeepsAnyPriorVersion();
+
+    /// <summary>
     ///     Register session listeners that will ONLY be applied within the asynchronous daemon updates.
     /// </summary>
     public readonly List<IChangeListener> AsyncListeners = new();
@@ -49,6 +56,32 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         // skip back. JasperFx's own default stays skip, so this is Marten's choice, not the library's.
         Errors.ApplyErrors = ProjectionErrorAction.Park;
         Errors.SerializationErrors = ProjectionErrorAction.Park;
+    }
+
+    /// <summary>
+    ///     The store these projections run in. Null until the <see cref="DocumentStore" /> is built.
+    /// </summary>
+    internal IEventStore<IDocumentOperations, IQuerySession>? EventStore { get; set; }
+
+    /// <summary>
+    ///     #6420: every async shard except those of versions that wait for their release, as far as this process has
+    ///     seen. This, not <c>AllShards()</c>, is what runs and what can be waited for.
+    /// </summary>
+    internal IReadOnlyList<AsyncShard<IDocumentOperations, IQuerySession>> StartableShards()
+        => EventStore?.StartableShards() ?? AllShards();
+
+    /// <summary>
+    ///     <see cref="StartableShards" />, including what another process has released in the meantime.
+    /// </summary>
+    internal async Task<IReadOnlyList<AsyncShard<IDocumentOperations, IQuerySession>>> FetchStartableShardsAsync(
+        CancellationToken token)
+    {
+        if (EventStore?.ProjectionRollouts is { } rollouts)
+        {
+            await rollouts.RefreshAsync(token).ConfigureAwait(false);
+        }
+
+        return StartableShards();
     }
 
     /// <summary>
@@ -243,6 +276,8 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
 
     internal static Assembly[] CachedLoadedAssemblies =>
         _cachedLoadedAssemblies ??= AppDomain.CurrentDomain.GetAssemblies();
+
+    protected override bool CanKeepPriorVersions => true;
 
     protected override void onAddProjection(object projection)
     {
@@ -636,6 +671,42 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         {
             throw new InvalidProjectionException(messages);
         }
+    }
+
+    /// <summary>
+    /// marten#6420: the projections that keep their prior version.
+    /// </summary>
+    internal IEnumerable<KeptProjection> KeptProjections()
+    {
+        foreach (var source in All)
+        {
+            if (source is IAggregateProjection { PriorVersion: { } prior } aggregate)
+            {
+                yield return new KeptProjection(source.Name, source.Version, prior, [aggregate.AggregateType]);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     marten#6420: a prior version needs a document table that Marten manages, next to the one of the new version
+    /// </summary>
+    internal void AssertPriorVersionsCanBeKept()
+    {
+        var kept = KeptProjections().SelectMany(x => x.DocumentTypes.Select(type => (x.Name, x.Version, x.PriorVersion, DocumentType: type)))
+            .ToArray();
+        var messages = kept
+            .Where(x => _options.CustomProjectionStorageProviders.ContainsKey(x.DocumentType))
+            .Select(x =>
+                $"Projection '{x.Name}' keeps prior version {x.PriorVersion}, but {x.DocumentType.FullNameInCode()} is stored outside of the document tables of Marten. KeepPriorVersion() is not supported there.")
+            // The mapping of a document that is asked for before its projection is registered has one table, and both
+            // versions would write to it
+            .Concat(kept
+                .Where(x => _options.Storage.IsMappedWithoutNewVersion(x.DocumentType))
+                .Select(x =>
+                    $"Projection '{x.Name}' keeps prior version {x.PriorVersion}, but the storage of {x.DocumentType.FullNameInCode()} was configured before the projection was registered, so it has no table for version {x.Version}. Register the projection first."))
+            .ToArray();
+
+        if (messages.Length > 0) throw new InvalidProjectionException(messages);
     }
 
     /// <summary>

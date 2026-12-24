@@ -182,6 +182,7 @@ internal static class ConnectionLifetimeExtensions
         return lifetime switch
         {
             EventTracingConnectionLifetime tracing => tracing.InnerConnectionLifetime.HasSurvivingTransaction(),
+            ProjectionVersionCheckingLifetime checking => checking.Inner.HasSurvivingTransaction(),
             ConnectionLifetimeBase lifetimeBase => lifetimeBase.HasSurvivingTransaction,
             _ => false
         };
@@ -198,6 +199,7 @@ internal static class ConnectionLifetimeExtensions
         return lifetime switch
         {
             EventTracingConnectionLifetime tracing => tracing.InnerConnectionLifetime.CanReplayInAFreshTransaction(),
+            ProjectionVersionCheckingLifetime checking => checking.Inner.CanReplayInAFreshTransaction(),
             ConnectionLifetimeBase lifetimeBase => lifetimeBase.CanReplayInAFreshTransaction,
             _ => true
         };
