@@ -1029,6 +1029,116 @@ select count(*) from {Options.Events.DatabaseSchemaName}.mt_streams;
     }
 
     /// <summary>
+    /// #6420: how far every shard of every version of one projection is in this database. Only its own rows are read: a
+    /// partitioned database has one for every tenant of every projection.
+    /// </summary>
+    public async Task<IReadOnlyList<ProjectionPosition>> FetchProjectionPositionsAsync(string projectionName,
+        CancellationToken token = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(projectionName);
+
+        var positions = new List<ProjectionPosition>();
+        await using var conn = CreateConnection();
+        try
+        {
+            await conn.OpenAsync(token).ConfigureAwait(false);
+
+            await using var command = conn.CreateCommand(
+                    
+                    // As json, because a database that was not migrated yet has no such columns, and no such rights
+                    $"select name, coalesce(last_seq_id, 0), (to_jsonb(p) ->> 'side_effect_epoch')::bigint, (to_jsonb(p) ->> 'side_effects_after')::bigint from {Options.EventGraph.ProgressionTable} as p where starts_with(name, :prefix)")
+                .With("prefix", projectionName + ":", NpgsqlDbType.Varchar);
+            await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                if (ShardName.TryParse(reader.GetString(0), out var name))
+                {
+                    positions.Add(readPosition(name!, reader));
+                }
+            }
+        }
+        catch (Exception e) when (isMissingEventStorage(e))
+        {
+            logMissingEventStorage(e, nameof(FetchProjectionPositionsAsync));
+            return [];
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+
+        return positions;
+    }
+
+    private static ProjectionPosition readPosition(ShardName name, DbDataReader reader)
+        => new(name, reader.GetInt64(1))
+        {
+            SideEffects = reader.IsDBNull(2)
+                ? null
+                : new SideEffectRight(reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetInt64(3))
+        };
+
+    /// <summary>
+    /// #6420: hand the side effects of a shard over from one version of its projection to another. A page of either of them that is
+    /// not committed yet either waits for this and is refused, or was first and is counted in.
+    /// </summary>
+    public async Task<bool> TryMoveSideEffectsAsync(SideEffectMove move, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(move);
+        await EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
+
+        var table = Options.EventGraph.ProgressionTable;
+        await using var conn = CreateConnection();
+        await conn.OpenAsync(token).ConfigureAwait(false);
+        await using var tx = await conn.BeginTransactionAsync(token).ConfigureAwait(false);
+
+        // Two nodes may try the same move, so both take the rows in the same order
+        string[] names = [move.From.Identity, move.To.Identity];
+        await using (var insert = conn.CreateCommand(
+                             $"insert into {table} (name, last_seq_id) select name, 0 from unnest(:names) as name order by name on conflict (name) do nothing")
+                         .With("names", names, NpgsqlDbType.Array | NpgsqlDbType.Varchar))
+        {
+            insert.Transaction = tx;
+            await insert.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+
+        var positions = new Dictionary<string, ProjectionPosition>();
+        await using (var select = conn.CreateCommand(
+                             $"select name, coalesce(last_seq_id, 0), side_effect_epoch, side_effects_after from {table} where name = any(:names) order by name for update")
+                         .With("names", names, NpgsqlDbType.Array | NpgsqlDbType.Varchar))
+        {
+            select.Transaction = tx;
+            await using var reader = await select.ExecuteReaderAsync(token).ConfigureAwait(false);
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                var identity = reader.GetString(0);
+                positions[identity] = readPosition(identity == move.From.Identity ? move.From : move.To, reader);
+            }
+        }
+
+        if (positions.Count < 2 || move.Apply(positions[names[0]], positions[names[1]]) is not { } result)
+        {
+            await tx.RollbackAsync(token).ConfigureAwait(false);
+            return false;
+        }
+
+        foreach (var position in new[] { result.From, result.To })
+        {
+            await using var update = conn.CreateCommand(
+                    $"update {table} set last_seq_id = :position, side_effect_position = :position, side_effect_epoch = :epoch, side_effects_after = :after where name = :name")
+                .With("position", position.Sequence, NpgsqlDbType.Bigint)
+                .With("epoch", (object?)position.SideEffects?.Epoch ?? DBNull.Value, NpgsqlDbType.Bigint)
+                .With("after", (object?)position.SideEffects?.After ?? DBNull.Value, NpgsqlDbType.Bigint)
+                .With("name", position.Name.Identity, NpgsqlDbType.Varchar);
+            update.Transaction = tx;
+            await update.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(token).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
     /// #5171: the SQL suffix filter narrows the read to rows ending in <c>:{tenantId}</c>, which is the
     /// most a string comparison can do — but <see cref="ShardName.Identity"/> without a tenant is
     /// <c>{Name}:{ShardKey}</c>, so a projection sliced by a shard key that happens to equal a tenant id
@@ -1481,6 +1591,20 @@ select count(*) from {Options.Events.DatabaseSchemaName}.mt_streams;
     }
 
     public Uri DatabaseUri => Describe().DatabaseUri();
+
+    /// <summary>
+    ///     marten#6420: the size of the connection pool of this database. A new version of a projection that is built next to
+    ///     the version that is served uses at most half of it. Null without a pool.
+    /// </summary>
+    public int? MaxConnections
+    {
+        get
+        {
+            using var connection = CreateConnection();
+            var settings = new NpgsqlConnectionStringBuilder(connection.ConnectionString);
+            return settings.Pooling ? settings.MaxPoolSize : null;
+        }
+    }
 
     /// <summary>
     ///     *If* a projection daemon has been started for this database, this

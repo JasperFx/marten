@@ -121,5 +121,6 @@ var store = DocumentStore.For(opts =>
 <!-- endSnippet -->
 
 The ignore list is consulted by every event-store table: `mt_events`, `mt_streams`, `mt_event_progression`,
-`mt_event_range_marks`, `mt_parked_identities`, `mt_event_projection_floors` and the per-projection
+`mt_event_range_marks`, `mt_parked_identities`, `mt_event_projection_floors`, `mt_event_projection_rollouts`,
+`mt_projection_build_slots` and the per-projection
 `mt_slice_index_*` tables, so a single name will be treated as "ignored" wherever it might appear.

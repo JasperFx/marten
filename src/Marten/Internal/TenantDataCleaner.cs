@@ -141,11 +141,11 @@ internal class TenantDataCleaner
             var mapping = _store.Options.Storage.MappingFor(type);
             if (mapping.TenancyStyle == TenancyStyle.Conjoined)
             {
-                deleteTenantedDataIfExists(mapping.TableName);
+                foreach (var table in mapping.AllTableNames()) deleteTenantedDataIfExists(table);
             }
             else
             {
-                deleteDataIfExists(mapping.TableName);
+                foreach (var table in mapping.AllTableNames()) deleteDataIfExists(table);
             }
         }
     }
@@ -171,7 +171,7 @@ internal class TenantDataCleaner
             var mapping = _store.Options.Storage.MappingFor(type);
             if (mapping.TenancyStyle == TenancyStyle.Conjoined)
             {
-                deleteTenantedDataIfExists(mapping.TableName);
+                foreach (var table in mapping.AllTableNames()) deleteTenantedDataIfExists(table);
             }
         }
     }
