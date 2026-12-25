@@ -329,15 +329,23 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
             queryable = (IMartenQueryable<IEvent>)queryable.Where(e => e.EventTypeName.IsOneOf(names));
         }
 
+        // #6461: filter by the store's stream identity, never by the shape of the text. Only the identity's
+        // own member maps to stream_id, so on a string store a key that is the text of a Guid is still a
+        // key, and on a Guid store text that is not a Guid names no stream at all.
         if (query.StreamId != null)
         {
-            if (Guid.TryParse(query.StreamId, out var streamGuid))
+            if (_store.Events.StreamIdentity == StreamIdentity.AsString)
+            {
+                var streamKey = query.StreamId;
+                queryable = (IMartenQueryable<IEvent>)queryable.Where(e => e.StreamKey == streamKey);
+            }
+            else if (Guid.TryParse(query.StreamId, out var streamGuid))
             {
                 queryable = (IMartenQueryable<IEvent>)queryable.Where(e => e.StreamId == streamGuid);
             }
             else
             {
-                queryable = (IMartenQueryable<IEvent>)queryable.Where(e => e.StreamKey == query.StreamId);
+                queryable = (IMartenQueryable<IEvent>)queryable.Where(e => e.MatchesSql("false"));
             }
         }
 
