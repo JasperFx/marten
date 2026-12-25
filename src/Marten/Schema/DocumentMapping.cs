@@ -920,7 +920,7 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
     public DocumentForeignKey AddForeignKey(MemberInfo[] members, Type referenceType)
     {
         var referenceMapping =
-            referenceType != DocumentType ? StoreOptions.Storage.MappingFor(referenceType) : this;
+            referenceType != DocumentType ? StoreOptions.Storage.MappingForStorageTable(referenceType) : this;
 
         DocumentForeignKey foreignKey;
         if (members.Contains(IdMember))
