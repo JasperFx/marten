@@ -147,7 +147,27 @@ internal sealed class DocumentDuplicatedFieldBinder<TDoc>: IDocumentMetadataBind
             }
         }
 
-        return writer.WriteAsync(current, _field.DbType, cancellation);
+        return writer.WriteAsync(current, BulkDbType(_field), cancellation);
+    }
+
+    /// <summary>
+    ///     The type to write the column with in a binary COPY. A parameter is cast by the server, but COPY
+    ///     wants the column's own type: a string or string[] member is bound as text, while its duplicated
+    ///     column is varchar / varchar[], which COPY refused with 42804 (#6447).
+    /// </summary>
+    internal static NpgsqlTypes.NpgsqlDbType BulkDbType(DuplicatedField field)
+    {
+        var dbType = field.DbType;
+        var arrayFlag = dbType & NpgsqlTypes.NpgsqlDbType.Array;
+        if ((dbType & ~NpgsqlTypes.NpgsqlDbType.Array) != NpgsqlTypes.NpgsqlDbType.Text)
+        {
+            return dbType;
+        }
+
+        var pgType = field.PgType?.Trim().ToLowerInvariant() ?? string.Empty;
+        return pgType.StartsWith("varchar") || pgType.StartsWith("character varying")
+            ? NpgsqlTypes.NpgsqlDbType.Varchar | arrayFlag
+            : dbType;
     }
 
     private static object? GetMemberValue(MemberInfo member, object instance)
