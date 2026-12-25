@@ -12,7 +12,13 @@ DECLARE
 BEGIN
     FOR patch IN SELECT * from jsonb_array_elements(patchset)
     LOOP
-        patch_path = {databaseSchema}.mt_jsonb_path_to_array((patch->>'path')::text, '\.');
+        -- GH-6438: a path whose segments hold a '.' (a dictionary key such as 'north.east') also comes as its
+        -- segments joined by the ASCII unit separator, which must not be split at the '.' again
+        IF patch ? 'path_segments' THEN
+            patch_path = string_to_array(patch->>'path_segments', chr(31));
+        ELSE
+            patch_path = {databaseSchema}.mt_jsonb_path_to_array((patch->>'path')::text, '\.');
+        END IF;
 
         patch_expression = null;
         IF (patch->>'type') IN ('remove', 'append_if_not_exists', 'insert_if_not_exists') AND (patch->>'expression') IS NOT NULL THEN
