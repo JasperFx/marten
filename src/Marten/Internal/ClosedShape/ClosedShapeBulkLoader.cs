@@ -84,9 +84,15 @@ internal sealed class ClosedShapeBulkLoader<TDoc, TId>: BulkLoader<TDoc, TId>
 
     public override string CreateTempTableForCopying()
     {
+        // #6441: the sub-classes of one hierarchy share the root's table, and so this temporary table. A bulk
+        // insert of two sub-classes loads them as two groups in one transaction, and the second group's create
+        // collided with the first's. Dropping it first is safe: the earlier group has already copied its rows
+        // out, and pg_temp keeps the drop from ever reaching a permanent table of the same name.
+        var dropExisting = $"drop table if exists pg_temp.{_tempTableName};";
+
         if (!_needsExpectedVersion)
         {
-            return $"create temporary table {_tempTableName} as select * from {_mapping.TableName.QualifiedName} limit 0;";
+            return dropExisting + $"create temporary table {_tempTableName} as select * from {_mapping.TableName.QualifiedName} limit 0;";
         }
 
         // Numeric revisions are stored as bigint on the main table —
@@ -96,6 +102,7 @@ internal sealed class ClosedShapeBulkLoader<TDoc, TId>: BulkLoader<TDoc, TId>
             ? "bigint"
             : "uuid";
         return
+            dropExisting +
             $"create temporary table {_tempTableName} as select * from {_mapping.TableName.QualifiedName} limit 0;" +
             $"alter table {_tempTableName} add column \"{Marten.Schema.SchemaConstants.ExpectedVersionColumn}\" {expectedType};";
     }
