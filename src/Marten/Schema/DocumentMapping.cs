@@ -919,22 +919,48 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
 
     public DocumentForeignKey AddForeignKey(MemberInfo[] members, Type referenceType)
     {
+        return AddForeignKeyIfDoesNotExist(BuildForeignKey(members, referenceType));
+    }
+
+    internal DocumentForeignKey BuildForeignKey(MemberInfo[] members, Type referenceType)
+    {
         var referenceMapping =
             referenceType != DocumentType ? StoreOptions.Storage.MappingFor(referenceType) : this;
 
-        DocumentForeignKey foreignKey;
         if (members.Contains(IdMember))
         {
-            foreignKey = new DocumentForeignKey("id", this, referenceMapping);
+            return new DocumentForeignKey("id", this, referenceMapping);
         }
-        else
-        {
-            var duplicateField = DuplicateField(members);
-            foreignKey = new DocumentForeignKey(duplicateField.ColumnName, this, referenceMapping);
-        }
-        ForeignKeys.Add(foreignKey);
 
-        return foreignKey;
+        var duplicateField = DuplicateField(members);
+        return new DocumentForeignKey(duplicateField.ColumnName, this, referenceMapping);
+    }
+
+    // #6449: a second foreign key with the same name used to be accepted here and fail much later, as an
+    // ArgumentException out of every schema check. Declaring the same key twice is harmless and ordinary in
+    // composed configuration, e.g. [ForeignKey] on the member plus ForeignKey() in a registry. Names are
+    // compared the way Weasel pairs them, ignoring case.
+    internal T AddForeignKeyIfDoesNotExist<T>(T foreignKey) where T : ForeignKey
+    {
+        var existing = ForeignKeys.FirstOrDefault(x => x.Name.EqualsIgnoreCase(foreignKey.Name));
+        if (existing == null)
+        {
+            ForeignKeys.Add(foreignKey);
+            return foreignKey;
+        }
+
+        if (existing is T same && existing.GetType() == foreignKey.GetType() && existing.Equals(foreignKey))
+        {
+            return same;
+        }
+
+        throw new InvalidOperationException(
+            $"Document type {DocumentType.FullNameInCode()} already has a foreign key named '{existing.Name}' that is configured differently. " +
+            $"Existing: {describe(existing)}. New: {describe(foreignKey)}. " +
+            "Declare the foreign key once with all of its settings, or give a genuinely second foreign key its own name with x => x.Name = \"...\"");
+
+        static string describe(ForeignKey key) =>
+            $"({key.ColumnNames.Join(", ")}) references {key.LinkedTable}({key.LinkedNames.Join(", ")}), on delete {key.DeleteAction}, on update {key.UpdateAction}";
     }
 
     private static string defaultDocumentAliasName(Type documentType)
