@@ -346,7 +346,9 @@ public abstract class EventDocumentStorage: IEventStorage, ILinqDocumentStorage
         var mapping = Events.EventMappingFor(eventTypeName);
         if (mapping == null)
         {
-            var dotnetTypeName = reader.GetFieldValue<string>(2);
+            // #6457: another writer can leave mt_dotnet_type NULL. Read it as empty so an unregistered alias
+            // still ends in UnknownEventTypeException rather than an InvalidCastException from the reader
+            var dotnetTypeName = reader.IsDBNull(2) ? string.Empty : reader.GetFieldValue<string>(2);
 
             mapping = eventMappingForDotNetTypeName(dotnetTypeName, eventTypeName, readSequence(reader));
         }
@@ -405,7 +407,10 @@ public abstract class EventDocumentStorage: IEventStorage, ILinqDocumentStorage
         var mapping = Events.EventMappingFor(eventTypeName);
         if (mapping == null)
         {
-            var dotnetTypeName = await reader.GetFieldValueAsync<string>(2, token).ConfigureAwait(false);
+            // #6457: see the sync Resolve overload above
+            var dotnetTypeName = await reader.IsDBNullAsync(2, token).ConfigureAwait(false)
+                ? string.Empty
+                : await reader.GetFieldValueAsync<string>(2, token).ConfigureAwait(false);
 
             mapping = eventMappingForDotNetTypeName(dotnetTypeName, eventTypeName,
                 await readSequenceAsync(reader, token).ConfigureAwait(false));
