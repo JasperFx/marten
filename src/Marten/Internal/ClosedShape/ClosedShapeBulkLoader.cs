@@ -84,9 +84,15 @@ internal sealed class ClosedShapeBulkLoader<TDoc, TId>: BulkLoader<TDoc, TId>
 
     public override string CreateTempTableForCopying()
     {
+        // #6441: the sub-classes of one hierarchy share the root's table, and so this temporary table. A bulk
+        // insert of two sub-classes loads them as two groups in one transaction, and the second group's create
+        // collided with the first's. Dropping it first is safe: the earlier group has already copied its rows
+        // out, and pg_temp keeps the drop from ever reaching a permanent table of the same name.
+        var dropExisting = $"drop table if exists pg_temp.{_tempTableName};";
+
         if (!_needsExpectedVersion)
         {
-            return $"create temporary table {_tempTableName} as select * from {_mapping.TableName.QualifiedName} limit 0;";
+            return dropExisting + $"create temporary table {_tempTableName} as select * from {_mapping.TableName.QualifiedName} limit 0;";
         }
 
         // Numeric revisions are stored as bigint on the main table —
@@ -96,6 +102,7 @@ internal sealed class ClosedShapeBulkLoader<TDoc, TId>: BulkLoader<TDoc, TId>
             ? "bigint"
             : "uuid";
         return
+            dropExisting +
             $"create temporary table {_tempTableName} as select * from {_mapping.TableName.QualifiedName} limit 0;" +
             $"alter table {_tempTableName} add column \"{Marten.Schema.SchemaConstants.ExpectedVersionColumn}\" {expectedType};";
     }
@@ -127,7 +134,9 @@ internal sealed class ClosedShapeBulkLoader<TDoc, TId>: BulkLoader<TDoc, TId>
         var assignments = new List<string>(8) { "data = excluded.data" };
         foreach (var b in _descriptor.WriteBinders)
         {
-            assignments.Add($"\"{b.ColumnName}\" = excluded.\"{b.ColumnName}\"");
+            assignments.Add(isNumericRevisionColumn(b.ColumnName)
+                ? $"\"{b.ColumnName}\" = {_mapping.TableName.Name}.\"{b.ColumnName}\" + 1"
+                : $"\"{b.ColumnName}\" = excluded.\"{b.ColumnName}\"");
         }
 
         // When the temp table carries an extra mt_expected_version column
@@ -169,7 +178,9 @@ internal sealed class ClosedShapeBulkLoader<TDoc, TId>: BulkLoader<TDoc, TId>
         var setColumns = new List<string>(8) { "data = source.data" };
         foreach (var b in _descriptor.WriteBinders)
         {
-            setColumns.Add($"\"{b.ColumnName}\" = source.\"{b.ColumnName}\"");
+            setColumns.Add(isNumericRevisionColumn(b.ColumnName)
+                ? $"\"{b.ColumnName}\" = target.\"{b.ColumnName}\" + 1"
+                : $"\"{b.ColumnName}\" = source.\"{b.ColumnName}\"");
         }
 
         var join = _descriptor.IsConjoined
@@ -231,6 +242,17 @@ internal sealed class ClosedShapeBulkLoader<TDoc, TId>: BulkLoader<TDoc, TId>
             // and the row falls through to the new-insert pass.
             await writer.WriteNullAsync(cancellation).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    ///     #6440: a bulk-written row carries revision 1. That is right for a new row, but an overwrite of a
+    ///     stored row takes the stored revision plus one, as a Store with no revision given does, so the
+    ///     revision never goes backwards.
+    /// </summary>
+    private bool isNumericRevisionColumn(string columnName)
+    {
+        return (_mapping.UseNumericRevisions || _mapping.Metadata.Revision.Enabled)
+               && columnName.Equals(Marten.Schema.SchemaConstants.VersionColumn, StringComparison.OrdinalIgnoreCase);
     }
 
     private string ConflictKey()

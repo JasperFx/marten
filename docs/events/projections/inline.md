@@ -28,6 +28,12 @@ is executed, with one exception: under the default "Quick" [append mode](/events
 `IEvent.Sequence` are not assigned yet while an inline projection runs. Use the "Rich" append mode, or an asynchronous or
 live projection, if an inline projection needs them.
 
+An inline single stream snapshot's own version member (an `int` or `long` `Version`, or a member marked as the version)
+is the one exception to that exception. Marten stores the snapshot with its stream's version in the `mt_version` column,
+copies that onto the member when it loads the document, and also writes it into the stored JSON after the upsert, so a
+LINQ query on the member or raw JSON read through `AsJson()` sees the stream's version too. Earlier versions left 0 in the
+JSON after a plain `Append()` in the "Quick" modes.
+
 <!-- snippet: sample_usage_of_inline_projection -->
 <a id='snippet-sample_usage_of_inline_projection'></a>
 ```cs

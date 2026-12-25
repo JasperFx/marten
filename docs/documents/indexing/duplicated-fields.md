@@ -102,6 +102,43 @@ This is not the default, and Marten 10 did not change it, for two reasons. Npgsq
 `DateTime` values would start failing. And flipping the default would `ALTER` every existing `DateTime` duplicated
 column on the next migration.
 
+A `DateTimeOffset` with an offset other than zero is written to its duplicated column in UTC. A `timestamp with time
+zone` column keeps the instant and not the offset, so nothing is lost, and a LINQ comparison against the column does
+the same with the value it compares to. Earlier versions failed to store such a value, because Npgsql accepts only
+offset 0 for that column type ([#6446](https://github.com/JasperFx/marten/issues/6446)).
+
+## Adding a duplicated field to a table that has rows
+
+When a duplicated field is added to a table that already holds documents, the migration fills the new column from
+the stored JSON. The same SQL refreshes the column after a patch. That value is the one `Store()` writes for the same
+document, including in these cases:
+
+* An enum serialized one way and duplicated the other (`DuplicatedFieldEnumStorage`). An enum stored as a number
+  and duplicated as a string gets the member's name, and one stored as a string and duplicated as a number gets its
+  value.
+* A `DateTime` with a `timestamp with time zone` column keeps the stored instant, whatever the database session's
+  time zone.
+* A `List<T>`, or another collection that is not an array, of a simple element type gets the same PostgreSQL array
+  column an array member does, such as `integer[]` for a `List<int>`. An explicit `pgType` still wins.
+
+Earlier versions wrote the enum's number as text, failed to fill an integer column from an enum name, read a
+`timestamp with time zone` value in the session's time zone, and gave a `List<T>` a `jsonb` column that no document
+could be stored into ([#6444](https://github.com/JasperFx/marten/issues/6444)).
+
+## Members that cannot be duplicated
+
+Marten refuses these when the document type is first used, with a message naming the member:
+
+* The identity member (`Duplicate(x => x.Id)`). The identity is already the `id` column of the table.
+* A `byte[]` member, unless you give it a `bytea` column type. A `byte[]` is serialized as one Base64 string, so
+  the default `smallint[]` column could never be filled from the stored document.
+* A duplicated field whose index takes the name of another index on the table, such as `Index(x => x.Name)`
+  followed by `Duplicate(x => x.Name)`. Every index name on a document table is checked this way, including a name
+  set inside the configuration callback of a full-text or ngram index.
+
+Earlier versions accepted these and produced a table model that was wrong or a migration that could only fail
+([#6443](https://github.com/JasperFx/marten/issues/6443)).
+
 ## Defining Not Null constraint
 
 By default, the duplicate column is created with NULL constraint. If you want to define the duplicate column with a NOT NULL constraint, use `NotNull` property via `DuplicateFieldAttribute` or pass `notNull: true` for the `Duplicate` fluent interface. See the examples above.

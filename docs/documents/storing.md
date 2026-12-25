@@ -291,3 +291,9 @@ await store.BulkInsertDocumentsAsync(data, BulkInsertMode.OverwriteIfVersionMatc
 <!-- endSnippet -->
 
 See [the documentation on optimistic concurrency and document versioning](/documents/concurrency) for more information.
+
+For a numerically revisioned document, a bulk-written row that is new starts at revision 1, and a row that
+`OverwriteExisting` or `OverwriteIfVersionMatches` overwrites moves to its stored revision plus one, as a `Store()`
+without a revision does, so a revision never goes backwards. Earlier versions put every bulk-written row at
+revision 1 ([#6440](https://github.com/JasperFx/marten/issues/6440)). The revision member of the documents you
+passed in is not updated with the stored revision; load the documents again to read it.

@@ -73,6 +73,12 @@ In the `Issue` referencing `User` example above, this means that if you create a
 `Issue` in the same session, when you call `IDocumentSession.SaveChangesAsync()`, Marten will know
 to save the new user first so that the issue will not fail with referential integrity violations.
 
+A foreign key to a sub-class of a [document hierarchy](/documents/hierarchies) references the table of the
+hierarchy, where that sub-class's documents are stored, because a sub-class has no table of its own. The
+constraint therefore checks that the id belongs to some document of the hierarchy, not to that sub-class in
+particular. Earlier versions created an empty table for the sub-class and keyed the constraint to it
+([#6448](https://github.com/JasperFx/marten/issues/6448)).
+
 ## Foreign Keys to non-Marten tables
 
 Marten can also create a foreign key to tables that are not managed by Marten. Continuing the our sample

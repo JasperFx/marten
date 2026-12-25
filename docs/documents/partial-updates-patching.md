@@ -190,6 +190,11 @@ public async Task increment_for_int_with_explicit_increment_from_dictionary()
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L261-L280' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_patching_increment_for_int_with_explicit_increment' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+A patch can address a dictionary entry whose key contains a `.`, such as `x => x.NumberByKey["north.east"]`. Earlier
+versions split such a key into two path segments, so the patch silently changed nothing
+([#6438](https://github.com/JasperFx/marten/issues/6438)). `Duplicate()` cannot take such an entry as one of its
+destinations, and refuses it with an exception.
+
 ## Append Element to a Child Collection
 
 ::: warning
@@ -490,6 +495,11 @@ public async Task rename_deep_prop()
 <!-- endSnippet -->
 
 Renaming can be used on nested values.
+
+A `Rename` or `Duplicate` whose source member the stored document does not hold leaves that document
+unchanged, so a patch by a where clause over documents of mixed age renames the member where it exists
+and skips the rest. Earlier versions failed the whole `SaveChangesAsync()` with a
+not-null violation on `data` ([#6437](https://github.com/JasperFx/marten/issues/6437)).
 
 ## Delete a Property/Field
 

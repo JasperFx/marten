@@ -434,6 +434,42 @@ public class StorageFeatures: IFeatureSchema, IDescribeMyself
         return value;
     }
 
+    /// <summary>
+    ///     The mapping that owns the table <paramref name="documentType" /> is stored in: the hierarchy's root
+    ///     mapping for a registered sub-class, else the type's own mapping. Used where only the table matters,
+    ///     such as the target of a foreign key, where building the sub-class a mapping of its own would name an
+    ///     empty table no document is stored in (#6448).
+    /// </summary>
+    internal DocumentMapping MappingForStorageTable(Type documentType)
+    {
+        ArgumentNullException.ThrowIfNull(documentType);
+
+        if (_documentMappings.Value.TryFind(documentType, out var existing)) return existing;
+
+        var candidates = new List<Type>();
+        for (var ancestor = documentType.BaseType;
+             ancestor != null && ancestor != typeof(object);
+             ancestor = ancestor.BaseType)
+        {
+            candidates.Add(ancestor);
+        }
+
+        candidates.AddRange(documentType.GetInterfaces());
+
+        foreach (var candidate in candidates)
+        {
+            if (!_builders.Value.TryFind(candidate, out _)) continue;
+
+            var root = MappingFor(candidate);
+            if (root.SubClasses.Any(x => x.DocumentType == documentType))
+            {
+                return root;
+            }
+        }
+
+        return MappingFor(documentType);
+    }
+
     internal IDocumentMapping FindMapping(Type documentType)
     {
         ArgumentNullException.ThrowIfNull(documentType);

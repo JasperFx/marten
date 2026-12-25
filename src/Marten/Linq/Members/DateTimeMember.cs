@@ -12,11 +12,22 @@ public class DateTimeMember: QueryableMember, IComparableMember, ISelectableMemb
     public DateTimeMember(StoreOptions options, IQueryableMember parent, Casing casing, MemberInfo member): base(parent,
         casing, member)
     {
+        _schemaName = options.DatabaseSchemaName;
         TypedLocator = $"{options.DatabaseSchemaName}.mt_immutable_timestamp({RawLocator})";
     }
 
+    private readonly string _schemaName;
+
     public override string SelectorForDuplication(string pgType)
     {
+        // #6444: with DuplicatedFieldUseTimestampWithoutTimeZoneForDateTime = false the column is timestamptz. The
+        // wall clock of mt_immutable_timestamp would be read in the session's time zone, so keep the stored instant
+        if (pgType.Equals("timestamp with time zone", StringComparison.OrdinalIgnoreCase) ||
+            pgType.Equals("timestamptz", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{_schemaName}.mt_immutable_timestamptz({RawLocator})".RemoveTableAlias("d");
+        }
+
         return TypedLocator.RemoveTableAlias("d");
     }
 

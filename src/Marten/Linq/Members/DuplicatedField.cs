@@ -89,6 +89,9 @@ public class DuplicatedField: IQueryableMember, IComparableMember, IHasChildrenM
         {
             PgType = "timestamp with time zone";
             DbType = NpgsqlDbType.TimestampTz;
+
+            // #6446: Npgsql accepts only offset 0 for timestamptz, and the column keeps the instant only
+            _parseObject = raw => raw is DateTimeOffset offset ? offset.ToUniversalTime() : raw;
         }
         else
         {
@@ -205,8 +208,52 @@ public class DuplicatedField: IQueryableMember, IComparableMember, IHasChildrenM
 
     public string UpdateSqlFragment()
     {
-        return $"\"{ColumnName.ToLowerInvariant()}\" = {InnerMember.SelectorForDuplication(PgType)}";
+        return $"\"{ColumnName.ToLowerInvariant()}\" = {selectorForDuplication()}";
     }
+
+    /// <summary>
+    ///     #6444: the serializer, for the names it stores an enum's members under. Set by the mapping, read only when
+    ///     the backfill of an enum duplicated as an integer has to map the stored names back to values.
+    /// </summary>
+    internal Func<ISerializer>? SerializerSource { get; set; }
+
+    // #6444: the value the backfill and the patch refresh read out of the JSON has to be the one the binder writes
+    // on Store. The serializer and DuplicatedFieldEnumStorage can store an enum differently, so map one onto the other
+    private string selectorForDuplication()
+    {
+        var enumType = MemberType.IsEnum
+            ? MemberType
+            : MemberType.IsNullable() && MemberType.GetGenericArguments()[0].IsEnum
+                ? MemberType.GetGenericArguments()[0]
+                : null;
+
+        if (enumType != null)
+        {
+            var raw = InnerMember.RawLocator.RemoveTableAlias("d");
+            var values = Enum.GetValues(enumType).Cast<object>().ToArray();
+
+            if (DbType == NpgsqlDbType.Varchar && InnerMember is EnumAsIntegerMember)
+            {
+                // stored as its number, duplicated as the declared name the binder writes
+                var cases = values.Select(v =>
+                    $"WHEN '{Convert.ToInt64(v)}' THEN '{quote(Enum.GetName(enumType, v)!)}'");
+                return $"CASE {raw} {cases.Join(" ")} END";
+            }
+
+            if (DbType == NpgsqlDbType.Integer && InnerMember is EnumAsStringMember && SerializerSource != null)
+            {
+                // stored under the serializer's name for the member, duplicated as its number
+                var serializer = SerializerSource();
+                var cases = values.Select(v =>
+                    $"WHEN '{quote(EnumMemberNames.Of(serializer, enumType, v))}' THEN {Convert.ToInt64(v)}");
+                return $"CASE {raw} {cases.Join(" ")} END";
+            }
+        }
+
+        return InnerMember.SelectorForDuplication(PgType);
+    }
+
+    private static string quote(string value) => value.Replace("'", "''");
 
     public static DuplicatedField For<T>(StoreOptions options, Expression<Func<T, object>> expression,
         bool useTimestampWithoutTimeZoneForDateTime = true)
