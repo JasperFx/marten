@@ -62,58 +62,12 @@ public partial class document_tenancy_regressions: OneOffConfigurationsContext
         res.ShouldBeSameAs(item1);
     }
 
-    // Prove the in-memory isolation matches what the database actually holds: after committing
-    // through the base session, a FRESH default-tenant session still cannot load the t1 doc,
-    // while a fresh ForTenant("t1") view can. i.e. #4956 is not an identity-map artifact.
-    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_4956_for_tenant_conjoined_isolation.committed_conjoined_write_is_only_visible_to_its_own_tenant")]
-    public async Task committed_conjoined_write_is_only_visible_to_its_own_tenant()
-    {
-        ConjoinedStore();
-
-        var id = Guid.NewGuid();
-
-        await using (var session = theStore.IdentitySession())
-        {
-            session.ForTenant("t1").Store(new TestEntity { Id = id, Label = "foo1", TenantId = "t1" });
-            await session.SaveChangesAsync();
-        }
-
-        await using var fresh = theStore.IdentitySession();
-
-        (await fresh.LoadAsync<TestEntity>(id)).ShouldBeNull();
-
-        var viaTenant = await fresh.ForTenant("t1").LoadAsync<TestEntity>(id);
-        viaTenant.ShouldNotBeNull();
-        viaTenant.Label.ShouldBe("foo1");
-    }
-
-    // Storing several tenants' conjoined docs through ForTenant() on one session is a single
-    // unit of work (the nested sessions share the parent work tracker): base SaveChanges()
-    // commits them all, each to its own tenant.
-    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_4956_for_tenant_conjoined_isolation.multiple_for_tenant_stores_all_commit_through_base_save_changes")]
-    public async Task multiple_for_tenant_stores_all_commit_through_base_save_changes()
-    {
-        ConjoinedStore();
-
-        var id1 = Guid.NewGuid();
-        var id2 = Guid.NewGuid();
-
-        await using (var session = theStore.IdentitySession())
-        {
-            session.ForTenant("t1").Store(new TestEntity { Id = id1, Label = "foo1", TenantId = "t1" });
-            session.ForTenant("t2").Store(new TestEntity { Id = id2, Label = "foo2", TenantId = "t2" });
-            await session.SaveChangesAsync();
-        }
-
-        await using var fresh = theStore.IdentitySession();
-
-        (await fresh.ForTenant("t1").LoadAsync<TestEntity>(id1)).Label.ShouldBe("foo1");
-        (await fresh.ForTenant("t2").LoadAsync<TestEntity>(id2)).Label.ShouldBe("foo2");
-
-        // and no cross-tenant bleed
-        (await fresh.ForTenant("t2").LoadAsync<TestEntity>(id1)).ShouldBeNull();
-        (await fresh.ForTenant("t1").LoadAsync<TestEntity>(id2)).ShouldBeNull();
-    }
+    // #6412: committed_conjoined_write_is_only_visible_to_its_own_tenant and
+    // multiple_for_tenant_stores_all_commit_through_base_save_changes were retired. Both asserted what the
+    // database holds after a ForTenant() write commits through the session's SaveChanges, which the shared
+    // DocumentConjoinedTenancyCompliance.writes_through_a_tenant_scope_land_in_that_tenant_and_commit_with_the_session
+    // asserts on Marten's enrolment (SupportsTenantScopedWrites). The facts left here are about what one
+    // session's identity map shows across ForTenant() views before the commit, which no shared fact covers.
 
     // The legitimate sharing case: when the ForTenant tenant MATCHES the base session's own
     // tenant, the identity map is shared, so a pending write through either path is visible to
