@@ -85,6 +85,7 @@ internal class ProjectionStorage<TDoc, TId>: IProjectionStorage<TDoc, TId> where
         // projection runtime is by-contract not session-state-aware.
         var upsert = _storage.UpsertProjected(snapshot, TenantId);
         _session.QueueOperation(upsert);
+        syncStreamVersionIntoData(snapshot, TenantId);
     }
 
     public void Delete(TId identity)
@@ -169,6 +170,52 @@ internal class ProjectionStorage<TDoc, TId>: IProjectionStorage<TDoc, TId> where
 
         var upsert = _storage.UpsertProjected(snapshot, tenantId);
         _session.QueueOperation(upsert);
+        syncStreamVersionIntoData(snapshot, tenantId);
+    }
+
+    /// <summary>
+    ///     #6452. Under quick append an inline single stream snapshot is projected before its stream's version is
+    ///     known, so the upsert writes the stream's version into <c>mt_version</c> only and the JSON keeps whatever
+    ///     the projection put on the version member (0 for a plain Append). Queue a statement right after the
+    ///     upsert that copies <c>mt_version</c> into the JSON as well. Rich appends know the version up front.
+    /// </summary>
+    private void syncStreamVersionIntoData(TDoc snapshot, string tenantId)
+    {
+        var options = ((IMartenSession)_session).Options;
+        if (options.EventGraph.AppendMode == EventAppendMode.Rich) return;
+
+        // Only an inline projection runs in a session that is appending; the daemon's sessions append nothing and
+        // project events read back from the database, whose versions are already known
+        if (!_session.WorkTracker.Streams.Any()) return;
+
+        var jsonKey = streamVersionJsonKey(options);
+        if (jsonKey == null) return;
+
+        var operation = new StatementOperation(_storage, new SyncStreamVersionIntoData(_storage, jsonKey));
+        operation.Wheres.Add((ISqlFragment)_storage.ByIdFilter(_storage.Identity(snapshot)));
+        if (_storage.TenancyStyle == TenancyStyle.Conjoined)
+        {
+            operation.Wheres.Add(new WhereFragment("d.tenant_id = ?", tenantId));
+        }
+
+        _session.QueueOperation(operation);
+    }
+
+    private bool _streamVersionJsonKeyResolved;
+    private string? _streamVersionJsonKey;
+
+    private string? streamVersionJsonKey(StoreOptions options)
+    {
+        if (_streamVersionJsonKeyResolved) return _streamVersionJsonKey;
+
+        var mapping = options.Storage.MappingFor(typeof(TDoc));
+        if (mapping.StreamVersionMember is { } member)
+        {
+            _streamVersionJsonKey = mapping.QueryMembers.FindMember(member).JsonPathSegment;
+        }
+
+        _streamVersionJsonKeyResolved = true;
+        return _streamVersionJsonKey;
     }
 
     public void Delete(TId identity, string tenantId)
