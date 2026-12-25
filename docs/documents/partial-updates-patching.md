@@ -491,6 +491,11 @@ public async Task rename_deep_prop()
 
 Renaming can be used on nested values.
 
+A `Rename` or `Duplicate` whose source member the stored document does not hold leaves that document
+unchanged, so a patch by a where clause over documents of mixed age renames the member where it exists
+and skips the rest. Earlier versions failed the whole `SaveChangesAsync()` with a
+not-null violation on `data` ([#6437](https://github.com/JasperFx/marten/issues/6437)).
+
 ## Delete a Property/Field
 
 The `Patch.Delete()` operation can be used to remove a persisted property or field without the need
