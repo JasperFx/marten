@@ -102,6 +102,11 @@ This is not the default, and Marten 10 did not change it, for two reasons. Npgsq
 `DateTime` values would start failing. And flipping the default would `ALTER` every existing `DateTime` duplicated
 column on the next migration.
 
+A `DateTimeOffset` with an offset other than zero is written to its duplicated column in UTC. A `timestamp with time
+zone` column keeps the instant and not the offset, so nothing is lost, and a LINQ comparison against the column does
+the same with the value it compares to. Earlier versions failed to store such a value, because Npgsql accepts only
+offset 0 for that column type ([#6446](https://github.com/JasperFx/marten/issues/6446)).
+
 ## Defining Not Null constraint
 
 By default, the duplicate column is created with NULL constraint. If you want to define the duplicate column with a NOT NULL constraint, use `NotNull` property via `DuplicateFieldAttribute` or pass `notNull: true` for the `Duplicate` fluent interface. See the examples above.
