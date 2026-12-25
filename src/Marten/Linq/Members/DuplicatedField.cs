@@ -89,6 +89,9 @@ public class DuplicatedField: IQueryableMember, IComparableMember, IHasChildrenM
         {
             PgType = "timestamp with time zone";
             DbType = NpgsqlDbType.TimestampTz;
+
+            // #6446: Npgsql accepts only offset 0 for timestamptz, and the column keeps the instant only
+            _parseObject = raw => raw is DateTimeOffset offset ? offset.ToUniversalTime() : raw;
         }
         else
         {

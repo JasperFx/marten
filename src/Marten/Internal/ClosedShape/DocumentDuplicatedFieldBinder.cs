@@ -100,7 +100,19 @@ internal sealed class DocumentDuplicatedFieldBinder<TDoc>: IDocumentMetadataBind
             }
         }
 
-        parameter.Value = current;
+        parameter.Value = ToColumnValue(current);
+    }
+
+    /// <summary>
+    ///     A DateTimeOffset goes to a timestamptz column, which keeps the instant and not the offset, and
+    ///     Npgsql accepts only offset 0 for it. Write it in UTC, as the backfill from the stored JSON
+    ///     (mt_immutable_timestamptz) already gives the same instant (#6446).
+    /// </summary>
+    private static object ToColumnValue(object value)
+    {
+        return value is DateTimeOffset offset && offset.Offset != TimeSpan.Zero
+            ? offset.ToUniversalTime()
+            : value;
     }
 
     public void Apply(DbDataReader reader, int columnOrdinal, TDoc document, IStorageSession session)
@@ -147,7 +159,7 @@ internal sealed class DocumentDuplicatedFieldBinder<TDoc>: IDocumentMetadataBind
             }
         }
 
-        return writer.WriteAsync(current, BulkDbType(_field), cancellation);
+        return writer.WriteAsync(ToColumnValue(current), BulkDbType(_field), cancellation);
     }
 
     /// <summary>
