@@ -38,6 +38,15 @@ internal class DuplicatedArrayField: DuplicatedField, ICollectionMember, IQuerya
         var pgType = PostgresqlProvider.Instance.HasTypeMapping(ElementType) ? _innerPgType + "[]" : "jsonb";
         Element = new SimpleElementMember(ElementType, pgType);
 
+        // #6444: a List<T> (or any collection that is not an array) of a mapped element type defaulted to a jsonb
+        // column, while the binder sends a PostgreSQL array and every query here reads the column as one, so no
+        // document could be stored. Default it to the array type an array member gets. An explicit pgType still wins.
+        if (PgType.Equals("jsonb", StringComparison.OrdinalIgnoreCase) && !ElementType.IsEnum &&
+            PostgresqlProvider.Instance.HasTypeMapping(ElementType))
+        {
+            PgType = pgType;
+        }
+
         _count = new ArrayLengthMember(this);
 
         IsEmpty = new ArrayIsEmptyFilter(this);

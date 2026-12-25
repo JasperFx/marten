@@ -107,6 +107,24 @@ zone` column keeps the instant and not the offset, so nothing is lost, and a LIN
 the same with the value it compares to. Earlier versions failed to store such a value, because Npgsql accepts only
 offset 0 for that column type ([#6446](https://github.com/JasperFx/marten/issues/6446)).
 
+## Adding a duplicated field to a table that has rows
+
+When a duplicated field is added to a table that already holds documents, the migration fills the new column from
+the stored JSON. The same SQL refreshes the column after a patch. That value is the one `Store()` writes for the same
+document, including in these cases:
+
+* An enum serialized one way and duplicated the other (`DuplicatedFieldEnumStorage`). An enum stored as a number
+  and duplicated as a string gets the member's name, and one stored as a string and duplicated as a number gets its
+  value.
+* A `DateTime` with a `timestamp with time zone` column keeps the stored instant, whatever the database session's
+  time zone.
+* A `List<T>`, or another collection that is not an array, of a simple element type gets the same PostgreSQL array
+  column an array member does, such as `integer[]` for a `List<int>`. An explicit `pgType` still wins.
+
+Earlier versions wrote the enum's number as text, failed to fill an integer column from an enum name, read a
+`timestamp with time zone` value in the session's time zone, and gave a `List<T>` a `jsonb` column that no document
+could be stored into ([#6444](https://github.com/JasperFx/marten/issues/6444)).
+
 ## Members that cannot be duplicated
 
 Marten refuses these when the document type is first used, with a message naming the member:

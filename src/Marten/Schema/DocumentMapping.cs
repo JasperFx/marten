@@ -992,6 +992,8 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
             duplicatedField.PgType = pgType;
         }
 
+        duplicatedField.SerializerSource = StoreOptions.Serializer;
+
         QueryMembers.ReplaceMember(member.Member, duplicatedField);
 
         _duplicates.Add(duplicatedField);
@@ -1051,6 +1053,7 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
         }
 
         parent.ReplaceMember(members.Last(), duplicatedField);
+        duplicatedField.SerializerSource = StoreOptions.Serializer;
 
         if (pgType.IsNotEmpty())
         {
