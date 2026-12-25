@@ -149,8 +149,10 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 
     public ValueTask DisposeAsync()
     {
+        // #6453: the event graph first, so the tombstone writes a failed save queued (#5688) drain while the
+        // data source they write through is still alive. MaybeDisposeAllAsync disposes in this order.
         return DisposableExtensions
-            .MaybeDisposeAllAsync<object>([dataSourceFactory, Options.Events, Tenancy]);
+            .MaybeDisposeAllAsync<object>([Options.Events, dataSourceFactory, Tenancy]);
     }
 
     public AdvancedOperations Advanced { get; }
