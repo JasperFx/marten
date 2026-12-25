@@ -107,6 +107,20 @@ zone` column keeps the instant and not the offset, so nothing is lost, and a LIN
 the same with the value it compares to. Earlier versions failed to store such a value, because Npgsql accepts only
 offset 0 for that column type ([#6446](https://github.com/JasperFx/marten/issues/6446)).
 
+## Members that cannot be duplicated
+
+Marten refuses these when the document type is first used, with a message naming the member:
+
+* The identity member (`Duplicate(x => x.Id)`). The identity is already the `id` column of the table.
+* A `byte[]` member, unless you give it a `bytea` column type. A `byte[]` is serialized as one Base64 string, so
+  the default `smallint[]` column could never be filled from the stored document.
+* A duplicated field whose index takes the name of another index on the table, such as `Index(x => x.Name)`
+  followed by `Duplicate(x => x.Name)`. Every index name on a document table is checked this way, including a name
+  set inside the configuration callback of a full-text or ngram index.
+
+Earlier versions accepted these and produced a table model that was wrong or a migration that could only fail
+([#6443](https://github.com/JasperFx/marten/issues/6443)).
+
 ## Defining Not Null constraint
 
 By default, the duplicate column is created with NULL constraint. If you want to define the duplicate column with a NOT NULL constraint, use `NotNull` property via `DuplicateFieldAttribute` or pass `notNull: true` for the `Duplicate` fluent interface. See the examples above.
