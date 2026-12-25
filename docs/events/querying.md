@@ -264,6 +264,12 @@ public class fetching_stream_state: IntegrationContext
 
 Furthermore, `StreamState` contains metadata for when the stream was created, `StreamState.Created`, and when the stream was last updated, `StreamState.LastTimestamp`.
 
+Use the overload that matches the store's `StreamIdentity`. On a store with `StreamIdentity.AsString`, the `Guid`
+overloads of `FetchStreamStateAsync()` and `batch.Events.FetchStreamState()` throw an `InvalidOperationException`
+naming the setting before anything is sent, as `FetchStreamAsync()` does
+([#6462](https://github.com/JasperFx/marten/issues/6462)). The `string` overload on a store with `StreamIdentity.AsGuid`
+still returns `null`.
+
 ## Stream Query Plans
 
 The stream fetches above are also available as reusable [query plans](/documents/querying/compiled-queries#query-plans):
