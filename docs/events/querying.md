@@ -264,11 +264,19 @@ public class fetching_stream_state: IntegrationContext
 
 Furthermore, `StreamState` contains metadata for when the stream was created, `StreamState.Created`, and when the stream was last updated, `StreamState.LastTimestamp`.
 
-Use the overload that matches the store's `StreamIdentity`. On a store with `StreamIdentity.AsString`, the `Guid`
-overloads of `FetchStreamStateAsync()` and `batch.Events.FetchStreamState()` throw an `InvalidOperationException`
-naming the setting before anything is sent, as `FetchStreamAsync()` does
-([#6462](https://github.com/JasperFx/marten/issues/6462)). The `string` overload on a store with `StreamIdentity.AsGuid`
-still returns `null`.
+Use the overload that matches the store's `StreamIdentity`. `FetchStreamStateAsync()` and
+`batch.Events.FetchStreamState()` throw an `InvalidOperationException` naming the setting, before anything is sent,
+when called with the other identity's overload, as `FetchStreamAsync()` does
+([#6462](https://github.com/JasperFx/marten/issues/6462)): a `Guid` on a store with `StreamIdentity.AsString`, or a
+`string` on a store with `StreamIdentity.AsGuid`.
+
+::: warning Behavior change in 10.8
+Before 10.8, the `string` overload on a store with `StreamIdentity.AsGuid` returned `null`, even for the text of a
+stored stream's id, so it read as "no such stream". Code that relied on that `null` now gets the exception. Pass the
+`Guid` instead, after `Guid.TryParse` if the id arrives as text. The ASP.NET Core `StreamAggregate` and
+`StreamAggregateByKey` endpoints read the stream state first when ETags are on (the default), so a string id on a
+Guid store, which used to answer 404 there, now throws the same exception.
+:::
 
 ## Stream Query Plans
 

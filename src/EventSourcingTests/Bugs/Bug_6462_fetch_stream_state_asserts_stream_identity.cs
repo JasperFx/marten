@@ -11,11 +11,10 @@ namespace EventSourcingTests.Bugs;
 
 /// <summary>
 /// #6462: FetchStreamStateAsync did not assert the store's stream identity, as FetchStreamAsync does.
-/// The Guid overload on a string-keyed store reached Npgsql with a null parameter; it now throws the same
-/// InvalidOperationException naming the stream identity setting that FetchStreamAsync throws.
-///
-/// The string overload on a Guid store still answers null (parked, see the skipped fact below): turning that
-/// null into an exception changes what an existing caller sees.
+/// The Guid overload on a string-keyed store reached Npgsql with a null parameter, and the string overload on
+/// a Guid store answered null, even for the text of a stored stream's id. Both now throw the same
+/// InvalidOperationException naming the stream identity setting that FetchStreamAsync throws, before anything
+/// is sent. The null-to-exception half is a behavior change, taken in a minor release.
 /// </summary>
 public class Bug_6462_fetch_stream_state_asserts_stream_identity: OneOffConfigurationsContext
 {
@@ -86,7 +85,7 @@ public class Bug_6462_fetch_stream_state_asserts_stream_identity: OneOffConfigur
         (await batched).Version.ShouldBe(2);
     }
 
-    [Fact(Skip = "Needs design: #6462")]
+    [Fact]
     public async Task the_string_overload_on_a_guid_store_names_the_stream_identity_setting()
     {
         StoreOptions(opts => opts.Events.StreamIdentity = StreamIdentity.AsGuid);
@@ -102,10 +101,61 @@ public class Bug_6462_fetch_stream_state_asserts_stream_identity: OneOffConfigur
 
         await using var query = theStore.QuerySession();
 
-        // Answers null today, even for the text of a stored stream's id
+        // Answered null before #6462, even for the text of a stored stream's id
         var ex = await Should.ThrowAsync<InvalidOperationException>(
             () => query.Events.FetchStreamStateAsync(id.ToString(), ct));
 
         ex.Message.ShouldBe(EventGraph.GuidIdentityMismatchMessage);
+    }
+
+    [Fact]
+    public async Task the_string_overload_through_the_read_only_event_store_on_a_guid_store_names_the_setting()
+    {
+        StoreOptions(opts => opts.Events.StreamIdentity = StreamIdentity.AsGuid);
+
+        var ct = TestContext.Current.CancellationToken;
+        await using var query = theStore.QuerySession();
+
+        var ex = await Should.ThrowAsync<InvalidOperationException>(
+            () => ((IReadOnlyEventStore)query.Events).FetchStreamStateAsync("some-key", ct));
+
+        ex.Message.ShouldBe(EventGraph.GuidIdentityMismatchMessage);
+    }
+
+    [Fact]
+    public void the_batched_string_overload_on_a_guid_store_names_the_stream_identity_setting()
+    {
+        StoreOptions(opts => opts.Events.StreamIdentity = StreamIdentity.AsGuid);
+
+        using var query = theStore.QuerySession();
+        var batch = query.CreateBatchQuery();
+
+        var ex = Should.Throw<InvalidOperationException>(() => { batch.Events.FetchStreamState("some-key"); });
+
+        ex.Message.ShouldBe(EventGraph.GuidIdentityMismatchMessage);
+    }
+
+    [Fact]
+    public async Task the_guid_overloads_on_a_guid_store_still_find_their_streams()
+    {
+        StoreOptions(opts => opts.Events.StreamIdentity = StreamIdentity.AsGuid);
+
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+
+        await using (var session = theStore.LightweightSession())
+        {
+            session.Events.StartStream(id, new AEvent(), new BEvent());
+            await session.SaveChangesAsync(ct);
+        }
+
+        await using var query = theStore.QuerySession();
+        (await query.Events.FetchStreamStateAsync(id, ct)).ShouldNotBeNull().Version.ShouldBe(2);
+        (await query.Events.FetchStreamStateAsync(Guid.NewGuid(), ct)).ShouldBeNull();
+
+        var batch = query.CreateBatchQuery();
+        var batched = batch.Events.FetchStreamState(id);
+        await batch.Execute(ct);
+        (await batched).Version.ShouldBe(2);
     }
 }

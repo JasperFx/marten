@@ -236,8 +236,8 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
 
     public async Task<StreamState?> FetchStreamStateAsync(Guid streamId, CancellationToken token = default)
     {
-        // #6462: on a string-keyed store this reached Npgsql with a null parameter. The string overload on a
-        // Guid store still answers null rather than throwing, because existing callers see that null today.
+        // #6462: the same identity guard as FetchStreamAsync. On a string-keyed store this reached Npgsql with
+        // a null parameter.
         _store.Events.EnsureAsGuidStorage(_session);
 
         await _tenant.Database.EnsureStorageExistsAsync(typeof(StreamAction), token).ConfigureAwait(false);
@@ -247,6 +247,10 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
 
     public async Task<StreamState?> FetchStreamStateAsync(string streamKey, CancellationToken token = default)
     {
+        // #6462: on a Guid store this bound Guid.Empty and answered null, even for the text of a stored
+        // stream's id, which read as "no such stream". It now refuses, as FetchStreamAsync(string) does.
+        _store.Events.EnsureAsStringStorage(_session);
+
         await _tenant.Database.EnsureStorageExistsAsync(typeof(StreamAction), token).ConfigureAwait(false);
         var handler = eventStorage().QueryForStream(StreamAction.ForReference(streamKey, _tenant.TenantId));
         return await _session.ExecuteHandlerAsync(handler, token).ConfigureAwait(false);
