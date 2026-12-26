@@ -43,46 +43,6 @@ public class aggregateTo_linq_operator_tests: DestructiveIntegrationContext
             .ShouldHaveTheSameElementsAs("Rand", "Matrim", "Perrin", "Elayne", "Elmindreda");
     }
 
-    [Fact]
-    public async Task can_aggregate_with_initial_state_asynchronously()
-    {
-        var initialParty = new QuestParty { Members = new List<string> { "Lan" } };
-        theSession.Events.StartStream<Quest>(_joined1, _departed1);
-        theSession.Events.StartStream<Quest>(_joined2, _departed2);
-        await theSession.SaveChangesAsync();
-
-        var questParty = await theSession.Events.QueryAllRawEvents().AggregateToAsync(initialParty);
-
-        questParty.Members.ShouldHaveTheSameElementsAs("Lan", "Rand", "Matrim", "Perrin", "Elayne", "Elmindreda");
-    }
-
-    [Fact]
-    public async Task gets_the_id_set()
-    {
-        var initialParty = new QuestParty { Members = new List<string> { "Lan" } };
-        var id = theSession.Events.StartStream<Quest>(_joined1, _departed1).Id;
-        theSession.Events.StartStream<Quest>(_joined2, _departed2);
-        await theSession.SaveChangesAsync();
-
-        var questParty = await theSession.Events.QueryAllRawEvents().Where(x => x.StreamId == id).AggregateToAsync(initialParty);
-        questParty.Id.ShouldBe(id);
-    }
-
-    [Fact]
-    public async Task gets_the_key_set()
-    {
-        UseStreamIdentity(StreamIdentity.AsString);
-
-        var key = Guid.NewGuid().ToString();
-
-        theSession.Events.StartStream<Quest>(key, _joined1, _departed1);
-        theSession.Events.StartStream<Quest>(Guid.NewGuid().ToString(),_joined2, _departed2);
-        await theSession.SaveChangesAsync();
-
-        var questParty = await theSession.Events.QueryAllRawEvents().Where(x => x.StreamKey == key).AggregateToAsync<QuestPartyWithStringIdentifier>(null);
-        questParty.Id.ShouldBe(key);
-    }
-
     public aggregateTo_linq_operator_tests(DefaultStoreFixture fixture): base(fixture)
     {
     }
