@@ -90,7 +90,7 @@ public async Task update_with_stale_version_standard()
             await session1.SaveChangesAsync();
         });
 
-        ex.Message.ShouldBe($"Optimistic concurrency check failed for {typeof(Shop).FullName} #{doc1.Id}");
+        ex.Message.ShouldBe(JasperFx.ExceptionHelpLink.AppendTo($"Optimistic concurrency check failed for {typeof(Shop).FullName} #{doc1.Id}", JasperFx.ExceptionHelpLink.JasperFxErrorReference + "concurrency-exception"));
     }
     finally
     {

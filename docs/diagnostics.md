@@ -18,7 +18,8 @@ builder.ConfigureServices(services =>
     {
         opts.Connection(ConnectionSource.ConnectionString);
 
-        // Disable the absurdly verbose Npgsql logging
+        // Npgsql logging is absurdly verbose, so this is true by default.
+        // Set it to false to turn the logging on
         opts.DisableNpgsqlLogging = true;
 
         opts.Events.AppendMode = EventAppendMode.Quick;
@@ -28,7 +29,7 @@ builder.ConfigureServices(services =>
     });
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventAppenderPerfTester/Program.cs#L10-L29' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_disabling_npgsql_logging' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventAppenderPerfTester/Program.cs#L10-L30' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_disabling_npgsql_logging' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Listening for Document Store Events

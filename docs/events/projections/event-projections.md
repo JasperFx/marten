@@ -215,7 +215,7 @@ var store = DocumentStore.For(opts =>
     );
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/TrackedEventProjection.cs#L13-L28' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_enable_document_tracking_in_event_projection_registration' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/TrackedEventProjection.cs#L15-L30' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_enable_document_tracking_in_event_projection_registration' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Usage of `EnableDocumentTrackingByIdentity` is shown below for an `EventProjection` that potentially makes several changes to the same document:
@@ -249,33 +249,32 @@ public record BaseballGame
 
 public partial class TrackedEventProjection: EventProjection
 {
-    public TrackedEventProjection()
+    public async Task Project(Run run, IDocumentOperations ops, CancellationToken token)
     {
-        throw new NotImplementedException("Redo");
-        // ProjectAsync<Run>(async (run, ops) =>
-        // {
-        //     var game = await ops.LoadAsync<BaseballGame>(run.GameId);
-        //
-        //     var updatedGame = run.Team switch
-        //     {
-        //         Team.HomeTeam => game with
-        //         {
-        //             HomeRuns = game.HomeRuns + 1,
-        //             PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
-        //         },
-        //         Team.VisitingTeam => game with
-        //         {
-        //             VisitorRuns = game.VisitorRuns + 1,
-        //             PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
-        //         },
-        //     };
-        //
-        //     ops.Store(updatedGame);
-        // });
+        // With document tracking on, a later run of the same game in this batch
+        // loads the document stored here instead of the one in the database
+        var game = await ops.LoadAsync<BaseballGame>(run.GameId, token)
+                   ?? new BaseballGame { Id = run.GameId, PlayersWithRuns = [] };
+
+        var updatedGame = run.Team switch
+        {
+            Team.HomeTeam => game with
+            {
+                HomeRuns = game.HomeRuns + 1,
+                PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
+            },
+            _ => game with
+            {
+                VisitorRuns = game.VisitorRuns + 1,
+                PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
+            }
+        };
+
+        ops.Store(updatedGame);
     }
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/TrackedEventProjection.cs#L32-L80' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_enable_document_tracking_in_event_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/TrackedEventProjection.cs#L34-L81' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_enable_document_tracking_in_event_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Event Enrichment <Badge type="tip" text="8.29" />

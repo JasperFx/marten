@@ -169,14 +169,15 @@ builder.Services.AddMarten(opts =>
         // that is the targeted "T" in FetchForWriting<T>() when using
         // an Inline projection for the "T". Saves on Marten doing an extra
         // database fetch of the same data you already fetched from FetchForWriting()
-        // when Marten needs to apply the Inline projection as part of SaveChangesAsync()
+        // when Marten needs to apply the Inline projection as part of SaveChangesAsync().
+        // This is the default since Marten 9
         opts.Events.UseIdentityMapForAggregates = true;
     })
     // This is non-trivial performance optimization if you never
     // need identity map mechanics in your commands or query handlers
     .UseLightweightSessions();
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/FetchForWriting/fetching_inline_aggregates_for_writing.cs#L854-L872' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_use_identity_map_for_inline_aggregates' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/FetchForWriting/fetching_inline_aggregates_for_writing.cs#L861-L880' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_use_identity_map_for_inline_aggregates' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 It's pretty involved, but the key takeaway is that _if_ you are using lightweight sessions for a performance optimization
@@ -472,8 +473,8 @@ builder.Services.AddMarten(opts =>
     // same transaction as the events being appended
     opts.Projections.Snapshot<Order>(SnapshotLifecycle.Inline);
 
-    // Opt into an optimization for the inline aggregates
-    // used with FetchForWriting()
+    // An optimization for the inline aggregates used with
+    // FetchForWriting(). This is the default since Marten 9
     opts.Projections.UseIdentityMapForAggregates = true;
 })
 

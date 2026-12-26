@@ -344,7 +344,7 @@ var results = (await query.Query<Target>()
     .Include(x => x.UserId, dict)
     .ToListAsync());
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_many.cs#L451-L459' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_include_after_select_many' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_many.cs#L321-L329' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_include_after_select_many' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Batched query Support {#batched-query-support}
