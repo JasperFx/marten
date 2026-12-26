@@ -79,6 +79,19 @@ opts.Projections.Add(new CleaningScheduleProjection(), ProjectionLifecycle.Async
     asyncConfiguration: x => x.DeleteViewTypeOnTeardown<CleaningSchedule>());
 ```
 
+The projection can also name them itself, by implementing `IPublishesTypes` from `JasperFx.Events.Projections`. Marten
+reads it wherever the projection is registered, including as a member of a
+[composite projection](/events/projections/composite):
+
+```cs
+public class CleaningScheduleProjection : IProjection, IPublishesTypes
+{
+    public IEnumerable<Type> PublishedTypes() => [typeof(CleaningSchedule)];
+
+    // ApplyAsync() as before
+}
+```
+
 A rebuild of the projection now deletes every `CleaningSchedule` first, and the store derives a `CleaningSchedule` View
 slice handled by `CleaningScheduleProjection`. That slice merges with a declared `model.View<CleaningSchedule>()`. See
 [JasperFx/wolverine#6713](https://github.com/JasperFx/wolverine/issues/6713).
