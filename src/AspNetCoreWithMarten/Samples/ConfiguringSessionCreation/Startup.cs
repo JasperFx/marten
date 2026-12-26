@@ -66,7 +66,7 @@ public class Startup
             .BuildSessionsWith<CustomSessionFactory>();
 
         // In a "Production" environment, we're turning off the
-        // automatic database migrations and dynamic code generation
+        // automatic database migrations
         services.CritterStackDefaults(x =>
         {
             x.Production.ResourceAutoCreate = AutoCreate.None;

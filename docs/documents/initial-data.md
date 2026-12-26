@@ -1,7 +1,7 @@
 # Initial Baseline Data
 
 :::tip
-As of Marten V5.0, this feature requires you to either use the integration with the .Net `IHost` or use the new
+This feature requires you to either use the integration with the .NET `IHost` or use the
 `IDocumentStore.Advanced.ResetAllData()` method.
 :::
 
@@ -92,7 +92,7 @@ public class MyTestingData: IInitialData
 <!-- endSnippet -->
 
 Now, you'd like to use your exact application Marten configuration, but only for testing, add the `MyTestingData` initial data
-set to the application's Marten configuration. You can do that as of Marten v5.1 with the `IServiceCollection.InitializeMartenWith()`
+set to the application's Marten configuration. You can do that with the `IServiceCollection.InitializeMartenWith()`
 methods as shown in a sample below for a testing project:
 
 <!-- snippet: sample_using_initializemartenwith -->

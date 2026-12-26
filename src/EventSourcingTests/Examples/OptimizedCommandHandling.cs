@@ -218,8 +218,8 @@ public static class BootstrappingSample
             // same transaction as the events being appended
             opts.Projections.Snapshot<Order>(SnapshotLifecycle.Inline);
 
-            // Opt into an optimization for the inline aggregates
-            // used with FetchForWriting()
+            // An optimization for the inline aggregates used with
+            // FetchForWriting(). This is the default since Marten 9
             opts.Projections.UseIdentityMapForAggregates = true;
         })
 

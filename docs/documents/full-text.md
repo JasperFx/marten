@@ -1,9 +1,9 @@
 # Full Text Searching
 
-Full Text Indexes in Marten are built based on [GIN or GiST indexes](/documents/indexing/gin-gist-indexes) utilizing [Postgres built in Text Search functions](https://www.postgresql.org/docs/10/textsearch-controls.html). This enables the possibility to do more sophisticated searching through text fields.
+Full Text Indexes in Marten are built based on [GIN or GiST indexes](/documents/indexing/gin-gist-indexes) utilizing [Postgres built in Text Search functions](https://www.postgresql.org/docs/current/textsearch-controls.html). This enables the possibility to do more sophisticated searching through text fields.
 
 ::: warning
-To use this feature, you will need to use PostgreSQL version 13 or above, as this is the minimum version supported by Marten - this is also the data type that Marten use to store it's data.
+Marten requires PostgreSQL 15 or later, and every supported version includes full text search over `jsonb`.
 :::
 
 ::: tip
@@ -207,7 +207,8 @@ public class Article
 <!-- endSnippet -->
 
 ::: tip INFO
-To group multiple properties into single index you need to specify the same values in `IndexName` parameters.
+Properties share one index when they have the same `IndexName`. With no `IndexName`, properties with the same `RegConfig`
+share one, including the default `english`.
 :::
 
 * multiple indexes for multiple properties with custom settings
@@ -233,7 +234,7 @@ public class BlogPost
 
 ## Text Search {#text-search}
 
-Postgres contains built in [Text Search functions](https://www.postgresql.org/docs/10/textsearch-controls.html). They enable the possibility to do more sophisticated searching through text fields. Marten gives possibility to define full text indexes and perform queries on them.
+Postgres contains built in [Text Search functions](https://www.postgresql.org/docs/current/textsearch-controls.html). They enable the possibility to do more sophisticated searching through text fields. Marten gives possibility to define full text indexes and perform queries on them.
 Five full text search operators are supported, one per PostgreSQL query function plus a prefix form built on `to_tsquery`:
 
 * regular Search (to_tsquery)
@@ -272,7 +273,7 @@ var posts = (await session.Query<BlogPost>()
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Indexes/full_text_index.cs#L316-L322' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_phrase_search_in_query_sample' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-* web-style Search (websearch_to_tsquery, [supported from Postgres 11+](https://www.postgresql.org/docs/11/textsearch-controls.html)
+* web-style Search ([websearch_to_tsquery](https://www.postgresql.org/docs/current/textsearch-controls.html))
 
 <!-- snippet: sample_web_search_in_query_sample -->
 <a id='snippet-sample_web_search_in_query_sample'></a>

@@ -141,6 +141,7 @@ is configured as:
 1. `Live`, Marten is executing the live stream aggregation on the fly by loading all the events for this stream into memory and calculating
    the full `Order` state by applying each event in memory
 2. `Inline`, Marten is loading the persisted `Order` document directly from the underlying database
+3. `Async`, Marten is loading the persisted `Order` document, then applying any events the async daemon has not processed yet
 
 Regardless of how Marten is loading or deriving the state of `Order`, it's also quietly fetching the current version of that `Order` stream
 at the point that the aggregate was fetched. Stepping down inside the code, we're doing some crude validation of the current state of the
@@ -154,7 +155,7 @@ the standard `IDocumentSession.SaveChangesAsync()` method call. At that point, i
 
 ### Inline Optimization <Badge type="tip" text="7.25" />
 
-If you are using and `Inline` single stream projection for the aggregate being targeted by `FetchForWriting()`, you can make a performance optimization with this setting:
+If you are using an `Inline` single stream projection for the aggregate being targeted by `FetchForWriting()`, Marten applies a performance optimization that this setting controls. It has been on by default since Marten 9:
 
 <!-- snippet: sample_use_identity_map_for_inline_aggregates -->
 <a id='snippet-sample_use_identity_map_for_inline_aggregates'></a>
@@ -484,7 +485,7 @@ builder.Services.AddMarten(opts =>
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/OptimizedCommandHandling.cs#L210-L231' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_registering_order_as_inline' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-You can potentially gain some significant performance optimization by using the `UseIdentityMapForAggregates` flag shown above. To be clear, this optimization mostly helps when you have the combination in a command handler that:
+The `UseIdentityMapForAggregates` flag shown above, which is on by default since Marten 9, can be a significant performance optimization. To be clear, this optimization mostly helps when you have the combination in a command handler that:
 
 1. Uses `FetchForWriting` for an aggregate type
 2. That aggregate type is updated or built through an `Inline` projection or snapshot

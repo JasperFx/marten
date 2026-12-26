@@ -66,6 +66,5 @@ for how projections handle them.
 
 There are no specific requirements on the stream or aggregate type, the `T` in `StartStream<T>()`, which is stored as
 the stream's type in `mt_streams`. Marten does use it:
-[`UseMandatoryStreamTypeDeclaration`](/events/appending#mandatory-stream-types) requires it, the
-[optimized projection rebuilds](/events/projections/rebuilding#optimized-projection-rebuilds) rely on it, and an
-asynchronous projection can filter the events it loads by it.
+[`UseMandatoryStreamTypeDeclaration`](/events/appending#mandatory-stream-types) requires it, and an asynchronous
+projection can filter the events it loads by it.

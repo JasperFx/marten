@@ -57,8 +57,7 @@ public class Invoice
 
 ## Live Aggregation
 
-For projections that are running with an `Async` lifecycle, you can at least test single stream projections through the
-`AggregateStreamAsync()` behavior as shown below:
+You can test single stream projections of any lifecycle through the `AggregateStreamAsync()` behavior as shown below:
 
 <!-- snippet: sample_testing_live_projection -->
 <a id='snippet-sample_testing_live_projection'></a>
@@ -490,8 +489,7 @@ In the sample above, I used the `FakeTimeProvider` from the Microsoft.Extensions
 
 ### Solo Daemon Mode <Badge type="tip" text="8.8" />
 
-When running integration tests that use async projections, the default "Hot/Cold" leader election
-mode can cause slow test startup and advisory lock contention. Use `MartenDaemonModeIsSolo()` to
+When running integration tests against an application that uses `DaemonMode.HotCold`, the leader election can cause slow test startup and advisory lock contention. Use `MartenDaemonModeIsSolo()` to
 override the daemon mode for faster, more reliable tests:
 
 ```cs

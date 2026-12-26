@@ -6,8 +6,7 @@ For information on accessing and previewing the database schema objects generate
 
 ## Disabling Npgsql Logging <Badge type="tip" text="7.0" />
 
-As of Marten 9, Npgsql logging is **disabled** by default. If you need to enable it, or if you are
-running an earlier version where it was on by default, use this flag to control it:
+Npgsql logging is **disabled** by default since Marten 9, because it is very noisy. Set this flag to `false` to turn it on:
 
 <!-- snippet: sample_disabling_npgsql_logging -->
 <a id='snippet-sample_disabling_npgsql_logging'></a>
@@ -32,13 +31,7 @@ builder.ConfigureServices(services =>
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventAppenderPerfTester/Program.cs#L10-L29' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_disabling_npgsql_logging' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-As of Marten 9, this default has been reversed: `DisableNpgsqlLogging` now defaults to `true`, so Npgsql logging is off unless you explicitly set it to `false`.
-
 ## Listening for Document Store Events
-
-::: tip INFO
-All of the functionality in this section was added as part of Marten v0.8
-:::
 
 Marten has a facility for listening and even intercepting document persistence events with the `IDocumentSessionListener` interface:
 
@@ -150,8 +143,7 @@ using (var store = SeparateStore(_ =>
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/SessionMechanics/Using_Local_DocumentSessionListener_Tests.cs#L30-L41' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_registering-a-document-session-listener-1' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-The listeners can be used to modify an `IDocumentSession` and its related unit of work just before persisting. Marten itself will be using this mechanism
-internally to perform projections in the future.
+The listeners can be used to modify an `IDocumentSession` and its related unit of work just before persisting.
 
 The following fake, sample listener demonstrates how you can query into the pending changes before making a transactional commit, and also how to
 query what was done after a commit is made:
@@ -206,10 +198,10 @@ public class SimpleSessionListener: DocumentSessionListenerBase
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/SimpleSessionListener.cs#L10-L55' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_writing_custom_session_listener' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-As of Marten 1.4, you can also register `IDocumentSessionListener` objects scoped to a particular session with the
+You can also register `IDocumentSessionListener` objects scoped to a particular session with the
 `DocumentStore.OpenSession(SessionOptions)` signature.
 
-As of Marten v5, separate listeners will need to be registered for Document Store and Async Daemon. Adding listeners for Async Daemon are covered in the next section.
+Listeners are registered separately for the document store and the async daemon. Adding listeners for Async Daemon are covered in the next section.
 
 ### Store-agnostic commit listeners <Badge type="tip" text="9.28" />
 
@@ -345,7 +337,7 @@ StoreOptions(x =>
 
 ## Custom Logging
 
-Marten v0.8 comes with a new mechanism to plug in custom logging to the `IDocumentStore`, `IQuerySession`, and `IDocumentSession` activity:
+You can plug custom logging into the `IDocumentStore`, `IQuerySession`, and `IDocumentSession` activity:
 
 <!-- snippet: sample_imartenlogger -->
 <a id='snippet-sample_imartenlogger'></a>
@@ -459,7 +451,7 @@ session.Logger = new RecordingLogger();
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/CoreTests/StoreOptionsTests.cs#L199-L205' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_plugging-in-session-logger' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-The session logging is a different abstraction specifically so that you _could_ track database commands issued per session. In effect, my own shop is going to use this capability to understand what HTTP endpoints or service bus message handlers are being unnecessarily chatty in their database interactions. We also hope that the contextual logging of commands per document session makes it easier to understand how our systems behave.
+The session logging is a different abstraction specifically so that you _could_ track database commands issued per session. For example, you can use it to find the HTTP endpoints or message handlers that are unnecessarily chatty in their database interactions.
 
 <!-- snippet: sample_consolemartenlogger -->
 <a id='snippet-sample_consolemartenlogger'></a>

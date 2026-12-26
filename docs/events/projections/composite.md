@@ -461,7 +461,7 @@ have been committed yet, so the query returns an empty result for both.
 Marten provides four supported ways for a downstream stage to consume upstream stage output:
 
 * **`Updated<T>` and `ProjectionDeleted<T, TId>` synthetic events.** When an upstream
-  `SingleStreamProjection<T>` or `MultiStreamProjection<T>` updates or deletes a document, Marten
+  `SingleStreamProjection<TDoc, TId>` or `MultiStreamProjection<TDoc, TId>` updates or deletes a document, Marten
   injects a synthetic event into the downstream stage's event stream. The current snapshot of `T`
   is carried directly on the event payload, so no database lookup is needed.
 * **`EnrichWith<T>().ForEvent<E>().ForEntityId(...).AddReferences()`** (and the related
@@ -537,7 +537,7 @@ composite batch, so any entity the upstream just produced is reachable by id reg
 
 * Composite projections can include any possible kind of projection including aggregations or event projections or flat table projections
 * Composite projections can only run asynchronously
-* In the event progression table, you will see rows for both the parent projection and all constituent projections -- but they should never be different values. This is so that you can later de-couple the projections and also to...
+* In the event progression table, you will see rows for both the parent projection and all constituent projections -- but they should never be different values. This is so that you can later de-couple the projections.
 * The child parts of composite projections play nicely with `FetchForWriting`, `FetchLatest`, and `QueryForNonStaleData<T>()` operators
 * You can apply versions to the composite projection itself, and that will overwrite the version of each child projection within the composite
 * You can use as many stages as you wish, but we're not sure why you would need to use more than 2 or 3

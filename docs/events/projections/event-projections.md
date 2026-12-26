@@ -197,7 +197,7 @@ If you find yourself wanting this feature, maybe look to use one of the aggregat
 
 If there is any need within your `EventProjection` to use and/or modify the exact same document within the same batch of events -- and remember that event batches in projection rebuilds are measured in the hundreds -- you may want to force Marten to use its identity map tracking to cache those documents in memory rather than reloading them. And also to make sure you are applying changes to the correct version of the document as well if you are doing some kind of aggregation within an `EventProjection`.
 
-To use identity map tracking for a particular projection, you should enable it in its async option by setting the `EnableDocumentTrackingByIdentity` property.
+To use identity map tracking for a particular projection, you should enable it in its async option by setting the `EnableDocumentTrackingByIdentity` property. Only the async daemon uses this option. For an `Inline` projection, the tracking is that of the session you append the events with.
 
 <!-- snippet: sample_using_enable_document_tracking_in_event_projection_registration -->
 <a id='snippet-sample_using_enable_document_tracking_in_event_projection_registration'></a>
@@ -281,8 +281,8 @@ public partial class TrackedEventProjection: EventProjection
 ## Event Enrichment <Badge type="tip" text="8.29" />
 
 ::: warning
-Event enrichment is designed for **read model / query model** projections processed by the async
-daemon or inline during `SaveChangesAsync`. It is **not** called during `FetchForWriting()` or
+For an `EventProjection`, enrichment runs in the async daemon and inline during `SaveChangesAsync`. For aggregation
+projections it [runs in the async daemon only](/events/projections/enrichment). It is **not** called during `FetchForWriting()` or
 `FetchLatest()`. Avoid depending on enriched data in write model aggregates used with those APIs.
 :::
 

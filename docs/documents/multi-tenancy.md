@@ -586,10 +586,10 @@ Within one database, Marten has two tenancy styles: single and conjoined. Databa
 
 ### Conjoined Tenancy
 
-The conjoined (`TenancyStyle.Conjoined`) multi-tenancy in Marten is implemented by associating each record with a tenant identifier. As such, Marten does not guarantee or enforce data isolation via database access privileges.
+The conjoined (`TenancyStyle.Conjoined`) multi-tenancy in Marten is implemented by associating each record with a tenant identifier. Marten filters by that identifier in the SQL it generates. Data isolation is not enforced by the database itself unless you turn on [Row Level Security](#row-level-security).
 
 #### Effects On Schema
 
-Once enabled, `TenancyStyle.Conjoined` introduces a `tenant_id` column to Marten tables. This column, of type `varchar` with the default value of `*DEFAULT*` (default tenancy), holds the tenant identifier associated with the record. Furthermore, Marten creates an index on this column by default.
+Once enabled, `TenancyStyle.Conjoined` introduces a `tenant_id` column to Marten tables. This column, of type `varchar` with the default value of `*DEFAULT*` (default tenancy), holds the tenant identifier associated with the record. The column leads the primary key by default, so it needs no index of its own. Marten only adds a separate index on it when the primary key ordering is `PrimaryKeyTenancyOrdering.Id_Then_TenantId`.
 
 A unique index may optionally be scoped per tenant (see [unique indexes](/documents/indexing/unique)).

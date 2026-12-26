@@ -36,10 +36,6 @@ and the [command line tools](https://weasel.jasperfx.net/cli/).
 
 ## Development Time with "Auto Create" Mode
 
-::: warning
-Heads up, all the API methods for invoking schema checks or patches or migrations are now asynchronous as of Marten V4.
-:::
-
 As long as you have rights to alter your Postgresql database, you can happily set up Marten in one of the permissive "AutoCreate"
 modes and not worry about schema changes at all as you happily code new features and change existing document types:
 
@@ -186,7 +182,7 @@ including the `--parallel` flag for a store with many tenant databases):
 dotnet run -- db-apply
 ```
 
-Lastly, Marten V5 adds a new option to have the latest database changes detected and applied on application startup with
+Lastly, there is an option to have the latest database changes detected and applied on application startup with
 
 <!-- snippet: sample_using_applyalldatabasechangesonstartup -->
 <a id='snippet-sample_using_applyalldatabasechangesonstartup'></a>

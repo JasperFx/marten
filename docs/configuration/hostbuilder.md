@@ -86,7 +86,7 @@ The second option is to supply a [nested closure](https://martinfowler.com/dslCa
 
 ::: tip
 The samples below use `CritterStackDefaults(...)` to wire per-environment defaults for resource
-auto-create and code generation mode. `CritterStackDefaults` and the underlying `JasperFxOptions`
+auto-create. `CritterStackDefaults` and the underlying `JasperFxOptions`
 are part of the shared JasperFx infrastructure that Marten and Wolverine consume in common — see
 the [JasperFx shared libraries documentation](https://shared-libs.jasperfx.net/configuration/critter-stack-defaults) for the full set
 of options and how development / production defaults are resolved.
@@ -687,8 +687,8 @@ This correlation tracking might be better with structural logging with something
 
 ## Eager Initialization of the DocumentStore
 
-Sorry, but as of Marten 7, it is no longer possible to force the `DocumentStore` to be initialized during `IHost` bootstrapping. 
-We had to make this change to avoid using any synchronous IO during bootstrapping.
+It is not possible to force the `DocumentStore` to be initialized during `IHost` bootstrapping, because that would need
+synchronous IO.
 
 ## Ancillary Marten Stores <Badge type="tip" text="5.0" />
 

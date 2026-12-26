@@ -177,7 +177,7 @@ A few rules for an operation of your own:
 
 ## Bulk Loading
 
-Marten supports [Postgresql's COPY](http://www.postgresql.org/docs/9.4/static/sql-copy.html) functionality for very efficient insertion of documents like you might need for test data set up or data migrations. Marten calls this feature "Bulk Insert," and it's exposed off the `IDocumentStore` interface as shown below:
+Marten supports [Postgresql's COPY](https://www.postgresql.org/docs/current/sql-copy.html) functionality for very efficient insertion of documents like you might need for test data set up or data migrations. Marten calls this feature "Bulk Insert," and it's exposed off the `IDocumentStore` interface as shown below:
 
 <!-- snippet: sample_using_bulk_insert -->
 <a id='snippet-sample_using_bulk_insert'></a>

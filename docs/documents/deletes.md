@@ -132,7 +132,7 @@ var store = DocumentStore.For(_ =>
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Deleting/configuring_mapping_deletion_style.cs#L56-L61' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_soft-delete-configuration-via-fi' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-With Marten v4.0, you can also opt into soft-deleted mechanics by having your document type implement the Marten `ISoftDeleted`
+You can also opt into soft-deleted mechanics by having your document type implement the Marten `ISoftDeleted`
 interface as shown below:
 
 <!-- snippet: sample_implementing_isoftdeleted -->
@@ -156,7 +156,7 @@ public class MySoftDeletedDoc: ISoftDeleted
 More on `ISoftDeleted` in a later section on exposing soft-deleted metadata directly
 on documents.
 
-Also starting in Marten v4.0, you can also say globally that you want all document types
+You can also say globally that you want all document types
 to be soft-deleted unless explicitly configured otherwise like this:
 
 <!-- snippet: sample_alldocumenttypesshouldbesoftdeleted -->
@@ -493,8 +493,7 @@ timestamp itself is excluded from the results.
 
 ### Undoing Soft-Deleted Documents
 
-New in Marten v4.0 is a mechanism to mark any soft-deleted documents matching a supplied criteria
-as not being deleted. The only usage so far is using a Linq expression as shown below:
+You can mark any soft-deleted documents matching supplied criteria as not being deleted. The only usage so far is using a Linq expression as shown below:
 
 <!-- snippet: sample_undodeletion -->
 <a id='snippet-sample_undodeletion'></a>
@@ -513,7 +512,7 @@ internal Task UndoDeletion(IDocumentSession session, Guid userId)
 
 ### Explicit Hard Deletes
 
-New in v4.0 is the ability to force Marten to perform hard deletes even on document types
+You can force Marten to perform hard deletes even on document types
 that are normally soft-deleted:
 
 <!-- snippet: sample_harddeletes -->

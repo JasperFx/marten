@@ -2,7 +2,7 @@
 
 See [Exploring the Postgres GIN index](https://hashrocket.com/blog/posts/exploring-postgres-gin-index) for more information on the GIN index strategy within Postgresql.
 
-To optimize a wider range of ad-hoc queries against the document JSONB, you can apply a [GIN index](http://www.postgresql.org/docs/9.4/static/gin.html) to
+To optimize a wider range of ad-hoc queries against the document JSONB, you can apply a [GIN index](https://www.postgresql.org/docs/current/gin.html) to
 the JSON field in the database:
 
 <!-- snippet: sample_indexexamples -->
@@ -46,8 +46,6 @@ var store = DocumentStore.For(options =>
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/MartenRegistryExamples.cs#L66-L102' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_indexexamples' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
-
-**Marten may be changed to make the GIN index on the data field be automatic in the future.**
 
 ## GIN Indexes for Child Collections <Badge type="tip" text="9.15" />
 

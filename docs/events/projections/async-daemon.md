@@ -1,7 +1,7 @@
 # Async Projections Daemon
 
-The *Async Daemon* is the nickname for Marten's built in asynchronous projection processing engine. The current async daemon from Marten V4 on requires no other infrastructure
-besides Postgresql and Marten itself. The daemon itself runs inside an [IHostedService](https://docs.microsoft.com/en-us/aspnet/core/fundamentals/host/hosted-services?view=aspnetcore-5.0&tabs=visual-studio) implementation in your application. The **daemon is disabled by default**.
+The *Async Daemon* is the nickname for Marten's built in asynchronous projection processing engine. The async daemon requires no other infrastructure
+besides Postgresql and Marten itself. The daemon itself runs inside an [IHostedService](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/host/hosted-services) implementation in your application. The **daemon is disabled by default**.
 
 The *Async Daemon* will process events **in order** through all projections registered with an
 asynchronous lifecycle.
@@ -1107,7 +1107,7 @@ public static async Task CorrectProgression(IDocumentStore store, CancellationTo
 
 ## Command Line Support
 
-If you're using [Marten's command line support](/configuration/cli), you have the new `projections` command to help
+If you're using [Marten's command line support](/configuration/cli), you have the `projections` command to help
 manage the daemon at development or even deployment time.
 
 The command takes an action as its first argument: `run` (the default), `list`, `rebuild`, `parked` or `floor`.

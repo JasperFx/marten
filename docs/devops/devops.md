@@ -114,7 +114,8 @@ WORKDIR /app
 COPY --chown=nonroot:nonroot --from=build /app/publish .
 
 FROM runtime
-EXPOSE 5000
+# The .NET container images listen on port 8080 by default
+EXPOSE 8080
 USER nonroot
 ENTRYPOINT ["dotnet", "Application.dll"]
 ```
@@ -143,11 +144,16 @@ Then depending on your situation you can do a full dump
 .\migrations db-dump ..\Migrations\scripts\up\202312101536_marten_initial_database.sql
 ```
 
-Or a patch, which also writes the matching rollback script next to it (`2202312101536_patch1.drop.sql`)
+Or a patch, which also writes the matching rollback script next to it (`202312101636_patch1.drop.sql`)
 
 ```powershell
-.\migrations db-patch ..\Migrations\scripts\up\2202312101536_patch1.sql
+.\migrations db-patch ..\Migrations\scripts\up\202312101636_patch1.sql
 ```
+
+::: warning
+Move the `.drop.sql` file out of `scripts\up` before you build the migrations image. grate runs every `.sql` file in that
+folder, so it would also run a rollback script left there.
+:::
 
 ::: warning
 These generated files are a good starting point, but always evaluate whether the output matches your database schema and migration strategy!
@@ -213,7 +219,7 @@ In this section, we'll discuss setting up GitHub Actions for building and testin
             uses: actions/checkout@v4
 
           - name: Setup .NET
-            uses: actions/setup-dotnet@v3
+            uses: actions/setup-dotnet@v5
             with:
               dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -280,7 +286,7 @@ Before you can push images to a registry, you need to log in. This step typicall
 
 ```yaml
 - name: Login to Docker Hub
-  uses: docker/login-action@v1
+  uses: docker/login-action@v3
   with:
     username: ${{ secrets.DOCKER_HUB_USERNAME }}
     password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
@@ -367,7 +373,7 @@ For example, the deployment part of the YAML may look like:
         - name: myapp
           image: myapp/application:${TAG} # TAG is dynamically replaced by Octopus
           ports:
-          - containerPort: 80
+          - containerPort: 8080
 ```
 
 ### 3. Using Migrations as an Init Container

@@ -47,7 +47,7 @@ System.Text.Json is then unavailable, such as [C# union members](/documents/quer
 serializer configured after it replaces the one with the geometry converters.
 :::
 
-`UsePostGIS()` is multi-tenant aware. Multi-database setups (single-server-per-tenant, master-table tenancy, sharded tenancy) all create the extension in each tenant database via Marten's `ExtendedSchemaObjects`.
+Multi-database setups (single-server-per-tenant, master-table tenancy, sharded tenancy) all create the extension in each tenant database via Marten's `ExtendedSchemaObjects`.
 
 ## Modelling a spatial document
 
@@ -137,7 +137,8 @@ These map to [`ST_Contains`](https://postgis.net/docs/ST_Contains.html) and [`ST
 
 ## Notes & limitations
 
-- The query helpers run raw SQL through the session's connection — they do not go through Marten's LINQ provider or compiled-query cache. Document instances are deserialized via the store's `ISerializer`.
+- The query helpers run raw SQL on a connection of their own from the session's database, so they do not see changes in the session's open transaction. They do not go through Marten's LINQ provider or compiled-query cache. Document instances are deserialized via the store's `ISerializer`.
+- The query helpers do not filter by tenant or by soft delete. On a conjoined multi-tenanted or soft-deleted document type, they also return other tenants' documents and deleted ones.
 - The spatial value lives inside the JSONB document and is cast to PostGIS types at query time (`ST_GeomFromGeoJSON(d.data->'<member>')::<type>`). For large tables, add a [functional GiST index](https://postgis.net/workshops/postgis-intro/indexing.html) on that expression to keep the spatial operators index-accelerated.
-- The Newtonsoft `JsonNetSerializer` is registered for you by `UsePostGIS()`. If you have your own serializer configuration, call `UsePostGIS()` first and tweak the serializer afterwards.
+- The Newtonsoft `JsonNetSerializer` is registered for you by `UsePostGIS()`. To customize it, call `UsePostGIS()` first and then change the settings of that registered serializer. Do not replace it: a serializer set after `UsePostGIS()` drops the geometry converters.
 - Only simple member access expressions are supported in the spatial property selector (`x => x.Location`), matching the Marten LINQ conventions.
