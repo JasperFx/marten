@@ -1,3 +1,7 @@
+---
+description: "Breaking changes and upgrade steps for each major version of Marten."
+---
+
 # Migration Guide
 
 ## What's new in Marten 10 {#whats-new-in-marten-10}

@@ -1,3 +1,7 @@
+---
+description: "Store, insert, update and bulk insert documents with Marten, and control how changes are saved in a unit of work."
+---
+
 # Storing Documents
 
 The primary function of Marten is to store and retrieve documents to a Postgresql database, so here's
@@ -88,7 +92,7 @@ using (var session = theStore.LightweightSession())
     await session.SaveChangesAsync();
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Writing/document_inserts.cs#L79-L87' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_sample-document-insertonly' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Writing/document_inserts.cs#L65-L73' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_sample-document-insertonly' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Marten's sessions also implement the single-document `Insert<T>(T)` and `Update<T>(T)` of JasperFx's store-agnostic

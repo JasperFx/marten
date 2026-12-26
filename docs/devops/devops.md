@@ -1,3 +1,7 @@
+---
+description: "Build a Docker image for a Marten application and deploy its database migrations."
+---
+
 # DevOps with Marten: Setting Up a Dockerfile and Migrations
 
 ## Introduction

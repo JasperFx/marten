@@ -1,3 +1,7 @@
+---
+description: "Project Marten events to Entity Framework Core entities."
+---
+
 # EF Core Projections
 
 Marten provides first-class support for projecting events into Entity Framework Core `DbContext` entities. This lets you use EF Core's model configuration, change tracking, and migration tooling while still benefiting from Marten's event sourcing infrastructure.

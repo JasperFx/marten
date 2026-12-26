@@ -1,3 +1,7 @@
+---
+description: "Configure JSON serialization in Marten with System.Text.Json or Newtonsoft.Json."
+---
+
 # Json Serialization
 
 An absolutely essential ingredient in Marten's persistence strategy is JSON serialization of the document objects. Marten aims to make the

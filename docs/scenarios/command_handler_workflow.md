@@ -1,3 +1,7 @@
+---
+description: "Write CQRS command handlers over event-sourced aggregates with Marten's FetchForWriting and optimistic concurrency."
+---
+
 # CQRS Command Handler Workflow for Capturing Events
 
 ::: tip

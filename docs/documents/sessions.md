@@ -1,3 +1,7 @@
+---
+description: "Choose between query, lightweight, identity map and dirty checked sessions in Marten, and configure how sessions are opened."
+---
+
 # Opening Sessions
 
 `IDocumentStore` is the root of Marten usage, but most Marten usage in code will

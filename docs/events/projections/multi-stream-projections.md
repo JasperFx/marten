@@ -1,3 +1,7 @@
+---
+description: "Build documents from the events of many streams with Marten, including grouping and fan out rules."
+---
+
 # Multi-Stream Projections
 
 ::: warning
@@ -285,7 +289,7 @@ public partial class CustomerInsightsProjection : MultiStreamProjection<Customer
         => current with { NewCustomers = current.NewCustomers - 1 };
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Bugs/Bug_2883_ievent_not_working_as_identity_source_in_multistream_projections.cs#L70-L90' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_ievent_for_document_identity_in_projections' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Bugs/MultiStream/Bug_2883_ievent_not_working_as_identity_source_in_multistream_projections.cs#L70-L90' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_ievent_for_document_identity_in_projections' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Simple Example of Events Updating Multiple Views
@@ -1447,6 +1451,44 @@ public partial class DayProjection: MultiStreamProjection<Day, int>
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/Aggregations/multi_stream_projections.cs#L254-L324' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_showing_fanout_rules' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+### Fanning Out before Grouping {#fanning-out-before-grouping}
+
+By default, Marten groups the parent events into documents first and fans them out afterward
+(`FanoutMode.AfterGrouping`), so all the children of an event go to the documents that the parent event belongs to. If
+the children of one event belong to *different* documents, use `FanoutMode.BeforeGrouping` and give the child type its
+own `Identity()` rule:
+
+<!-- snippet: sample_fan_out_before_grouping -->
+<a id='snippet-sample_fan_out_before_grouping'></a>
+```cs
+public class WarehouseShipmentsProjection: MultiStreamProjection<WarehouseShipments, string>
+{
+    public WarehouseShipmentsProjection()
+    {
+        // Split each ParcelShipped event into its lines first. The lines are combined
+        // so that there is only one for each warehouse...
+        FanOut<ParcelShipped, ParcelLine>(
+            x => x.Lines
+                .GroupBy(line => line.WarehouseId)
+                .Select(g => new ParcelLine(g.Key, g.Sum(line => line.Quantity))),
+            FanoutMode.BeforeGrouping);
+
+        // ...so that every line can go to a different document
+        Identity<ParcelLine>(x => x.WarehouseId);
+    }
+
+    public void Apply(WarehouseShipments view, ParcelLine line) => view.Quantity += line.Quantity;
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/projection_option_samples.cs#L34-L55' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fan_out_before_grouping' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+::: warning
+With `BeforeGrouping`, a document only receives the **first** child of each parent event that maps to it. Any others are
+dropped without an error. Return at most one child per document from the fan out function, as the sample does by combining
+the lines of each warehouse. `AfterGrouping` does not have this limit.
+:::
 
 ## Using Custom Grouper with Fan Out Feature for Event Projections
 

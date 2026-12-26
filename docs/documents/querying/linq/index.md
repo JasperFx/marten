@@ -1,3 +1,7 @@
+---
+description: "The LINQ operators and query shapes that Marten supports against PostgreSQL documents."
+---
+
 # Querying Documents with Linq
 
 Marten has its own LINQ provider. It translates a subset of the standard

@@ -630,6 +630,13 @@ session is opened for an unknown tenant ID, Marten will automatically:
 This means your application code can simply use `store.LightweightSession("any-tenant-id")` and
 Marten handles the rest.
 
+#### When an Assigned Database Is Missing {#assigned-shard-not-found}
+
+A tenant stays on the database it was assigned to. If that database is no longer in the pool, opening a session for the
+tenant throws `AssignedShardNotFoundException`, with the `TenantId` and `DatabaseId`. Marten doesn't pick another
+database, because the tenant's data is still on the old one. Add the database back with `AddDatabaseToPoolAsync()`, or
+move the tenant's data yourself and then assign the tenant explicitly with `AddTenantToShardAsync()`.
+
 ### Async Daemon Support
 
 The async daemon automatically discovers all databases in the pool through `BuildDatabases()` and

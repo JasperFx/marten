@@ -1,3 +1,7 @@
+---
+description: "Test Marten projections with unit tests and with integration tests that run the async daemon."
+---
+
 # Testing Projections
 
 So you're using Marten, you've embraced event sourcing and projections, and now you'd like to write some tests against your

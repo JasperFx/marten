@@ -173,3 +173,43 @@ Each calculated index on a document type needs its own name. Declaring the same 
 same member a second time, or again with only `Casing = Lower`, throws an `InvalidOperationException` when the document
 type is configured. To keep a second index over the same member, set its `Name` in the customization `Action`. See
 [Declaring the same computed index twice throws](/migration-guide#declaring-the-same-computed-index-twice-throws).
+
+### More Index Options {#more-index-options}
+
+The same Lambda can set any other option of a PostgreSQL index:
+
+<!-- snippet: sample_more_index_options -->
+<a id='snippet-sample_more_index_options'></a>
+```cs
+opts.Schema.For<Voucher>()
+    .Duplicate(x => x.RedeemedAt)
+    .Index(x => x.Code, x =>
+    {
+        x.IsUnique = true;
+
+        // Treat nulls as equal, so that only one document can have no Code
+        x.NullsNotDistinct = true;
+
+        // Copy other columns of the table into the index
+        x.IncludeColumns = ["redeemed_at"];
+    })
+    .Index(x => x.CustomerId, x =>
+    {
+        x.SortOrder = SortOrder.Desc;
+        x.NullsSortOrder = NullsSortOrder.Last;
+
+        // Leave free space in the index pages for later updates
+        x.FillFactor = 80;
+    });
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Indexes/index_option_samples.cs#L29-L52' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_more_index_options' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+| Option | PostgreSQL equivalent |
+| --- | --- |
+| `NullsNotDistinct` | `NULLS NOT DISTINCT`. Only affects unique indexes |
+| `IncludeColumns` | `INCLUDE (...)`. Takes column names, so [duplicate the field](/documents/indexing/duplicated-fields) first |
+| `NullsSortOrder` | `NULLS FIRST` or `NULLS LAST` |
+| `FillFactor` | `WITH (fillfactor = ...)` |
+| `Collation` | `COLLATE` |
+| `TableSpace` | `TABLESPACE` |

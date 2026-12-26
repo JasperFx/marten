@@ -1,3 +1,7 @@
+---
+description: "Stream JSON documents and event-sourced aggregates straight to HTTP responses in ASP.NET Core with Marten.AspNetCore."
+---
+
 # Marten.AspNetCore
 
 ::: tip

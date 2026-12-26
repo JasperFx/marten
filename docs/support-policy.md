@@ -1,3 +1,7 @@
+---
+description: "Supported versions of Marten, .NET and PostgreSQL."
+---
+
 # Support Policy
 
 Community support (via our Github & Discord) is offered for the current major version of Marten. The previous major version is supported for high-priority bug and security patches for up to 6 months after a new major version is released.

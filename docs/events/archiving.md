@@ -1,3 +1,7 @@
+---
+description: "Archive Marten event streams so that they are left out of queries and projections, and partition archived events."
+---
+
 # Archiving Event Streams
 
 Like most (all?) event stores, Marten is designed around the idea of the events being persisted to a single file, immutable
