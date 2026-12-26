@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events;
 using Marten.Internal;
+using Marten.Internal.Storage;
 using Marten.Linq.QueryHandlers;
 using Marten.Linq.Selectors;
 using Weasel.Postgresql;
@@ -28,6 +29,8 @@ internal class SingleEventQueryHandler: IQueryHandler<IEvent>
 
         sql.Append(" where id = ");
         sql.AppendParameter(_id);
+
+        _selector.AddTenancyFilter(sql, session);
     }
 
     public async Task<IEvent> HandleAsync(DbDataReader reader, IStorageSession session,
