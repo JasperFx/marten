@@ -143,7 +143,7 @@ builder.Services.AddMarten(opts =>
     opts.Projections.RebuildWithBulkCopy = true;
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L39-L50' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_with_bulk_copy' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L57-L68' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_with_bulk_copy' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 When enabled, a **rebuild** batch buffers document inserts and flushes them through the same
@@ -338,6 +338,92 @@ works on what the prior version wrote, such as an [event projection](/events/pro
 the same documents, and only when the new version has no need to see the earlier events.
 :::
 
+### Deploying a New Version Without Starting It <Badge type="tip" text="10.8" /> {#deploying-a-new-version-without-starting-it}
+
+A new version normally starts building as soon as the green nodes start. With `StartWhenReleased()` you deploy it now
+and start it later, at night for example, when the database has room for the work:
+
+<!-- snippet: sample_projection_that_starts_when_released -->
+<a id='snippet-sample_projection_that_starts_when_released'></a>
+```cs
+public class RouteProjection: SingleStreamProjection<Trip, Guid>
+{
+    public RouteProjection()
+    {
+        Name = "Route";
+        Version = 2;
+
+        // Deploy version 2, but don't build it until somebody releases it
+        Options.StartWhenReleased();
+    }
+
+    // Apply(...) methods as usual
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L30-L46' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_projection_that_starts_when_released' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Version 2 is now registered, but it's *held*: it has no agents, loads no events and writes nothing. Start it from the
+command line, using the build that contains the new version:
+
+```bash
+dotnet run -- projections release Route --version 2
+```
+
+or from code:
+
+<!-- snippet: sample_release_a_projection_version -->
+<a id='snippet-sample_release_a_projection_version'></a>
+```cs
+// True if this call released it, false if it wasn't held
+var released = await store.Advanced.ProjectionRollouts.ReleaseAsync("Route", 2, token);
+
+// Every version that waits, or waited, for a release: Held or Building
+foreach (var rollout in await store.Advanced.ProjectionRollouts.AllAsync(token))
+{
+    Console.WriteLine($"{rollout.ProjectionName} version {rollout.Version}: {rollout.State}");
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L73-L84' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_release_a_projection_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Running applications pick the release up by themselves, without a restart: the daemon looks for one every
+`opts.Projections.LeadershipPollingTime`, 5 seconds by default. Releasing is safe to do twice, so it can be the job of a
+nightly schedule. `dotnet run -- projections rollouts` lists what is held.
+
+- **One release covers the whole store**: every database and every tenant, including those you add later.
+- **It's permanent.** The release survives restarts, rebuilds and `ResetAllData()`.
+- **A held version you replace is simply gone.** Deploy version 3 while version 2 is still held, and there is nothing
+  to clean up. Version 3 waits for its own release if it also calls `StartWhenReleased()`.
+- **A version that already has progress isn't held.** Adding `StartWhenReleased()` to a version that already runs
+  doesn't stop it.
+- **On a [composite projection](/events/projections/composite)**, set it on the composite. Its members run inside it.
+- **An inline projection can't wait.** The store refuses that combination when it's built.
+
+While a version is held, its documents don't exist yet, so `LoadAsync()` and `Query()` find nothing for it.
+`FetchForWriting()` and `FetchLatest()` still work, by applying the stream's events each time. Starting, rebuilding or
+rewinding a held version is refused, `WaitForNonStaleProjectionDataAsync()` doesn't wait for it, and
+[stream compaction](/events/compacting) treats it like any other version that hasn't seen the events yet: a stream it
+reads isn't compacted.
+
+Releases are stored in the `mt_event_projection_rollouts` table. The state of a version is one decision for the whole
+store, so only one database's table is used, and looking for a release is one query, however many databases there are:
+
+- a store with a master database (a master tenant table, sharded databases, or one server that Marten creates the
+  databases on) uses the master database;
+- any other store uses its default database, or the first one you registered if there is no default. Add new databases
+  after it, so that it stays the first.
+
+Marten creates the table in every event store schema, whether or not you use this. On a server that Marten creates the
+databases on, it only puts the table in the maintenance database when a projection waits for a release. Under
+`AutoCreate.None`, apply the migration before you release anything.
+
+This works with Marten's own daemon in `Solo` and `HotCold` mode, and with Wolverine's managed event subscription
+distribution. If blue and green nodes run in one Wolverine cluster, Wolverine has to
+[look for releases on every node](https://wolverinefx.net/guide/durability/marten/distribution.html#deploying-a-projection-version-without-starting-it).
+A version that doesn't do that yet starts the released projection after a restart of the green nodes. A daemon you build yourself with `BuildProjectionDaemonAsync()` looks for a release when it starts a shard,
+not while it runs.
+
 ## Rebuilding a Single Stream <Badge type="tip" text="7.28" /> {#rebuilding-a-single-stream}
 
 A long standing request has been to be able to rebuild only a single stream or subset of streams
@@ -388,7 +474,7 @@ var result = await daemon.RebuildIdentityAsync("Trip", tenantId: null, identity:
 
 // The document is now consistent with every event of its stream up to result.BoundCeiling
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L55-L61' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_one_identity_through_the_daemon' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/rebuilding_documentation_samples.cs#L89-L95' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_one_identity_through_the_daemon' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Any other multi-stream projection is refused with `IdentityRebuildRefusal.IdentityNotFindable`. For those,
