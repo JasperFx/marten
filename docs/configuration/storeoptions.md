@@ -44,6 +44,8 @@ While it is possible to mix and match configuration styles, the Marten team reco
 confusion later.
 :::
 
+The `AddJasperFx()` options that Marten shares with the rest of the Critter Stack, including per-environment profiles, are covered by [JasperFxOptions](https://shared-libs.jasperfx.net/configuration/jasperfx-options) in the shared JasperFx documentation.
+
 ## Custom StoreOptions
 
 It's perfectly valid to create your own subclass of `StoreOptions` that configures itself, as shown below.

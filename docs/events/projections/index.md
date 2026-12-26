@@ -103,6 +103,12 @@ For other descriptions of the *Projections* pattern inside of Event Sourcing arc
 
 Now, let's move on to *how* you build projections in Marten with a discussion of...
 
+Choosing between inline, live and async is mostly a consistency decision. [Event Sourcing Without the Eventual Consistency Tax: Strong Consistency Options in Marten and Polecat](https://jasperfx.net/news/strong-consistency-event-sourcing-marten-polecat) works through the trade-offs.
+
+This live stream on projections was recorded for Marten 8:
+
+@[youtube](kts25i1qPSg)
+
 ## Choosing a Projection Type
 
 :::tip

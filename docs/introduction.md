@@ -49,7 +49,9 @@ Marten is feature-rich and focused on accessibility, and we do that without comp
 
 Whether you're working on a new greenfield project or a bigger enterprise one, Marten will help you to quickly iterate and evolve your system with a focus on business value.
 
-Here's an [introduction to Marten from Citus Con 2023](https://www.youtube.com/watch?v=rrWweRReLZM).
+Here's an introduction to Marten from Citus Con 2023:
+
+@[youtube](rrWweRReLZM)
 
 ## Main features
 

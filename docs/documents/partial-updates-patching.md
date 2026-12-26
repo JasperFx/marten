@@ -4,6 +4,8 @@ Partial update or patching JSON involves making changes to specific parts of a J
 
 Marten's patching is built into the core library, using PostgreSQL PL/pgSQL functions and JSON operators.
 
+Polecat and Fisher share this API. [Change Documents Without Loading Them: The Patching API in Marten, Polecat, and Fisher](https://jasperfx.net/news/patching-api-marten-polecat-fisher) compares the three and shows what each database does underneath.
+
 ## Patching API
 
 Marten's Patching API is a mechanism to update persisted documents without having to first load the document into memory.

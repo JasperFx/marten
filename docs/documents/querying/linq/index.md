@@ -28,6 +28,8 @@ to use instead. Use `ToListAsync()`, `FirstAsync()`, `CountAsync()` and the othe
 [migration guide](/migration-guide#synchronous-data-access-is-gone-in-10-0-0).
 :::
 
+[Smarter LINQ: Pushing More of Your Query Into PostgreSQL](https://jasperfx.net/news/smarter-marten-linq-postgresql) covers the kinds of `Where()` and `Select()` expressions that now run in PostgreSQL rather than in your application.
+
 ## What Marten Supports {#what-marten-supports}
 
 The tables below list the LINQ operators and expression shapes Marten translates to SQL. Each row links to an

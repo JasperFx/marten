@@ -20,6 +20,8 @@ will prefer to use either attributes or the new embedded configuration option wi
 better to keep the persistence configuration on the document type itself for easier traceability. Either way,
 Marten has you covered with the various configuration options shown here.
 
+For advice on picking an indexing strategy, see [Indexing JSON Documents in Marten and Polecat](https://jasperfx.net/news/indexing-json-documents-marten-polecat). The index definitions themselves are applied by Weasel, whose [PostgreSQL table and index support](https://weasel.jasperfx.net/postgresql/tables.html) is documented separately.
+
 ## Which Indexes Are Used <Badge type="tip" text="10.0" /> {#which-indexes-are-used}
 
 Every index costs every write, and indexes declared over the life of an application pile up. `DocumentStore`

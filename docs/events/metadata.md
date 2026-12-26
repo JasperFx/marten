@@ -105,6 +105,8 @@ events.ShouldAllBe(e => e.CausationId == "The Cause");
  To utilize metadata within Projections, see [Using Event Metadata in Aggregates](/events/projections/aggregate-projections#using-event-metadata).
 :::
 
+To follow the same correlation, causation and user metadata from a Wolverine message through to the events it writes, see [Metadata All the Way Down: Correlation, Causation, and Headers Across Wolverine, Marten, and Polecat](https://jasperfx.net/news/event-and-message-metadata-in-the-critter-stack).
+
 ## Overriding Metadata <Badge type="tip" text="8.4" />
 
 It's now possible to override some of the metadata on individual events at the point

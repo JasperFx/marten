@@ -17,6 +17,10 @@ While it's going to be far less mechanical work than persisting an application v
 matching schema objects in your Postgresql database and you'll need some mechanism for keeping your database schema up to date
 with the Marten `StoreOptions` configuration in your system.
 
+For an overview of the whole model, see [Clone n' Go with Stateful Resources and Weasel](https://jasperfx.net/news/stateful-resources-and-database-migrations) and [Meet Weasel: The Schema Engine Powering the Whole Critter Stack](https://jasperfx.net/news/meet-weasel-critter-stack-schema-engine).
+
+There is also a recorded [conversation about migrations and Marten](https://www.youtube.com/watch?v=_ICoF0utyt4) from the .NET Data Community Standup.
+
 ## Choosing an Approach
 
 Marten always computes the migration the same way: Weasel compares the schema objects your `StoreOptions` describe against the live

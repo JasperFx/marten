@@ -49,6 +49,8 @@ public async Task RunRebuildAsync()
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/RebuildRunner.cs#L30-L44' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuild-single-projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+If a rebuild has to happen while the system stays up, see [Rebuilding Projections Without Downtime](https://jasperfx.net/news/rebuilding-projections-without-downtime), and [Tenants Taking Turns](https://jasperfx.net/news/tenants-taking-turns) for limiting the work in flight when there are many tenants.
+
 ## Capping Rebuild Concurrency <Badge type="tip" text="9.13" /> {#capping-rebuild-concurrency}
 
 Rebuilding fans out one rebuild "cell" per (projection × tenant/shard). On a wide store — many projections, or

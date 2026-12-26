@@ -39,12 +39,12 @@ public async Task export_ddl()
 
 ::: tip
 Exporting is offline. `ToDatabaseScript()`, `WriteCreationScriptToFile()`, `WriteScriptsByType()` and the
-`db-dump` command all build the script from your configuration alone — they neither connect to the database nor
+[`db-dump`](https://weasel.jasperfx.net/cli/db-dump.html) command all build the script from your configuration alone — they neither connect to the database nor
 create anything in it. That holds whatever id strategies your documents use, so `db-dump` is safe to run on a
 build machine that has no database in reach.
 
 Everything else in the `db-` family does need a database, because it works out the difference between your
-configuration and what is already there: `db-patch` and `db-assert` connect and read, and `db-apply` connects
+configuration and what is already there: [`db-patch`](https://weasel.jasperfx.net/cli/db-patch.html) and `db-assert` connect and read, and `db-apply` connects
 and writes.
 :::
 

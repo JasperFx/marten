@@ -54,6 +54,8 @@ about the `UseIdentityMapForAggregates` option.
 `UseOptimizedProjectionRebuilds` is obsolete and does nothing. See
 [Optimized Projection Rebuilds](/events/projections/rebuilding.html#optimized-projection-rebuilds) for what to use instead.
 
+For a tour of these options and when to reach for each one, see [Every Lever Marten Gives You for Scaling a Big Event Sourcing System](https://jasperfx.net/news/scaling-event-sourcing-with-marten). [Tenants Taking Turns](https://jasperfx.net/news/tenants-taking-turns) is a worked example from a system with thousands of tenants.
+
 ## Caching for Asynchronous Projections
 
 You may be able to wring out more throughput for aggregated projections (`SingleStreamProjection`, `MultiStreamProjection`)
