@@ -277,6 +277,8 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     internal static Assembly[] CachedLoadedAssemblies =>
         _cachedLoadedAssemblies ??= AppDomain.CurrentDomain.GetAssemblies();
 
+    protected override bool CanStoreRollouts => true;
+
     protected override void onAddProjection(object projection)
     {
         if (projection is IAggregateProjection { Lifecycle: ProjectionLifecycle.Live } aggregateProjection)
