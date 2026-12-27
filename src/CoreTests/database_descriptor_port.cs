@@ -1,3 +1,4 @@
+using JasperFx.Events;
 using Marten;
 using Marten.Storage;
 using Marten.Testing.Harness;
@@ -45,5 +46,9 @@ public class database_descriptor_port
         using var two = DocumentStore.For("Host=db1;Port=5433;Database=marten");
 
         one.Storage.Database.Describe().ServerKey.ShouldNotBe(two.Storage.Database.Describe().ServerKey);
+
+        // #6420: which is how the daemon divides the building of new projection versions
+        ((IEventDatabase)one.Storage.Database).ServerKey.ShouldBe(one.Storage.Database.Describe().ServerKey);
+        ((IEventDatabase)two.Storage.Database).ServerKey.ShouldBe(two.Storage.Database.Describe().ServerKey);
     }
 }

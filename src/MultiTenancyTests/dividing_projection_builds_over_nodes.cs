@@ -69,6 +69,7 @@ public class dividing_projection_builds_over_nodes: IAsyncLifetime
     {
         opts.DatabaseSchemaName = Schema;
         opts.DisableNpgsqlLogging = true;
+        opts.Events.AddEventType<SlotsDivided>();
         opts.MultiTenantedWithShardedDatabases(x =>
         {
             x.ConnectionString = ConnectionSource.ConnectionString;
@@ -153,3 +154,5 @@ public class dividing_projection_builds_over_nodes: IAsyncLifetime
         (await _two.Advanced.ProjectionBuildSlots.FetchLimitsAsync(Token)).ShouldBe(limits);
     }
 }
+
+public record SlotsDivided;

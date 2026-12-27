@@ -59,7 +59,10 @@ public class AdvancedOperations
     ///     Change how many shards may build a new version of a projection at the same time, for every node and without a
     ///     restart (#6420). See <see cref="IProjectionBuildSlotStorage.SetLimitsAsync" />.
     /// </summary>
-    public IProjectionBuildSlotStorage ProjectionBuildSlots => ((IEventStore)_store).ProjectionBuildSlots!;
+    /// <exception cref="InvalidOperationException">This store has no events and no projections.</exception>
+    public IProjectionBuildSlotStorage ProjectionBuildSlots => ((IEventStore)_store).ProjectionBuildSlots
+        ?? throw new InvalidOperationException(
+            "This store has no events and no projections, so there is nothing to build and no limit on it.");
 
     /// <summary>
     ///     Mostly for testing support. Register a new IInitialData object

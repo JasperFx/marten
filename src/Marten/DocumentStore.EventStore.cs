@@ -886,7 +886,9 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
     ProjectionRollouts? IEventStore.ProjectionRollouts => _projectionRollouts;
 
-    IProjectionBuildSlotStorage? IEventStore.ProjectionBuildSlots => _projectionBuildSlots;
+    // A store that only has documents has no event tables, so no table for these either. "projections limits" leaves it out
+    IProjectionBuildSlotStorage? IEventStore.ProjectionBuildSlots =>
+        Options.EventGraph.IsActive(Options) ? _projectionBuildSlots : null;
 
     /// <summary>
     ///     JasperFx/wolverine#5002 — just the database half of <c>TryCreateUsage</c>, straight from the tenancy.
