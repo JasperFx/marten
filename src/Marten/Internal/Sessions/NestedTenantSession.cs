@@ -1,9 +1,11 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using Marten.Events.Aggregation;
+using Marten.Events.Dcb;
 using Marten.Internal.Storage;
 using Marten.Storage;
 
@@ -55,6 +57,10 @@ internal class NestedTenantSession: DocumentSessionBase, ITenantOperations
         Options.Events.TenancyStyle == TenancyStyle.Single && ReferenceEquals(Database, _parent.Database)
             ? _parent.AggregateIdentityMapSession
             : this;
+
+    // #6484: the parent saves, so the parent queues the boundary check. The rows carry this session's tenant.
+    internal override void CaptureDcbBoundary(IReadOnlyList<DcbTagVersionEntry> rows, DcbBoundaryRead? read = null)
+        => _parent.CaptureDcbBoundary(rows, read);
 
     // #4801 — Eject from THIS nested session's own identity map (and any dirty tracker),
     // not the parent's. The map is no longer shared with the parent, so delegating the

@@ -17,6 +17,10 @@ While it's going to be far less mechanical work than persisting an application v
 matching schema objects in your Postgresql database and you'll need some mechanism for keeping your database schema up to date
 with the Marten `StoreOptions` configuration in your system.
 
+For an overview of the whole model, see [Clone n' Go with Stateful Resources and Weasel](https://jasperfx.net/news/stateful-resources-and-database-migrations) and [Meet Weasel: The Schema Engine Powering the Whole Critter Stack](https://jasperfx.net/news/meet-weasel-critter-stack-schema-engine).
+
+There is also a recorded [conversation about migrations and Marten](https://www.youtube.com/watch?v=_ICoF0utyt4) from the .NET Data Community Standup.
+
 ## Choosing an Approach
 
 Marten always computes the migration the same way: Weasel compares the schema objects your `StoreOptions` describe against the live
@@ -35,10 +39,6 @@ for Marten; the Weasel documentation has the engine-level view of the [migration
 and the [command line tools](https://weasel.jasperfx.net/cli/).
 
 ## Development Time with "Auto Create" Mode
-
-::: warning
-Heads up, all the API methods for invoking schema checks or patches or migrations are now asynchronous as of Marten V4.
-:::
 
 As long as you have rights to alter your Postgresql database, you can happily set up Marten in one of the permissive "AutoCreate"
 modes and not worry about schema changes at all as you happily code new features and change existing document types:
@@ -186,7 +186,7 @@ including the `--parallel` flag for a store with many tenant databases):
 dotnet run -- db-apply
 ```
 
-Lastly, Marten V5 adds a new option to have the latest database changes detected and applied on application startup with
+Lastly, there is an option to have the latest database changes detected and applied on application startup with
 
 <!-- snippet: sample_using_applyalldatabasechangesonstartup -->
 <a id='snippet-sample_using_applyalldatabasechangesonstartup'></a>

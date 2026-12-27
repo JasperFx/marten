@@ -9,6 +9,7 @@ using Marten.Linq.Members;
 using Marten.Linq.Parsing;
 using Marten.Linq.Parsing.Methods;
 using Weasel.Postgresql.SqlGeneration;
+using Marten.Events.Schema;
 
 namespace Marten.Events;
 
@@ -80,12 +81,12 @@ internal class HasTagParser: IMethodCallParser
         if (events.TenancyStyle == TenancyStyle.Conjoined)
         {
             return new WhereFragment(
-                $"d.seq_id in (select seq_id from {schema}.mt_event_tag_{suffix} where value = ? and tenant_id = d.tenant_id)",
+                $"d.seq_id in (select seq_id from {EventTagTable.QualifiedNameFor(schema, suffix)} where value = ? and tenant_id = d.tenant_id)",
                 extracted);
         }
 
         return new WhereFragment(
-            $"d.seq_id in (select seq_id from {schema}.mt_event_tag_{suffix} where value = ?)",
+            $"d.seq_id in (select seq_id from {EventTagTable.QualifiedNameFor(schema, suffix)} where value = ?)",
             extracted);
     }
 }

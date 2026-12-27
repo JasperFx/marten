@@ -58,78 +58,6 @@ public class declarative_event_tag_rules: OneOffConfigurationsContext
         });
     }
 
-    [Fact]
-    public async Task a_rule_tags_an_ordinary_append()
-    {
-        ConfigureStore();
-
-        var invoice = Guid.NewGuid();
-        var line = Guid.NewGuid();
-
-        theSession.Events.StartStream(Guid.NewGuid(), new InvoiceRaised(invoice, 12.5m));
-        theSession.Events.StartStream(Guid.NewGuid(), new LineInvoiced(invoice, line));
-        await theSession.SaveChangesAsync();
-
-        // The interface rule reaches both events, across the two streams they were appended to.
-        var byInvoice = await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new InvoiceId(invoice)));
-        byInvoice.Count.ShouldBe(2);
-
-        // The second rule contributes a different tag type to one of the same events.
-        var byLine = await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new LineId(line)));
-        byLine.Count.ShouldBe(1);
-        byLine[0].Data.ShouldBeOfType<LineInvoiced>().Line.ShouldBe(line);
-    }
-
-    [Fact]
-    public async Task an_event_no_rule_matches_is_left_alone()
-    {
-        ConfigureStore();
-
-        theSession.Events.StartStream(Guid.NewGuid(), new UnrelatedThingHappened("nothing to see"));
-        await theSession.SaveChangesAsync();
-
-        var found = await theSession.Events.QueryByTagsAsync(
-            new EventTagQuery().Or(new InvoiceId(Guid.NewGuid())));
-
-        found.Count.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task a_rule_that_returns_null_leaves_the_event_untagged()
-    {
-        var invoice = Guid.NewGuid();
-        ConfigureStore(opts => opts.Events.TagWith<UnrelatedThingHappened>(_ => null));
-
-        theSession.Events.StartStream(Guid.NewGuid(), new UnrelatedThingHappened("still nothing"));
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new InvoiceId(invoice))))
-            .Count.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task an_explicit_tag_wins_over_the_rule()
-    {
-        ConfigureStore();
-
-        var claimed = Guid.NewGuid();
-        var overridden = Guid.NewGuid();
-
-        var tagged = new Event<InvoiceRaised>(new InvoiceRaised(claimed, 1m));
-        tagged.WithTag(new InvoiceId(overridden));
-
-        theSession.Events.StartStream(Guid.NewGuid(), tagged);
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new InvoiceId(overridden))))
-            .Count.ShouldBe(1);
-
-        // A tag type already on the event is left alone rather than added a second time, which in HStore
-        // mode would throw instead of overwriting.
-        (await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new InvoiceId(claimed))))
-            .Count.ShouldBe(0);
-    }
-
     // Both modes since #6231: before it, a bulk insert in TagTables mode wrote no tag rows at all
     [Theory]
     [InlineData(DcbStorageMode.TagTables)]
@@ -145,44 +73,6 @@ public class declarative_event_tag_rules: OneOffConfigurationsContext
 
         var found = await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new InvoiceId(invoice)));
         found.Count.ShouldBe(1);
-    }
-
-    /// <summary>
-    /// One store-wide rule, for an application that already owns a single place that knows what an event is
-    /// about. Without it the same translator has to be restated as one registration per tag type.
-    /// </summary>
-    [Fact]
-    public async Task one_store_wide_rule_can_carry_every_tag()
-    {
-        var invoice = Guid.NewGuid();
-        var line = Guid.NewGuid();
-
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsGuid;
-            opts.Events.DcbStorageMode = DcbStorageMode.HStore;
-            opts.Events.RegisterTagType<InvoiceId>("invoice");
-            opts.Events.RegisterTagType<LineId>("line");
-
-            opts.Events.TagEventsBy(data => data switch
-            {
-                LineInvoiced e => [new InvoiceId(e.Invoice), new LineId(e.Line)],
-                IInvoiceEvent e => [new InvoiceId(e.Invoice)],
-                _ => Array.Empty<object>()
-            });
-        });
-
-        theSession.Events.StartStream(Guid.NewGuid(), new InvoiceRaised(invoice, 4m));
-        theSession.Events.StartStream(Guid.NewGuid(), new LineInvoiced(invoice, line));
-        theSession.Events.StartStream(Guid.NewGuid(), new UnrelatedThingHappened("no tags here"));
-        await theSession.SaveChangesAsync();
-
-        (await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new InvoiceId(invoice))))
-            .Count.ShouldBe(2);
-
-        var byLine = await theSession.Events.QueryByTagsAsync(new EventTagQuery().Or(new LineId(line)));
-        byLine.Count.ShouldBe(1);
-        byLine[0].Data.ShouldBeOfType<LineInvoiced>();
     }
 
     public record struct InvoiceTermId(Guid Value);

@@ -11,3 +11,10 @@
   --vp-home-hero-name-color: var(--vp-c-brand-1); 
 
 }
+
+/* The embed plugin writes a fixed 640px player, which overflows on phones */
+.block-embed iframe {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}

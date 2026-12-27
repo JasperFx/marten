@@ -1,3 +1,7 @@
+---
+description: "Choose between query, lightweight, identity map and dirty checked sessions in Marten, and configure how sessions are opened."
+---
+
 # Opening Sessions
 
 `IDocumentStore` is the root of Marten usage, but most Marten usage in code will
@@ -216,7 +220,7 @@ using var session = theStore.IdentitySession();
 
 Do note that using the identity map functionality can be wasteful if you aren't able to take advantage of the identity map caching in a session. In those cases, you may want to either use the `IDocumentStore.LightweightSession()` which skips the identity map functionality, or use the read only `IQuerySession` alternative. To stop tracking a document, use `Eject()` (see below).
 
-The Identity Map functionality is applied to all documents loaded by Id or Linq queries with `IQuerySession/IDocumentSession.Query<T>()`. **Documents loaded by user-supplied SQL in the `IQuerySession.QueryAsync<T>(sql)` mechanism bypass the Identity Map functionality.**
+The Identity Map functionality is applied to all documents loaded by Id or Linq queries with `IQuerySession/IDocumentSession.Query<T>()`. **Documents loaded by `IQuerySession.QueryAsync<T>(sql)` bypass the Identity Map functionality when the SQL is a full `select` (or `with ... select`) statement.** When the SQL is only a fragment, such as a `where` clause, the documents go through the identity map as usual.
 
 ## Ejecting Documents from a Session
 
@@ -431,7 +435,7 @@ The call to `IDocumentSession.SaveChangesAsync()` tries to batch all the queued 
 shown that this technique is much faster than issuing one ADO.Net call at a time.
 :::
 
-At this point, the `IDocumentSession` is the sole [unit of work](http://martinfowler.com/eaaCatalog/unitOfWork.html) for transactional updates -- but that may change later as Marten outgrows its origin as a replacement for RavenDb. As [shown before](/documents/), document sessions come in three flavors (lightweight, identity map tracking, and identity map + dirty checking), but there are only two modes of change tracking:
+At this point, the `IDocumentSession` is the sole [unit of work](http://martinfowler.com/eaaCatalog/unitOfWork.html) for transactional updates. Document sessions come in three flavors (lightweight, identity map tracking, and identity map + dirty checking), but there are only two modes of change tracking:
 
 1. Lightweight and the standard "identity map" sessions require users to do all the change tracking manually and tell the `IDocumentSession`
    what documents have changed

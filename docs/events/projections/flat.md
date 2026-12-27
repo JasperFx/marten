@@ -1,3 +1,7 @@
+---
+description: "Project Marten events to ordinary PostgreSQL tables for reporting."
+---
+
 # Flat Table Projections
 
 Marten has yet another projection recipe for writing event data to flat projections.
@@ -118,10 +122,39 @@ A couple notes on this version of the code:
 The `FlatTableProjection` in its first incarnation is not yet able to use event metadata.
 
 ::: info Errors in the async daemon
-By default in Marten 10, an async aggregation projection [parks a failing identity](/events/projections/async-daemon#parking-a-failing-identity)
+By default in Marten 10, an async aggregation projection [parks a failing identity](/events/async-daemon/errors#parking-a-failing-identity)
 and keeps going. A flat table projection has no single identity to park, so when it throws while applying an event, the whole projection
-**pauses** instead. See [error handling](/events/projections/async-daemon#error-handling) for the choices you have.
+**pauses** instead. See [error handling](/events/async-daemon/errors#error-handling) for the choices you have.
 :::
+
+### Decrementing Columns {#decrementing-columns}
+
+`Decrement()` is the opposite of `Increment()`. It subtracts a value from the event, or 1 when you only give it a column name:
+
+<!-- snippet: sample_flat_table_decrement -->
+<a id='snippet-sample_flat_table_decrement'></a>
+```cs
+Project<CrateLoaded>(map =>
+{
+    map.Increment(x => x.Tonnes);
+    map.Increment("crates");
+});
+
+Project<CrateRemoved>(map =>
+{
+    // Subtract a value from the event
+    map.Decrement(x => x.Tonnes);
+
+    // Subtract 1
+    map.Decrement("crates");
+});
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/projection_option_samples.cs#L63-L80' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_flat_table_decrement' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Watch the starting value when a decrement is the event that creates the row. `Decrement(x => x.Tonnes)` starts the column at
+the negative of the event's value, but `Decrement("crates")` starts it at 0, not -1. `Increment("crates")` does count the
+event that creates the row and starts at 1.
 
 ### Enums, Nullable Values, and Registered Value Types <Badge type="tip" text="8.x" />
 

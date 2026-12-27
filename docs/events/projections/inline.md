@@ -24,7 +24,7 @@ public class MonsterDefeated
 <!-- endSnippet -->
 
 Note that the inline projection is able to use the [event metadata](/events/metadata) at the time the inline projection
-is executed, with one exception: under the default "Quick" [append mode](/events/appending), `IEvent.Version` and
+is executed, with one exception: under the "Quick" [append modes](/events/appending), including the default `QuickWithServerTimestamps`, `IEvent.Version` and
 `IEvent.Sequence` are not assigned yet while an inline projection runs. Use the "Rich" append mode, or an asynchronous or
 live projection, if an inline projection needs them.
 

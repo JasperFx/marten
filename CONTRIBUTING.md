@@ -20,15 +20,13 @@ We take Pull Requests!
 
 We try to limit the number of necessary setup to a minimum, but few steps are still needed:
 
-**1. .NET Core SDK 6.0+**
+**1. .NET SDK 10.0 and 11.0**
 
 Available [here](https://dotnet.microsoft.com/download)
 
-**2. PostgreSQL 13 or above database**
+**2. PostgreSQL 15 or above database**
 
-13 is a hard floor rather than a recommendation: the async daemon calls `pg_current_snapshot()`, which
-arrived in PostgreSQL 13, so an older server fails those tests with
-`42883: function pg_current_snapshot() does not exist`. CI runs `postgres:15-alpine` and
+15 is the oldest version Marten supports and tests against. CI runs `postgres:15-alpine` and
 `postgres:latest`.
 
 The fastest possible way to develop with Marten is to run PostgreSQL in a Docker container. Assuming that you have Docker running on your local box, type:

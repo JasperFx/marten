@@ -2,7 +2,7 @@
 
 ::: tip
 For how the async daemon handles gaps in the event sequence, see
-[Sequence Gaps and the High Water Mark](/events/projections/async-daemon#sequence-gaps-and-the-high-water-mark).
+[Sequence Gaps and the High Water Mark](/events/async-daemon/high-water-mark#sequence-gaps-and-the-high-water-mark).
 :::
 
 Marten has several options to potentially increase the performance and scalability of a system that uses
@@ -53,6 +53,8 @@ about the `UseIdentityMapForAggregates` option.
 
 `UseOptimizedProjectionRebuilds` is obsolete and does nothing. See
 [Optimized Projection Rebuilds](/events/projections/rebuilding.html#optimized-projection-rebuilds) for what to use instead.
+
+For a tour of these options and when to reach for each one, see [Every Lever Marten Gives You for Scaling a Big Event Sourcing System](https://jasperfx.net/news/scaling-event-sourcing-with-marten). [Tenants Taking Turns](https://jasperfx.net/news/tenants-taking-turns) is a worked example from a system with thousands of tenants.
 
 ## Caching for Asynchronous Projections
 
@@ -388,7 +390,7 @@ not yet committed, and makes the tenants take turns when that limit is reached:
 opts.Projections.TenantLoadBudget = 2000;
 ```
 
-See [Bounding Daemon Memory with Per-Tenant Agents](/events/projections/async-daemon#bounding-daemon-memory-with-per-tenant-agents)
+See [Bounding Daemon Memory with Per-Tenant Agents](/events/async-daemon/tuning#bounding-daemon-memory-with-per-tenant-agents)
 for how it behaves and how to choose a value.
 
 ## Distributed Async Projections with Wolverine

@@ -12,11 +12,15 @@ First off, let's try to answer the obvious questions you probably have:
 
 * *Can I combine [conjoined multi-tenancy](/documents/multi-tenancy) and database per tenant?* - That's a **yes**.  
 * *Does Marten know how to handle database migrations with multiple databases?* - Yes.
-* *Will the [async daemon](/events/projections/async-daemon) work with multiple databases?* - Yes, and there's nothing else you need to do to enable that on the async daemon side
+* *Will the [async daemon](/events/async-daemon/) work with multiple databases?* - Yes, and there's nothing else you need to do to enable that on the async daemon side
 * *What strategies does Marten support out of the box for this?* - That's explained in the next two sections below.
 * *If Marten doesn't do what I need for this feature, can I plug in my own strategy?* - That's also a yes, see the section on writing your own.
 * *Does the `IDocumentStore.Advanced` features work for multiple databases?* - This is a little more complicated, but the answer is still yes. See [Administering Multiple Databases](#administering-multiple-databases) below.
 * *Can this strategy use different database schemas in the same database?* - **That's a hard no.** The databases have to be identical in all structures.
+
+This live stream tours multi-tenancy across Marten, Polecat and Wolverine:
+
+@[youtube](u53mAICPCcI)
 
 ## Tenant Id Case Sensitivity
 
@@ -629,6 +633,13 @@ session is opened for an unknown tenant ID, Marten will automatically:
 
 This means your application code can simply use `store.LightweightSession("any-tenant-id")` and
 Marten handles the rest.
+
+#### When an Assigned Database Is Missing {#assigned-shard-not-found}
+
+A tenant stays on the database it was assigned to. If that database is no longer in the pool, opening a session for the
+tenant throws `AssignedShardNotFoundException`, with the `TenantId` and `DatabaseId`. Marten doesn't pick another
+database, because the tenant's data is still on the old one. Add the database back with `AddDatabaseToPoolAsync()`, or
+move the tenant's data yourself and then assign the tenant explicitly with `AddTenantToShardAsync()`.
 
 ### Async Daemon Support
 
