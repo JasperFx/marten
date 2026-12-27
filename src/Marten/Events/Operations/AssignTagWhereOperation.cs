@@ -32,10 +32,16 @@ internal class AssignTagWhereOperation: IStorageOperation, NoDataReturnedCall
     private readonly object _value;
     private readonly ISqlFragment _whereFragment;
     private readonly bool _isConjoined;
+    private readonly string? _tenantId;
 
+    /// <param name="tenantId">
+    ///     #6497: the tenant of the event store that queued the assignment, a <c>ForTenant()</c> scope's included. Null
+    ///     falls back to the tenant of the session that saves.
+    /// </param>
     public AssignTagWhereOperation(EventGraph events, ITagTypeRegistration registration, object value,
-        ISqlFragment whereFragment, bool isConjoined = false)
+        ISqlFragment whereFragment, bool isConjoined = false, string? tenantId = null)
     {
+        _tenantId = tenantId;
         _events = events;
         _schemaName = events.DatabaseSchemaName;
         _registration = registration;
@@ -46,6 +52,7 @@ internal class AssignTagWhereOperation: IStorageOperation, NoDataReturnedCall
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
+        var tenantId = _tenantId ?? session.TenantId;
         var archivedPartitioning = _events.UseArchivedStreamPartitioning;
 
         builder.Append("insert into ");
@@ -58,7 +65,7 @@ internal class AssignTagWhereOperation: IStorageOperation, NoDataReturnedCall
         if (_isConjoined)
         {
             builder.Append(", ");
-            builder.AppendParameter(session.TenantId);
+            builder.AppendParameter(tenantId);
         }
 
         builder.Append(", d.seq_id");
@@ -76,11 +83,11 @@ internal class AssignTagWhereOperation: IStorageOperation, NoDataReturnedCall
         _whereFragment.Apply(builder);
         builder.Append(")");
 
-        // #6080: only the session tenant's events, which are the only ones the tag rows can belong to
+        // #6080: only the tenant's events, which are the only ones the tag rows can belong to
         if (_isConjoined)
         {
             builder.Append(" and d.tenant_id = ");
-            builder.AppendParameter(session.TenantId);
+            builder.AppendParameter(tenantId);
         }
 
         builder.Append(" on conflict do nothing");
@@ -88,7 +95,7 @@ internal class AssignTagWhereOperation: IStorageOperation, NoDataReturnedCall
         // #6078: a statement of its own, after the tag rows are in
         builder.StartNewCommand();
         AssignedTagVersionMove.Append(builder, _events, _registration.TableSuffix,
-            TagValueStringifier.Stringify(_value), session.TenantId, _whereFragment);
+            TagValueStringifier.Stringify(_value), tenantId, _whereFragment);
     }
 
     public Type DocumentType => typeof(IEvent);
