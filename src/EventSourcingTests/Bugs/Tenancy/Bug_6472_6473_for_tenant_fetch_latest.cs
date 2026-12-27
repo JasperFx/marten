@@ -50,7 +50,7 @@ public class Bug_6472_6473_for_tenant_fetch_latest: OneOffConfigurationsContext
         StoreOptions(opts =>
         {
             opts.Events.TenancyStyle = TenancyStyle.Conjoined;
-            opts.Projections.Snapshot<SimpleAggregate>(SnapshotLifecycle.Inline);
+            opts.Projections.Snapshot<SimpleAggregate>(SnapshotLifecycle.Inline).MultiTenanted();
         });
         var existing = await storeTarget();
 
@@ -70,9 +70,11 @@ public class Bug_6472_6473_for_tenant_fetch_latest: OneOffConfigurationsContext
         StoreOptions(opts => opts.Projections.Snapshot<SimpleAggregate>(SnapshotLifecycle.Inline));
 
         var id = Guid.NewGuid();
+        // Started through ForTenant("red"): the append below goes out under the tenant of the first session to touch
+        // the stream, and the append function refuses a tenant id other than the stream's
         await using (var setup = theStore.LightweightSession())
         {
-            setup.Events.StartStream<SimpleAggregate>(id, new AEvent(), new AEvent());
+            setup.ForTenant("red").Events.StartStream<SimpleAggregate>(id, new AEvent(), new AEvent());
             await setup.SaveChangesAsync();
         }
 

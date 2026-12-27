@@ -71,7 +71,9 @@ public class Bug_6456_collection_passed_as_event_data: OneOffConfigurationsConte
         var id = Guid.NewGuid();
         await using (var session = theStore.LightweightSession())
         {
-            session.Events.StartStream(id, new Bug6456Batch { "one", "two" });
+            // As an array of one event: on its own, the batch would bind to the IEnumerable<object> overload, which
+            // takes its strings as the events
+            session.Events.StartStream(id, new object[] { new Bug6456Batch { "one", "two" } });
             await session.SaveChangesAsync();
         }
 

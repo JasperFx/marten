@@ -60,7 +60,7 @@ internal class AssignTagWhereOperation: IStorageOperation, NoDataReturnedCall
 
         builder.Append(_isConjoined ? " (value, tenant_id, seq_id" : " (value, seq_id");
         builder.Append(archivedPartitioning ? ", is_archived) select " : ") select ");
-        builder.AppendParameter(_value);
+        DcbTagValueSql.AppendValue(builder, _value);
 
         if (_isConjoined)
         {

@@ -602,14 +602,17 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
                 // event query is already tenant-scoped. Mirrors HasTagParser / #4645.
                 sb.Append("d.seq_id in (select seq_id from ");
                 sb.Append(EventTagTable.QualifiedNameFor(schema, registration));
-                sb.Append(" where value = ?");
+                // #6488: a DateOnly is bound as the day, and its min/max also match the infinity a rich append stored
+                var (valueSql, valueParameter) =
+                    DcbTagValueSql.EqualsWithPlaceholder("value", registration.ExtractValue(condition.TagValue)!);
+                sb.Append(" where ").Append(valueSql);
                 if (isConjoined)
                 {
                     sb.Append(" and tenant_id = d.tenant_id");
                 }
 
                 sb.Append(')');
-                parameters.Add(registration.ExtractValue(condition.TagValue));
+                parameters.Add(valueParameter);
             }
 
             if (condition.EventType != null)
