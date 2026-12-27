@@ -117,12 +117,11 @@ internal class EventsExistByTagsHandler: IQueryHandler<bool>
             var alias = $"t{tagIndex}";
 
             builder.Append("(");
-            builder.Append(alias);
-            builder.Append(".value = ");
 
+            // #6488: a DateOnly is bound as the day, and its min/max also match the infinity a rich append stored
             var registration = _store.Events.FindTagType(condition.TagType)!;
-            var value = registration.ExtractValue(condition.TagValue);
-            builder.AppendParameter(value);
+            var value = registration.ExtractValue(condition.TagValue)!;
+            DcbTagValueSql.AppendEquals(builder, alias + ".value", value);
 
             if (condition.EventType != null)
             {

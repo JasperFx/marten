@@ -199,6 +199,12 @@ Two processes with different cultures that tag the same day lock the same key, a
 other's appends. Listing a tag's values returns days in date order in both storage modes, and a `Prefix` of `2026-12`
 selects a month.
 
+`DateOnly.MinValue` (`0001-01-01`) and `DateOnly.MaxValue` (`9999-12-31`), the usual "no start" and "no end", are
+stored as those days in every append mode and in `BulkInsertEventsAsync`, never as PostgreSQL's `-infinity` or
+`infinity`, and every tag read finds them. In Marten 10.7 and earlier a **Rich** append stored them as `-infinity` and `infinity`
+(Npgsql's default for those two values), and the tag reads missed what a **Quick** append stored. A tag read of either
+day also matches the infinity, so rows written by an older version are still found and nothing has to be migrated.
+
 `DateTime` and `DateTimeOffset` are still not supported, because the same instant has more than one text form. The list
 of supported inner types is JasperFx's `TagValueCodec.SupportedValueTypes`.
 

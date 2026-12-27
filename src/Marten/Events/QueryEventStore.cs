@@ -606,14 +606,17 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
                 sb.Append(schema);
                 sb.Append(".mt_event_tag_");
                 sb.Append(registration.TableSuffix);
-                sb.Append(" where value = ?");
+                // #6488: a DateOnly is bound as the day, and its min/max also match the infinity a rich append stored
+                var (valueSql, valueParameter) =
+                    DcbTagValueSql.EqualsWithPlaceholder("value", registration.ExtractValue(condition.TagValue)!);
+                sb.Append(" where ").Append(valueSql);
                 if (isConjoined)
                 {
                     sb.Append(" and tenant_id = d.tenant_id");
                 }
 
                 sb.Append(')');
-                parameters.Add(registration.ExtractValue(condition.TagValue));
+                parameters.Add(valueParameter);
             }
 
             if (condition.EventType != null)

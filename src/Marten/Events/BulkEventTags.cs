@@ -181,10 +181,20 @@ internal sealed class BulkEventTags
             int i => writer.WriteAsync(i, NpgsqlDbType.Integer, cancellation),
             long l => writer.WriteAsync(l, NpgsqlDbType.Bigint, cancellation),
             short s => writer.WriteAsync(s, NpgsqlDbType.Smallint, cancellation),
-            DateOnly d => writer.WriteAsync(d, NpgsqlDbType.Date, cancellation),
+            DateOnly d => writeDayAsync(writer, d, cancellation),
             _ => throw new ArgumentOutOfRangeException(nameof(value),
                 $"Unsupported tag value type '{value.GetType().Name}' for tag type '{registration.TagType.Name}'. Supported types: {string.Join(", ", TagValueCodec.SupportedValueTypes.Select(x => x.Name))}.")
         };
+    }
+
+    private static readonly int PostgresDateEpoch = new DateOnly(2000, 1, 1).DayNumber;
+
+    // #6488: a date's binary form is its day count from 2000-01-01, written here as that int4. Npgsql's DateOnly writer
+    // turns DateOnly.MinValue and MaxValue into -infinity and infinity, and the tag reads look for the day, which is
+    // what mt_quick_append_events and every other tag write store.
+    private static Task writeDayAsync(NpgsqlBinaryImporter writer, DateOnly day, CancellationToken cancellation)
+    {
+        return writer.WriteAsync(day.DayNumber - PostgresDateEpoch, NpgsqlDbType.Integer, cancellation);
     }
 
     /// <summary>

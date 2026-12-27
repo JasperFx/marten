@@ -86,8 +86,9 @@ internal static class TagTablesDcbQueryFragment
                 if (conjoined) text(" and x.tenant_id = t.tenant_id");
             }
 
-            text(" where t.value = ");
-            parameter(registration.ExtractValue(condition.TagValue)!);
+            // #6488: a DateOnly is bound as the day, and its min/max also match the infinity a rich append stored
+            text(" where ");
+            DcbTagValueSql.AppendEquals(text, parameter, "t.value", registration.ExtractValue(condition.TagValue)!);
 
             if (condition.EventType != null)
             {
