@@ -19,6 +19,7 @@ public record Bug6489SeatTaken(string Student);
 
 public class Bug6489Seats
 {
+    public Guid Id { get; set; }
     public int Taken { get; set; }
 
     public void Apply(Bug6489SeatTaken _) => Taken++;
