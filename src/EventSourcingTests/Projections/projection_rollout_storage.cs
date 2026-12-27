@@ -143,7 +143,41 @@ public class projection_rollout_storage: OneOffConfigurationsContext
         Rollouts.IsHeld(new ShardName(nameof(RolloutTally))).ShouldBeFalse();
     }
 
-    private async Task<(int ExitCode, string Output)> runAsync(params string[] args)
+    // A second store that only has documents has no event tables, so there is nothing to store a limit in
+    [Fact]
+    public async Task the_limits_leave_a_store_without_events_out()
+    {
+        StoreOptions(configure);
+
+        var set = await runAsync(addDocumentStore, "projections", "limits", "--per-server", "1");
+        set.Output.ShouldContain("per database server 1");
+        set.Output.ShouldNotContain("42P01");
+        set.Output.ShouldNotContain("documentsonly", Case.Insensitive);
+        set.ExitCode.ShouldBe(0);
+
+        (await theStore.Advanced.ProjectionBuildSlots.FetchLimitsAsync(Token)).PerDatabaseServer.ShouldBe(1);
+        (await runAsync(addDocumentStore, "projections", "limits", "--reset")).ExitCode.ShouldBe(0);
+
+        var collection = new ServiceCollection().AddLogging();
+        addDocumentStore(collection);
+        await using var services = collection.BuildServiceProvider();
+        Should.Throw<InvalidOperationException>(() => services.GetRequiredService<IDocumentsOnlyStore>().Advanced.ProjectionBuildSlots)
+            .Message.ShouldContain("no events");
+    }
+
+    private void addDocumentStore(IServiceCollection services)
+        => services.AddMartenStore<IDocumentsOnlyStore>(opts =>
+        {
+            opts.Connection(ConnectionSource.ConnectionString);
+            opts.DatabaseSchemaName = SchemaName + "_documents";
+
+            // Which would otherwise hide that the tables are not there, by creating them
+            opts.AutoCreateSchemaObjects = AutoCreate.None;
+        });
+
+    private Task<(int ExitCode, string Output)> runAsync(params string[] args) => runAsync(null, args);
+
+    private async Task<(int ExitCode, string Output)> runAsync(Action<IServiceCollection> moreServices, params string[] args)
     {
         var writer = new StringWriter();
         var console = AnsiConsole.Create(new AnsiConsoleSettings
@@ -159,12 +193,16 @@ public class projection_rollout_storage: OneOffConfigurationsContext
         try
         {
             var exitCode = await Host.CreateDefaultBuilder()
-                .ConfigureServices(services => services.AddMarten(opts =>
+                .ConfigureServices(services =>
                 {
-                    opts.Connection(ConnectionSource.ConnectionString);
-                    opts.DatabaseSchemaName = SchemaName;
-                    configure(opts);
-                }))
+                    services.AddMarten(opts =>
+                    {
+                        opts.Connection(ConnectionSource.ConnectionString);
+                        opts.DatabaseSchemaName = SchemaName;
+                        configure(opts);
+                    });
+                    moreServices?.Invoke(services);
+                })
                 .RunJasperFxCommands(args);
 
             return (exitCode, writer.ToString());
@@ -175,6 +213,8 @@ public class projection_rollout_storage: OneOffConfigurationsContext
         }
     }
 }
+
+public interface IDocumentsOnlyStore: IDocumentStore;
 
 public record RolloutCounted;
 
