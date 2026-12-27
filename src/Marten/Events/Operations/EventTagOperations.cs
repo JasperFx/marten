@@ -71,6 +71,7 @@ internal static class EventTagOperations
         var isConjoined = eventGraph.TenancyStyle == TenancyStyle.Conjoined;
         var useArchived = eventGraph.UseArchivedStreamPartitioning;
         var isHStore = eventGraph.DcbStorageMode == DcbStorageMode.HStore;
+        var tenantId = TenantOf(session, stream);
 
         foreach (var @event in stream.Events)
         {
@@ -82,7 +83,7 @@ internal static class EventTagOperations
                 var hstore = BuildHstore(eventGraph, tags);
                 if (hstore.Count == 0) continue;
 
-                session.QueueOperation(new SetEventTagsHstoreOperation(schema, @event.Sequence, hstore, isConjoined));
+                session.QueueOperation(new SetEventTagsHstoreOperation(schema, @event.Sequence, hstore, isConjoined, tenantId));
                 continue;
             }
 
@@ -91,7 +92,7 @@ internal static class EventTagOperations
                 var registration = eventGraph.FindTagType(tag.TagType);
                 if (registration == null) continue;
 
-                session.QueueOperation(new InsertEventTagOperation(schema, registration, @event.Sequence, tag.Value, isConjoined, useArchived));
+                session.QueueOperation(new InsertEventTagOperation(schema, registration, @event.Sequence, tag.Value, isConjoined, useArchived, tenantId));
             }
         }
     }
@@ -108,6 +109,7 @@ internal static class EventTagOperations
         var useArchived = eventGraph.UseArchivedStreamPartitioning;
         var isHStore = eventGraph.DcbStorageMode == DcbStorageMode.HStore;
         var streamIdentity = StreamIdentityOf(eventGraph, stream);
+        var tenantId = TenantOf(session, stream);
 
         foreach (var @event in stream.Events)
         {
@@ -119,7 +121,7 @@ internal static class EventTagOperations
                 var hstore = BuildHstore(eventGraph, tags);
                 if (hstore.Count == 0) continue;
 
-                session.QueueOperation(new SetEventTagsHstoreByEventIdOperation(schema, @event.Id, streamIdentity, hstore, isConjoined));
+                session.QueueOperation(new SetEventTagsHstoreByEventIdOperation(schema, @event.Id, streamIdentity, hstore, isConjoined, tenantId));
                 continue;
             }
 
@@ -128,7 +130,7 @@ internal static class EventTagOperations
                 var registration = eventGraph.FindTagType(tag.TagType);
                 if (registration == null) continue;
 
-                session.QueueOperation(new InsertEventTagByEventIdOperation(schema, registration, @event.Id, streamIdentity, tag.Value, isConjoined, useArchived));
+                session.QueueOperation(new InsertEventTagByEventIdOperation(schema, registration, @event.Id, streamIdentity, tag.Value, isConjoined, useArchived, tenantId));
             }
         }
     }
@@ -156,6 +158,7 @@ internal static class EventTagOperations
         var isConjoined = eventGraph.TenancyStyle == TenancyStyle.Conjoined;
         var useArchived = eventGraph.UseArchivedStreamPartitioning;
         var streamIdentity = StreamIdentityOf(eventGraph, stream);
+        var tenantId = TenantOf(session, stream);
 
         foreach (var @event in stream.Events)
         {
@@ -172,10 +175,18 @@ internal static class EventTagOperations
                 if (seen.Add(registration.TagType)) continue;
 
                 session.QueueOperation(new InsertEventTagByEventIdOperation(schema, registration, @event.Id,
-                    streamIdentity, tag.Value, isConjoined, useArchived));
+                    streamIdentity, tag.Value, isConjoined, useArchived, tenantId));
             }
         }
     }
+
+    /// <summary>
+    /// #6486: the tenant a stream's tag rows are written under, which is the tenant of its events. An append made
+    /// through <c>session.ForTenant(...)</c> is saved by the parent session, so the session executing the tag
+    /// operations is the parent and its tenant is not the stream's.
+    /// </summary>
+    internal static string TenantOf(DocumentSessionBase session, StreamAction stream)
+        => stream.TenantId ?? session.TenantId;
 
     /// <summary>
     /// #5896: the stream's identity as <c>mt_events.stream_id</c> stores it, for the by-event-id operations to
