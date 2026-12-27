@@ -31,6 +31,29 @@ namespace Marten.Events.Daemon.Internals;
 /// 2. Skip-ahead: find the first seq_id matching the type filter, then fetch from there
 /// 3. Window-step: advance through the sequence in fixed windows until events are found
 /// </summary>
+/// <remarks>
+/// <para>
+/// This does not derive from <c>Weasel.Storage.EventLoaderBase</c>, which Polecat and Fisher use (marten#6471).
+/// The base could host the strategies above: its <c>LoadAsync</c> is virtual, its protected reads are this class's
+/// normal, skip-ahead and window-step reads, and <c>EventLoaderOptions.TenantId</c> carries the per-tenant rebuild
+/// scope (#4596). The reason it is not used is where the command runs.
+/// </para>
+/// <para>
+/// The base opens a <c>DbConnection</c> and executes the command itself. This class reads every page through a
+/// <see cref="QuerySession"/>, which gives it three things the base would not: a read from the primary (#5888),
+/// because the page is read against a high-water mark taken there; the store's resilience pipeline, which is the
+/// only retry on a page read since #5587 emptied the pipeline handed to <c>ResilientEventLoader</c>; and the
+/// session's connection lifetime, which the stored-tag hydration (#6003) uses too. The base's page parameters
+/// also carry a <c>DbType</c> only, where the filters here bind an <c>NpgsqlDbType</c>.
+/// </para>
+/// <para>
+/// Keep this class in step with the base by hand: when a fix lands there, check whether it applies here. It has
+/// the base's window ceiling (#5239), LIMIT 1 probe (#5277) and page floor (#5501). It does not yet set
+/// <c>LastObservedSequence</c> for rows skipped under <c>SkipUnknownEvents</c> or <c>SkipSerializationErrors</c>
+/// (jasperfx#667), only for events it parks. Moving onto the base means first deciding where page-read retries
+/// live.
+/// </para>
+/// </remarks>
 internal sealed class EventLoader: IEventLoader
 {
     private readonly int _aggregateIndex;
