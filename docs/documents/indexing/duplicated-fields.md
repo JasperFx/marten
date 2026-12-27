@@ -11,7 +11,6 @@ To create a duplicated field, you can use the `[DuplicateField]` attribute like 
 <!-- snippet: sample_using_attributes_on_document -->
 <a id='snippet-sample_using_attributes_on_document'></a>
 ```cs
-[PropertySearching(PropertySearching.ContainmentOperator)]
 public class Employee
 {
     public int Id;
@@ -27,7 +26,7 @@ public class Employee
     public string Department;
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/MartenRegistryExamples.cs#L42-L59' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_attributes_on_document' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/MartenRegistryExamples.cs#L42-L58' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_attributes_on_document' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Or by using the fluent interface off of `StoreOptions`:
@@ -71,7 +70,7 @@ var store = DocumentStore.For(options =>
     });
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/MartenRegistryExamples.cs#L66-L102' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_indexexamples' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/MartenRegistryExamples.cs#L65-L101' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_indexexamples' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 In the case above, Marten would add an extra columns to the generated `mt_doc_user` table with `first_name` and `department`. Some users find duplicated fields to be useful for user supplied SQL queries.
@@ -145,6 +144,6 @@ By default, the duplicate column is created with NULL constraint. If you want to
 
 ## Indexing
 
-By default, Marten adds a [btree index](http://www.postgresql.org/docs/9.4/static/indexes-types.html) (the Postgresql default) to a searchable index, but you can also
+By default, Marten adds a [btree index](https://www.postgresql.org/docs/current/indexes-types.html) (the Postgresql default) to a searchable index, but you can also
 customize the generated index with the syntax shown above: The second [nested closure](http://martinfowler.com/dslCatalog/nestedClosure.html) argument is an optional
 mechanism to customize the database index generated for the duplicated field.

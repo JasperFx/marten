@@ -145,7 +145,7 @@ internal sealed class BulkEventTags
         };
 
         var copySql =
-            $"COPY {_events.DatabaseSchemaName}.mt_event_tag_{registration.TableSuffix}({columns}) FROM STDIN BINARY";
+            $"COPY {EventTagTable.QualifiedNameFor(_events.DatabaseSchemaName, registration)}({columns}) FROM STDIN BINARY";
 
         await using var writer = await conn.BeginBinaryImportAsync(copySql, cancellation).ConfigureAwait(false);
 

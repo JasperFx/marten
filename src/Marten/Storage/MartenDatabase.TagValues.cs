@@ -97,7 +97,7 @@ public partial class MartenDatabase
         // #6341: a date renders as TagValueCodec's yyyy-MM-dd, whatever the session's DateStyle
         var valueText = EventTagTable.ValueAsText("t.value", registration.SimpleType);
         sql.Append("select ").Append(valueText).Append(", count(*), min(t.seq_id), max(t.seq_id) from ");
-        sql.Append(schema).Append(".mt_event_tag_").Append(registration.TableSuffix).Append(" t join ");
+        sql.Append(EventTagTable.QualifiedNameFor(schema, registration)).Append(" t join ");
         sql.Append(schema).Append(".mt_events e on e.seq_id = t.seq_id");
 
         // Under per-tenant partitioning a sequence is only unique within its tenant

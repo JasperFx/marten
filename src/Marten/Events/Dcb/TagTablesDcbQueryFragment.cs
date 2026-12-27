@@ -5,6 +5,7 @@ using System.Text;
 using JasperFx.Events.Tags;
 using Marten.Storage;
 using Weasel.Postgresql;
+using Marten.Events.Schema;
 
 namespace Marten.Events.Dcb;
 
@@ -72,9 +73,7 @@ internal static class TagTablesDcbQueryFragment
                                    $"Tag type '{condition.TagType.Name}' is not registered. Call RegisterTagType<{condition.TagType.Name}>() first.");
 
             text("select t.seq_id from ");
-            text(schema);
-            text(".mt_event_tag_");
-            text(registration.TableSuffix);
+            text(EventTagTable.QualifiedNameFor(schema, registration));
             text(" t");
 
             if (condition.EventType != null)

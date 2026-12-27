@@ -21,14 +21,21 @@ public abstract partial class DocumentSessionBase
     // mt_dcb_tag_version row the save touches is locked in one sorted pass. Two separately sorted
     // passes -- check first, bumps second -- let a save that checks row c and bumps row w deadlock
     // against one that checks w and bumps c.
-    private List<(string TagTable, string TagValue)>? _dcbVersionBumps;
-    private HashSet<(string TagTable, string TagValue)>? _dcbVersionBumpKeys;
+    //
+    // #6484: keyed by tenant as well -- the tenant of the stream whose events carry the tag. An append made
+    // through ForTenant(...) is saved by this (parent) session, so the session's own tenant is not the events'.
+    private List<DcbTagVersionBump>? _dcbVersionBumps;
+    private HashSet<DcbTagVersionBump>? _dcbVersionBumpKeys;
 
     // #6035: the boundaries whose events the save has to count again, because a tag they read had no row.
     // Usually empty.
     private List<DcbBoundaryRead>? _capturedDcbReads;
 
-    internal void CaptureDcbBoundary(IReadOnlyList<DcbTagVersionEntry> rows, DcbBoundaryRead? read = null)
+    /// <remarks>
+    /// #6484: a <see cref="NestedTenantSession" /> hands its boundaries to its parent, because the parent is the
+    /// session that saves and queues the check. Each row carries the tenant the boundary was read for.
+    /// </remarks>
+    internal virtual void CaptureDcbBoundary(IReadOnlyList<DcbTagVersionEntry> rows, DcbBoundaryRead? read = null)
     {
         _capturedDcbRows ??= new List<DcbTagVersionEntry>(rows.Count);
         for (var i = 0; i < rows.Count; i++)
@@ -42,14 +49,15 @@ public abstract partial class DocumentSessionBase
         }
     }
 
-    internal void CollectDcbVersionBump(string tagTable, string tagValue)
+    internal void CollectDcbVersionBump(string tagTable, string tagValue, string tenantId)
     {
-        _dcbVersionBumpKeys ??= new HashSet<(string TagTable, string TagValue)>();
-        _dcbVersionBumps ??= new List<(string TagTable, string TagValue)>();
+        _dcbVersionBumpKeys ??= new HashSet<DcbTagVersionBump>();
+        _dcbVersionBumps ??= new List<DcbTagVersionBump>();
 
-        if (_dcbVersionBumpKeys.Add((tagTable, tagValue)))
+        var bump = new DcbTagVersionBump(tagTable, tagValue, tenantId);
+        if (_dcbVersionBumpKeys.Add(bump))
         {
-            _dcbVersionBumps.Add((tagTable, tagValue));
+            _dcbVersionBumps.Add(bump);
         }
     }
 

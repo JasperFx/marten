@@ -12,6 +12,7 @@ using Weasel.Postgresql;
 using Weasel.Postgresql.SqlGeneration;
 
 using Marten.Services;
+using Marten.Events.Schema;
 
 namespace Marten.Events.Operations;
 
@@ -48,9 +49,7 @@ internal class AssignTagWhereOperation: IStorageOperation, NoDataReturnedCall
         var archivedPartitioning = _events.UseArchivedStreamPartitioning;
 
         builder.Append("insert into ");
-        builder.Append(_schemaName);
-        builder.Append(".mt_event_tag_");
-        builder.Append(_registration.TableSuffix);
+        builder.Append(EventTagTable.QualifiedNameFor(_schemaName, _registration));
 
         builder.Append(_isConjoined ? " (value, tenant_id, seq_id" : " (value, seq_id");
         builder.Append(archivedPartitioning ? ", is_archived) select " : ") select ");

@@ -94,7 +94,7 @@ For more information, see:
 
 1. [Inline Projections](/events/projections/inline) (`ProjectionLifecycle.Inline`) are executed at the time of event capture and in the same unit of work to persist the projected documents
 1. [Live Aggregations](/events/projections/live-aggregates) (`ProjectionLifecycle.Live`) are executed on demand by loading event data and creating the projected view in memory without persisting the projected documents
-1. [Asynchronous Projections](/events/projections/async-daemon) (`ProjectionLifecycle.Async`) are executed by a background process (eventual consistency)
+1. [Asynchronous Projections](/events/async-daemon/) (`ProjectionLifecycle.Async`) are executed by a background process (eventual consistency)
 
 For other descriptions of the *Projections* pattern inside of Event Sourcing architectures, see:
 
@@ -263,8 +263,7 @@ the correct `ILogger`.
 
 ## Rebuilding Projections
 
-Projections need to be rebuilt when the code that defines them changes in a way that requires events to be reapplied in order to maintain correct state. Using an `IDaemon` this is easy to execute on-demand:
-
+Projections need to be rebuilt when the code that defines them changes in a way that requires events to be reapplied in order to maintain correct state. You can rebuild on demand through the async daemon or the `projections` command.
 Refer to [Rebuilding Projections](/events/projections/rebuilding) for more details.
 
 ::: warning

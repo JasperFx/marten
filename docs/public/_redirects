@@ -1,4 +1,8 @@
 /v3/*      /v3/:splat    200!
 /postgres/pgvector         /documents/pgvector         301!
 /postgres/postgis          /documents/postgis          301!
-/postgres/read-replicas    /documents/read-replicas    301!
+/postgres/read-replicas    /configuration/hostbuilder#multi-host-data-source-read-replicas    301!
+/events/projections/async-daemon              /events/async-daemon/    301!
+/events/projections/async-daemon.html         /events/async-daemon/    301!
+/events/projections/healthchecks              /events/async-daemon/healthchecks    301!
+/events/projections/healthchecks.html         /events/async-daemon/healthchecks    301!
