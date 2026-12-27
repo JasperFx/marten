@@ -172,6 +172,21 @@ await session.SaveChangesAsync();
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/end_to_end_event_capture_and_fetching_the_stream.cs#L510-L519' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_append-events' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+### A collection is one event <Badge type="tip" text="10.8" />
+
+`Append()` and `StartStream()` take their events as `params object[]`, so a collection passed among them, as in
+`Append(id, first, theRest)` with `theRest` a `List<object>`, is stored as **one** event of type `List<object>` that no
+projection ever applies. Marten logs a warning the first time it sees event data of a collection type. To refuse such
+event data with an `ArgumentException` instead:
+
+```csharp
+opts.Events.RefuseCollectionsAsEventData = true;
+```
+
+A collection type you mean to store as an event is allowed either way once you register it with
+`opts.Events.AddEventType<T>()`. To append several events from a collection, pass them one by one, or pass the
+collection as an `IEnumerable<object>` to the overloads that take one.
+
 ## Mandatory Stream Types <Badge type="tip" text="7.30" /> {#mandatory-stream-types}
 
 ::: warning

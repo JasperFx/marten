@@ -259,6 +259,12 @@ await store.BulkInsertDocumentsAsync(data, BulkInsertMode.OverwriteIfVersionMatc
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Writing/bulk_loading.cs#L331-L353' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_bulkinsertmode_usages' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+In `BulkInsertMode.InsertsOnly`, a document whose id is already stored fails the whole bulk insert with the same
+`DocumentAlreadyExistsException` that `Insert()` in a session raises <Badge type="tip" text="10.8" />, with
+Npgsql's `PostgresException` as its `InnerException`. Before 10.8 the raw `PostgresException` (SQLSTATE 23505) came
+out instead. The copy does not say which row failed, so the exception's `Id` is PostgreSQL's error detail when the
+connection includes it (`Include Error Detail=true`), and otherwise names the constraint.
+
 The bulk insert feature can also be used with multi-tenanted documents, but in that
 case you are limited to only loading documents to a single tenant at a time as
 shown below:

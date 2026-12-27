@@ -155,8 +155,19 @@ internal class ProjectionStorage<TDoc, TId>: IProjectionStorage<TDoc, TId> where
             // stale entry so the new snapshot can take its place.
             _session.EjectAggregateFromIdentityMap<TDoc, TId>(id);
 
-            // Put it in the identity map -- if necessary
-            _storage.Store(_session, snapshot);
+            // Put it in the identity map -- if necessary. #6473: the map of the session that holds this session's
+            // aggregates, which for a ForTenant() session under single-tenanted events is its root's
+            var owner = _session.AggregateIdentityMapSession;
+            _storage.Store(owner, snapshot);
+
+            // #6472: before the commit, so a commit that fails takes it out again
+            var session = _session;
+            var storage = _storage;
+            session.OnAggregateProjectedIntoIdentityMap(() =>
+            {
+                storage.Eject(owner, snapshot);
+                session.EjectAggregateFromIdentityMap<TDoc, TId>(id);
+            });
         }
         else if (_session.TrackingMode != DocumentTracking.None)
         {

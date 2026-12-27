@@ -20,7 +20,7 @@ internal class IncrementMap: IColumnMap
 
     public string UpdateFieldSql(Table table)
     {
-        return $"{ColumnName} = {table.Identifier.Name}.{ColumnName} + 1";
+        return $"{ColumnName} = {FlatTableSql.Identifier(table.Identifier.Name)}.{ColumnName} + 1";
     }
 
     public string ColumnName { get; }
