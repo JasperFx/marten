@@ -233,33 +233,52 @@ const config: UserConfig<DefaultTheme.Config> = {
             {
               text: 'Projections Overview', link: '/events/projections/', collapsed: true, items: [
                 {
-                  text: 'Aggregate Projections', link: '/events/projections/aggregate-projections', items: [
-                    { text: 'Using Conventional Methods', link: '/events/projections/conventions'},
+                  text: 'Aggregate Projections', link: '/events/projections/aggregate-projections', collapsed: true, items: [
+                    { text: 'Using Conventional Methods', link: '/events/projections/conventions' },
                     { text: 'Using Explicit Code', link: '/events/projections/explicit' },
-                    { text: 'Live Aggregations', link: '/events/projections/live-aggregates' },
                     { text: 'Single Stream Projections and Snapshots', link: '/events/projections/single-stream-projections' },
-                    { text: 'Multi Stream Projections', link: '/events/projections/multi-stream-projections' },
+                    { text: 'Using Event Metadata', link: '/events/projections/using-metadata' },
+                    { text: 'Enriching Events', link: '/events/projections/enrichment' },
+                    { text: 'Side Effects', link: '/events/projections/side-effects' },
+                  ]
+                },
+                {
+                  text: 'Multi-Stream Projections', link: '/events/projections/multi-stream-projections', collapsed: true, items: [
+                    { text: 'Recipes', link: '/events/projections/multi-stream-recipes' },
+                    { text: 'Projecting by Event Type', link: '/events/projections/projection-by-event-type' },
                     { text: 'Grouping by Tags', link: '/events/projections/grouping-by-tags' },
                     { text: 'Single Tag Projections', link: '/events/projections/single-tag-projections' },
-                    { text: 'Reading Aggregates', link: '/events/projections/read-aggregates' },
-                    { text: 'Using Event Metadata', link: '/events/projections/using-metadata' },
-                    { text: 'Side Effects', link: '/events/projections/side-effects'},
-                    { text: 'Enriching Events', link: '/events/projections/enrichment' }
-                    ]
+                    { text: 'Custom Grouping', link: '/events/projections/custom-grouping' },
+                    { text: 'Fanning Out Events', link: '/events/projections/fan-out' },
+                  ]
                 },
-                { text: 'Event Projections', link: '/events/projections/event-projections' },
-                { text: 'Projecting by Event Type', link: '/events/projections/projection-by-event-type' },
-                { text: 'Projections with F#', link: '/events/projections/fsharp' },
-                { text: 'Custom Projections', link: '/events/projections/custom' },
-                { text: 'Inline Projections', link: '/events/projections/inline' },
-                { text: 'Flat Table Projections', link: '/events/projections/flat' },
-                { text: 'Composite or Chained Projections', link: '/events/projections/composite' },
-                { text: 'Testing Projections', link: '/events/projections/testing' },
-                { text: 'Rebuilding Projections', link: '/events/projections/rebuilding' },
-                { text: 'EF Core Projections', link: '/events/projections/efcore' },
-                { text: 'Projections and IoC Services', link: '/events/projections/ioc' },
-                { text: 'Ancillary Stores in Projections', link: '/events/projections/ancillary-stores' },
-                { text: 'ProjectLatest — Include Pending Events', link: '/events/projections/project-latest' },]
+                {
+                  text: 'Other Projection Types', collapsed: true, items: [
+                    { text: 'Event Projections', link: '/events/projections/event-projections' },
+                    { text: 'Flat Table Projections', link: '/events/projections/flat' },
+                    { text: 'EF Core Projections', link: '/events/projections/efcore' },
+                    { text: 'Composite or Chained Projections', link: '/events/projections/composite' },
+                    { text: 'Custom Projections', link: '/events/projections/custom' },
+                  ]
+                },
+                {
+                  text: 'Reading Projected Data', collapsed: true, items: [
+                    { text: 'Reading Aggregates', link: '/events/projections/read-aggregates' },
+                    { text: 'Live Aggregations', link: '/events/projections/live-aggregates' },
+                    { text: 'ProjectLatest — Include Pending Events', link: '/events/projections/project-latest' },
+                  ]
+                },
+                {
+                  text: 'Running and Testing', collapsed: true, items: [
+                    { text: 'Inline Projections', link: '/events/projections/inline' },
+                    { text: 'Testing Projections', link: '/events/projections/testing' },
+                    { text: 'Rebuilding Projections', link: '/events/projections/rebuilding' },
+                    { text: 'Projections and IoC Services', link: '/events/projections/ioc' },
+                    { text: 'Ancillary Stores in Projections', link: '/events/projections/ancillary-stores' },
+                    { text: 'Projections with F#', link: '/events/projections/fsharp' },
+                  ]
+                },
+              ]
             },
             {
               text: 'Async Daemon', link: '/events/async-daemon/', collapsed: true, items: [

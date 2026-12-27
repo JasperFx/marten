@@ -20,6 +20,31 @@ That's where Marten's projection subsystem comes into play:
 
 ![Marten Projections](/images/projections.png "Marten Projections")
 
+## Which Projection Do I Need? {#choosing-a-projection-type}
+
+| You want | Use | Lifecycles |
+| --- | --- | --- |
+| One document per stream | [Single stream projection or snapshot](/events/projections/single-stream-projections) | Inline, async or live |
+| One document from the events of many streams | [Multi-stream projection](/events/projections/multi-stream-projections) | Async recommended |
+| One document per value of a [DCB tag](/events/dcb) | [Single tag projection](/events/projections/single-tag-projections) | Inline or async |
+| To create or delete documents for individual events | [Event projection](/events/projections/event-projections) | Inline or async |
+| Rows in your own PostgreSQL table | [Flat table projection](/events/projections/flat) | Inline or async |
+| Entity Framework Core entities | [EF Core projection](/events/projections/efcore) | Inline or async, and live for aggregates |
+| Several projections run together, or one that uses another's results | [Composite projection](/events/projections/composite) | Async only |
+| Something none of these cover | [Custom projection](/events/projections/custom) | Inline or async |
+
+See [Projection Lifecycles](#projection-lifecycles) below for what inline, async and live mean.
+
+Single stream, multi-stream and single tag projections are all [aggregate projections](/events/projections/aggregate-projections).
+They inherit from a common base type and share the same core set of conventions. You can write their logic in one of two ways:
+
+- [Conventional methods](/events/projections/conventions) named `Create`, `Apply` and `ShouldDelete`.
+- [Explicit code](/events/projections/explicit), for aggregate projections that require more logic than can be accomplished with
+  the conventional methods. Example usages are soft-deleted aggregate documents that may be recreated later, or only applying
+  events if the aggregate document already exists.
+
+## Why, How, and When
+
 To explain projections, let's think about the *why*, *how*, and *when* of projections. 
 
 As implied by the diagram above, the **role** of a projection in your system fits into one of the buckets below:
@@ -50,6 +75,8 @@ As for "how" projections in Marten work, at a high level the built in projection
 2. Aggregate or translate the raw event data into .NET objects that are persisted as [Marten documents](/documents/) where they can be queried, loaded, or even deleted
    with all of the normal Marten document database features. 
 3. Aggregate or translate the raw event data into flat tables in the underlying PostgreSQL database because hey, PostgreSQL is an outstanding relational database and there are plenty of use cases where that's probably your best approach. This is what we refer to as [Flat Table Projections](/events/projections/flat).
+
+## Projection Lifecycles
 
 Next, let's talk about *when* projections are calculated by discussing Marten's concept of `ProjectionLifecycle`. 
 
@@ -101,34 +128,11 @@ For other descriptions of the *Projections* pattern inside of Event Sourcing arc
 - [Projections in Event Sourcing](https://zimarev.com/blog/event-sourcing/projections/)
 - [Projections in Event Sourcing: Build ANY model you want!](https://codeopinion.com/projections-in-event-sourcing-build-any-model-you-want/)
 
-Now, let's move on to *how* you build projections in Marten with a discussion of...
-
 Choosing between inline, live and async is mostly a consistency decision. [Event Sourcing Without the Eventual Consistency Tax: Strong Consistency Options in Marten and Polecat](https://jasperfx.net/news/strong-consistency-event-sourcing-marten-polecat) works through the trade-offs.
 
 This live stream on projections was recorded for Marten 8:
 
 @[youtube](kts25i1qPSg)
-
-## Choosing a Projection Type
-
-:::tip
-Do note that all the various types of aggregated projections inherit from a common base type and have the same core set of conventions. The aggregation conventions are best explained in the [Aggregate Projections](/events/projections/aggregate-projections) page.
-:::
-
-Marten supplies these main recipes for constructing projections.
-
-1. [Single Stream Projections](/events/projections/aggregate-projections) combine events from a single stream into a single view.
-2. [Multi Stream Projections](/events/projections/multi-stream-projections) are a specialized form of projection that allows you to aggregate a view against arbitrary groupings of events across streams,
-   including [grouping by DCB tags](/events/projections/grouping-by-tags) and
-   [single tag projections](/events/projections/single-tag-projections), one document per value of a DCB tag.
-3. [Event Projections](/events/projections/event-projections) are a recipe for building projections that create or delete one or more documents for a single event
-4. [Explicit Aggregations](/events/projections/explicit) are a recipe for building aggregate projections that require more logic than
-   can be accomplished with the conventional methods. Example usages are soft-deleted aggregate documents that maybe be recreated later or
-   if you only apply events to an aggregate if the aggregate document previously existed.
-5. [Flat Table Projections](/events/projections/flat) write events to rows of your own PostgreSQL table rather than to documents.
-6. [Composite Projections](/events/projections/composite) run several projections together, in stages.
-7. [EF Core Projections](/events/projections/efcore) project events into Entity Framework Core entities.
-8. If one of the built in projection recipes doesn't fit what you want to do, you can happily build your own [custom projection](/events/projections/custom)
 
 ## Aggregates
 
@@ -273,7 +277,3 @@ If class does not have the default constructor then it creates an uninitialized 
 
 Because of that, no member initializers will be run for those types, so all of them need to be initialized in the event handler methods.
 :::
-
-## Projection Lifecycles
-
-See the opening section and the discussion of `ProjectionLifecycle`.
