@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Threading.Tasks;
+using JasperFx;
 using JasperFx.Events;
 using JasperFx.Events.Tags;
 using Marten;
@@ -13,9 +14,11 @@ using Xunit;
 namespace EventSourcingTests.Dcb;
 
 /// <summary>
-///     #6087: in a database-per-tenant store the <c>mt_dcb_tag_version</c> rows carry the real tenant id, so
-///     <c>DeleteSingleEventStreamAsync(id)</c> with no tenant, which is what <c>CompositeDocumentCleaner</c> runs
-///     against every database, has to find them by stream alone.
+///     #6087: in a database-per-tenant store the <c>mt_dcb_tag_version</c> rows used to carry the real tenant id,
+///     so <c>DeleteSingleEventStreamAsync(id)</c> with no tenant, which is what <c>CompositeDocumentCleaner</c> runs
+///     against every database, has to find them by stream alone. Since #6485 new rows are <c>*DEFAULT*</c>'s when
+///     the events are not conjoined, but a store written before keeps rows under the tenant id, so the test moves
+///     its rows there before the delete.
 /// </summary>
 public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
@@ -60,10 +63,13 @@ public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
         var doomed = await startStream(new Bug6035Happened("one"), mine, shared);
         var survivor = await startStream(new Bug6035Happened("one"), shared);
 
-        // The rows carry the tenant that appended, not *DEFAULT*
+        // #6485: the rows are *DEFAULT*'s. A store written before #6485 has them under the tenant that appended,
+        // and a delete without a tenant has to find those too, so put them there
         (await scalarAsync(
-                $"select count(*) from {SchemaName}.mt_dcb_tag_version where tag_value = '{mine.Value}' and tenant_id = '{Tenant}'"))
+                $"select count(*) from {SchemaName}.mt_dcb_tag_version where tag_value = '{mine.Value}' and tenant_id = '{StorageConstants.DefaultTenantId}'"))
             .ShouldBeGreaterThan(0);
+        await scalarAsync(
+            $"with moved as (update {SchemaName}.mt_dcb_tag_version set tenant_id = '{Tenant}' returning 1) select count(*) from moved");
 
         var sharedVersion = await scalarAsync(
             $"select max(version) from {SchemaName}.mt_dcb_tag_version where tag_value = '{shared.Value}'");

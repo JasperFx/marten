@@ -40,7 +40,8 @@ internal static class AssignedTagVersionMove
         builder.Append($"insert into {schema}.{DcbTagVersionTable.TableName} (tag_table, tag_value, tenant_id, version) select y.k, ");
         builder.AppendParameter(tagValue).NpgsqlDbType = NpgsqlDbType.Text;
         builder.Append(", ");
-        builder.AppendParameter(tenantId).NpgsqlDbType = NpgsqlDbType.Varchar;
+        // #6485: the version row is *DEFAULT*'s when the events are not conjoined
+        builder.AppendParameter(DcbTagVersionKeys.TenantFor(events, tenantId)).NpgsqlDbType = NpgsqlDbType.Varchar;
         builder.Append($", {DcbTagVersionTable.NextVersionSql(events)} from (select distinct z.k from {schema}.mt_events as d cross join lateral (values (");
         builder.AppendParameter(tagTableSuffix).NpgsqlDbType = NpgsqlDbType.Varchar;
         builder.Append(")");
