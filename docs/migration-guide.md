@@ -1,3 +1,7 @@
+---
+description: "Breaking changes and upgrade steps for each major version of Marten."
+---
+
 # Migration Guide
 
 Moving from Marten 9? [Upgrading to Marten 10](https://jasperfx.net/news/upgrading-to-marten-10) gives a recommended order for the steps below. If you would like help with an upgrade, see the [JasperFx support plans](https://jasperfx.net/support-plans/).

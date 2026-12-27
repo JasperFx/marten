@@ -1,3 +1,7 @@
+---
+description: "Store and query geometry and geography data in Marten documents with PostGIS."
+---
+
 # PostGIS Spatial Support
 
 `Marten.PostGIS` is an optional companion package that adds spatial-data support to Marten on top of the [PostGIS](https://postgis.net/) PostgreSQL extension. It is published from the Marten repo under the MIT license and ships as the `Marten.PostGIS` NuGet package.

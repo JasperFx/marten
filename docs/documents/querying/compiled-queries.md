@@ -1,3 +1,7 @@
+---
+description: "Reduce the cost of repeated Marten LINQ queries with compiled queries and reusable query plans."
+---
+
 # Compiled Queries and Query Plans
 
 Marten has two different implementations for the ["Specification" pattern](https://deviq.com/design-patterns/specification-pattern) that

@@ -1,3 +1,7 @@
+---
+description: "Log, inspect and troubleshoot the SQL that Marten runs."
+---
+
 # Diagnostics and Instrumentation
 
 So far, Marten has diagnostics, command logging, and unit of work life cycle tracking.

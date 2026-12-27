@@ -1,3 +1,7 @@
+---
+description: "Choose document ids in Marten: Guid, string, HiLo integers, strong typed identifiers and custom id strategies."
+---
+
 # Document Identity
 
 Besides being serializable, Marten's only other requirement for a .Net type to be a document is the existence of an identifier field or property that Marten can use as the primary key for the document type. The `Id` can be either a public field or property, and the name must be either `id` or `Id` or `ID`. As of this time, Marten supports these `Id` types:

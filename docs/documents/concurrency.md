@@ -1,3 +1,7 @@
+---
+description: "Protect Marten documents from conflicting updates with Guid versions or numeric revisions."
+---
+
 # Optimistic Concurrency
 
 Marten allows you to opt into enforcing offline optimistic concurrency checks against documents that you are attempting to persist. You would use this feature if you're concerned 
@@ -107,6 +111,39 @@ public async Task update_with_stale_version_standard()
 
 When one document fails the check, `SaveChangesAsync()` throws `ConcurrencyException` and nothing in the batch is
 committed. When several fail, it throws an `AggregateException` containing one `ConcurrencyException` per document.
+
+### Applying It to Every Document Type {#optimistic-concurrency-for-all-documents}
+
+To turn on `Guid` versioned optimistic concurrency for all document types, use a policy:
+
+<!-- snippet: sample_all_documents_enforce_optimistic_concurrency -->
+<a id='snippet-sample_all_documents_enforce_optimistic_concurrency'></a>
+```cs
+opts.Policies.AllDocumentsEnforceOptimisticConcurrency();
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Concurrency/optimistic_concurrency_policy_samples.cs#L26-L30' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_all_documents_enforce_optimistic_concurrency' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Documents built by a projection are the exception and keep their numeric revisions. A document type that implements
+`IRevisioned` can't be combined with this policy, and Marten throws `InvalidDocumentException` when you use it.
+
+### Reading the Version a Session Knows {#reading-the-version-a-session-knows}
+
+`VersionFor()` returns the version that the session is tracking for a document, without a query:
+
+<!-- snippet: sample_version_for -->
+<a id='snippet-sample_version_for'></a>
+```cs
+var loaded = await session.LoadAsync<User>(user.Id);
+
+// The version this session loaded, with no trip to the database
+Guid? version = session.VersionFor(loaded);
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Concurrency/optimistic_concurrency_policy_samples.cs#L39-L46' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_version_for' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+It returns `null` for a document that the session hasn't loaded or stored, and in a query session, which doesn't track
+versions. Use `MetadataForAsync()` to read the current version from the database.
 
 ### Supplying the Expected Version
 

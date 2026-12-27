@@ -1,3 +1,7 @@
+---
+description: "Read events, stream state and stream history from the Marten event store, including LINQ queries and paging."
+---
+
 # Querying Event and Stream Data
 
 ::: tip
@@ -402,6 +406,97 @@ public async Task example_of_querying_for_event_data(IDocumentSession session, G
 <!-- endSnippet -->
 
 This mechanism will allow you to query by any property of the `IEvent` interface shown above.
+
+## Querying through IReadOnlyEventStore {#read-only-event-store}
+
+`IReadOnlyEventStore`, from the `JasperFx.Events` library, has a few more ways to query events and streams. It doesn't depend on Marten types,
+so it suits tools that work with any Critter Stack event store. Get one by casting `session.Events`, or call
+`OpenReadOnlyEventStore()` on the document store after casting that to `IEventStore`.
+
+| Method | Returns |
+| --- | --- |
+| `QueryEventsAsync(EventQuery)` | One page of events and the total count, from a filter object |
+| `QueryStreamStates()` | An `IQueryable<StreamState>` over the streams |
+| `QueryEventData<T>()` | An `IQueryable<T>` over the bodies of one event type, like `QueryRawEventDataOnly<T>()` |
+| `QueryRawEvents()` | An `IQueryable<IEvent>` over all events, like `QueryAllRawEvents()` |
+
+### Paging through Events {#paging-through-events}
+
+`QueryEventsAsync()` suits an event browser or an API endpoint, because all of its filters are plain values:
+
+<!-- snippet: sample_read_only_event_store_query_events -->
+<a id='snippet-sample_read_only_event_store_query_events'></a>
+```cs
+await using var query = store.QuerySession();
+var reader = (IReadOnlyEventStore)query.Events;
+
+var page = await reader.QueryEventsAsync(new EventQuery
+{
+    // These are event type names as they are stored in mt_events.type
+    EventTypeNames = ["crate_loaded", "crate_unloaded"],
+    CorrelationId = "import-1",
+    TimestampFrom = DateTimeOffset.UtcNow.AddDays(-1),
+    PageNumber = 1,
+    PageSize = 2
+}, token);
+
+// This page, ordered by sequence
+foreach (var e in page.Events)
+{
+    Console.WriteLine($"{e.Sequence}: {e.EventTypeName}");
+}
+
+// The number of matching events in all pages
+Console.WriteLine(page.TotalCount);
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/read_only_event_store_samples.cs#L44-L68' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_read_only_event_store_query_events' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+An event has to match every filter you set. Besides the ones above, `EventQuery` can filter by `StreamId`, `CausationId`,
+`UserName`, `TenantId`, `TimestampTo`, `SequenceFloor` and `SequenceCeiling` (both inclusive), and by
+[DCB tags](/events/dcb). Filtering by `CorrelationId`, `CausationId` or `UserName` throws `NotSupportedException` unless
+the store [captures that metadata](/events/metadata).
+
+### Querying with LINQ {#querying-streams-with-linq}
+
+`QueryStreamStates()` is the way to search the streams themselves, for example to find streams that are worth
+[compacting](/events/compacting):
+
+<!-- snippet: sample_read_only_event_store_linq -->
+<a id='snippet-sample_read_only_event_store_linq'></a>
+```cs
+// Streams, from mt_streams
+var busyWarehouses = reader.QueryStreamStates()
+    .Where(x => x.AggregateType == typeof(Warehouse) && !x.IsArchived)
+    .Where(x => x.Version - x.CompactedVersion > 1)
+    .OrderByDescending(x => x.Version)
+    .Take(20);
+
+// The bodies of one event type
+var bigCrates = reader.QueryEventData<CrateLoaded>()
+    .Where(x => x.Tonnes >= 100);
+
+// Every event, with its metadata
+var recent = reader.QueryRawEvents()
+    .Where(x => x.Timestamp > DateTimeOffset.UtcNow.AddHours(-1))
+    .OrderBy(x => x.Sequence);
+
+// These async operators are in the JasperFx.Events.Documents namespace
+var streams = await DocumentQueryableExtensions.ToListAsync(busyWarehouses, token);
+var bigCount = await DocumentQueryableExtensions.CountAsync(bigCrates, token);
+var first = await DocumentQueryableExtensions.FirstOrDefaultAsync(recent, token);
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/read_only_event_store_samples.cs#L94-L117' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_read_only_event_store_linq' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The sample calls the async operators as static methods because Marten's own `ToListAsync()` and `CountAsync()` extension
+methods have the same names, and `QueryStreamStates()` only works with the ones from `DocumentQueryableExtensions`.
+
+`QueryStreamStates()` supports `Where()`, `OrderBy()`, `ThenBy()`, `Skip()` and `Take()` on the members of `StreamState`.
+Anything else, including `Select()`, throws `NotSupportedException` instead of returning unfiltered streams.
+
+With conjoined multi-tenancy, all three methods take an optional tenant id. Without one they use the session's tenant.
+A tenant id on a store without conjoined event tenancy throws `NotSupportedException`.
 
 ## Filter by Event Types <Badge type="tip" text="7.28" />
 

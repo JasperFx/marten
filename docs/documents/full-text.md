@@ -1,3 +1,7 @@
+---
+description: "Create PostgreSQL full text indexes on Marten documents and search them with LINQ."
+---
+
 # Full Text Searching
 
 Full Text Indexes in Marten are built based on [GIN or GiST indexes](/documents/indexing/gin-gist-indexes) utilizing [Postgres built in Text Search functions](https://www.postgresql.org/docs/current/textsearch-controls.html). This enables the possibility to do more sophisticated searching through text fields.

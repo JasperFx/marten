@@ -1,3 +1,7 @@
+---
+description: "Process Marten events in order in the background with event subscriptions and the async daemon."
+---
+
 # Event Subscriptions <Badge type="tip" text="7.7" />
 
 ::: tip

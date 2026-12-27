@@ -1,3 +1,7 @@
+---
+description: "Delete documents by id or by query with Marten, and use soft deletes to keep, query and restore deleted documents."
+---
+
 # Deleting Documents
 
 You can register document deletions with an active `IDocumentSession` by either the document itself or just by the document id to avoid having to fetch

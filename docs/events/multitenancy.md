@@ -1,3 +1,7 @@
+---
+description: "Keep each tenant's events separate in the Marten event store."
+---
+
 # Event Store Multi-Tenancy
 
 The event store feature in Marten supports an opt-in multi-tenancy model that captures

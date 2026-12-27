@@ -1,3 +1,7 @@
+---
+description: "Speed up Marten document queries with calculated indexes, duplicated fields, GIN indexes, unique indexes and foreign keys."
+---
+
 # Indexing Documents
 
 ::: warning
