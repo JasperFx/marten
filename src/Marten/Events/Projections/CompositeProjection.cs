@@ -182,7 +182,7 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
     /// <param name="stageNumber">Optionally move the execution to a later stage. The default is 1</param>
     public void Add(IProjection projection, int stageNumber = 1)
     {
-        var wrapper = new CompositeIProjectionSource(projection);
+        var wrapper = new CompositeProjectionSource<IDocumentOperations, IQuerySession>(projection);
         StageFor(stageNumber).Add(wrapper);
     }
 
@@ -194,14 +194,14 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
     /// #5175: a raw <see cref="IProjection"/> describes neither its storage nor its teardown, so a
     /// composite rebuild has nothing to delete for it and would replay into surviving rows. Use this
     /// overload — typically <c>options => options.DeleteViewTypeOnTeardown&lt;MyView&gt;()</c> — for any
-    /// custom projection that writes documents.
+    /// custom projection that writes documents and does not implement <see cref="IPublishesTypes"/>.
     /// </remarks>
     /// <param name="projection">The custom IProjection implementation</param>
     /// <param name="configure">Configure the member's async options, principally its teardown rules</param>
     /// <param name="stageNumber">Optionally move the execution to a later stage. The default is 1</param>
     public void Add(IProjection projection, Action<AsyncOptions> configure, int stageNumber = 1)
     {
-        var wrapper = new CompositeIProjectionSource(projection);
+        var wrapper = new CompositeProjectionSource<IDocumentOperations, IQuerySession>(projection);
         configure(wrapper.Options);
         StageFor(stageNumber).Add(wrapper);
     }
@@ -422,7 +422,7 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
         if (projection is IProjection martenProjection &&
             projection is not IProjectionSource<IDocumentOperations, IQuerySession>)
         {
-            return new CompositeIProjectionSource(martenProjection);
+            return new CompositeProjectionSource<IDocumentOperations, IQuerySession>(martenProjection);
         }
 
         return projection.As<IProjectionSource<IDocumentOperations, IQuerySession>>();
@@ -534,6 +534,34 @@ internal class CompositeScopedIProjectionSource<TProjection> :
         if (typeof(TProjection).TryGetAttribute<ProjectionVersionAttribute>(out var att))
         {
             Version = att.Version;
+        }
+
+        adoptDeclaredStorage();
+    }
+
+    // #6471: what the projection says it writes has to reach this wrapper's own options, which are what the composite's
+    // rebuild teardown reads. The shared source already knows how to read all of it from an instance. An instance is only
+    // built here for a projection that declares something: this runs while the store is being built, and a projection that
+    // takes IDocumentStore in its constructor cannot be resolved yet.
+    [UnconditionalSuppressMessage("Trimming", "IL2091",
+        Justification = "The projection type flows in from AddProjectionWithServices<TProjection>() and is preserved at registration, as for CompositeScopedIProjectionExecution.")]
+    private void adoptDeclaredStorage()
+    {
+        var type = typeof(TProjection);
+        if (!type.CanBeCastTo<ProjectionBase>() && !type.CanBeCastTo<IPublishesTypes>() &&
+            !type.CanBeCastTo<IPublishesTables>())
+        {
+            return;
+        }
+
+        using var scope = _services.CreateScope();
+        var projection = ActivatorUtilities.GetServiceOrCreateInstance<TProjection>(scope.ServiceProvider);
+        var declared = new CompositeProjectionSource<IDocumentOperations, IQuerySession>(projection);
+
+        replaceOptions(declared.Options);
+        foreach (var publishedType in declared.PublishedTypes())
+        {
+            RegisterPublishedType(publishedType);
         }
     }
 
@@ -678,138 +706,4 @@ internal class ProjectionActivatingServiceScope<TProjection> : IServiceScope whe
     {
         _inner.Dispose();
     }
-}
-
-/// <summary>
-/// Wraps an IProjection for use inside a CompositeProjection, providing composite-safe
-/// batch lifecycle management. Unlike ProjectionWrapper which uses ProjectionExecution
-/// (and unconditionally disposes shared batches), this wrapper only disposes batches it owns.
-/// </summary>
-internal class CompositeIProjectionSource :
-    ProjectionBase,
-    IProjectionSource<IDocumentOperations, IQuerySession>,
-    ISubscriptionFactory<IDocumentOperations, IQuerySession>
-{
-    private readonly IProjection _projection;
-
-    public CompositeIProjectionSource(IProjection projection)
-    {
-        _projection = projection;
-        Lifecycle = ProjectionLifecycle.Async;
-        Name = projection.GetType().Name;
-        Version = 1;
-        if (_projection.GetType().TryGetAttribute<ProjectionVersionAttribute>(out var att))
-        {
-            Version = att.Version;
-        }
-
-        // #5175: if the wrapped projection carries its own options, adopt them the way
-        // ProjectionWrapper does -- otherwise this wrapper's empty AsyncOptions is what the composite's
-        // rebuild teardown consults, and the member's documents survive the rebuild. Name and Version
-        // are deliberately NOT adopted: they compose this member's ShardName.Identity, and changing
-        // them would orphan every existing progression row.
-        //
-        // A raw IProjection that is not a ProjectionBase declares nothing about what it writes, so
-        // there is nothing to tear down for it and the composite cannot invent one. Register such a
-        // projection through Add(IProjectionSource) if its documents must be wiped on rebuild.
-        if (projection is ProjectionBase source)
-        {
-            replaceOptions(source.Options);
-
-            foreach (var publishedType in source.PublishedTypes())
-            {
-                RegisterPublishedType(publishedType);
-            }
-        }
-    }
-
-    public SubscriptionType Type => SubscriptionType.EventProjection;
-    public ShardName[] ShardNames() => [new ShardName(Name, ShardName.All, Version)];
-    public Type ImplementationType => _projection.GetType();
-    public SubscriptionDescriptor Describe(IEventStore store) => new(this, store);
-
-    public IReadOnlyList<AsyncShard<IDocumentOperations, IQuerySession>> Shards()
-    {
-        return
-        [
-            new AsyncShard<IDocumentOperations, IQuerySession>(Options, ShardRole.Projection,
-                new ShardName(Name, "All", Version), this, this)
-        ];
-    }
-
-    public bool TryBuildReplayExecutor(IEventStore<IDocumentOperations, IQuerySession> store, IEventDatabase database,
-        [NotNullWhen(true)] out IReplayExecutor? executor)
-    {
-        executor = default;
-        return false;
-    }
-
-    public IInlineProjection<IDocumentOperations> BuildForInline()
-    {
-        throw new NotSupportedException("CompositeIProjectionSource does not support inline execution");
-    }
-
-    public ISubscriptionExecution BuildExecution(IEventStore<IDocumentOperations, IQuerySession> store,
-        IEventDatabase database, ILoggerFactory loggerFactory, ShardName shardName)
-    {
-        return new CompositeIProjectionExecution(_projection, shardName);
-    }
-
-    public ISubscriptionExecution BuildExecution(IEventStore<IDocumentOperations, IQuerySession> store,
-        IEventDatabase database, ILogger logger, ShardName shardName)
-    {
-        return new CompositeIProjectionExecution(_projection, shardName);
-    }
-}
-
-/// <summary>
-/// A lightweight ISubscriptionExecution for IProjection instances running inside a composite.
-/// Does NOT dispose the shared batch — the composite manages batch lifecycle.
-/// </summary>
-internal class CompositeIProjectionExecution : ISubscriptionExecution
-{
-    private readonly IProjection _projection;
-
-    public CompositeIProjectionExecution(IProjection projection, ShardName shardName)
-    {
-        _projection = projection;
-        ShardName = shardName;
-    }
-
-    public ShardName ShardName { get; }
-    public ShardExecutionMode Mode { get; set; }
-
-    public async Task ProcessRangeAsync(EventRange range)
-    {
-        var batch = range.ActiveBatch as IProjectionBatch<IDocumentOperations, IQuerySession>;
-        if (batch == null) return;
-
-        var groups = range.Events.GroupBy(x => x.TenantId).ToArray();
-        foreach (var group in groups)
-        {
-            await using var session = batch.SessionForTenant(group.Key);
-            await _projection.ApplyAsync(session, group.ToList(), CancellationToken.None).ConfigureAwait(false);
-        }
-    }
-
-    public ValueTask EnqueueAsync(EventPage page, ISubscriptionAgent subscriptionAgent) => new();
-    public Task StopAndDrainAsync(CancellationToken token) => Task.CompletedTask;
-    public Task HardStopAsync() => Task.CompletedTask;
-
-    public bool TryBuildReplayExecutor([NotNullWhen(true)] out IReplayExecutor? executor)
-    {
-        executor = default;
-        return false;
-    }
-
-    public Task ProcessImmediatelyAsync(SubscriptionAgent subscriptionAgent, EventPage events,
-        CancellationToken cancellation) => Task.CompletedTask;
-
-    public bool TryGetAggregateCache<TId, TDoc>([NotNullWhen(true)] out IAggregateCaching<TId, TDoc>? caching)
-    {
-        caching = null;
-        return false;
-    }
-
-    public ValueTask DisposeAsync() => new();
 }

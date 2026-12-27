@@ -6,9 +6,11 @@ Please see the later examples in the page too.
 :::
 
 ::: warning
-Event enrichment via `EnrichEventsAsync` is designed for **read model / query model** projections
-processed by the async daemon or inline during `SaveChangesAsync`. It is **not** called during
-`FetchForWriting()` or `FetchLatest()` with Live aggregations. If your aggregate is used as a
+Register an aggregation projection that relies on `EnrichEventsAsync` as `Async`. The async daemon calls it for every
+batch of events, but an `Inline` aggregation does not call it when `SaveChangesAsync()` applies the events, so it would
+see them without the enriched data. An [`EventProjection`](/events/projections/event-projections) does call it inline.
+
+Enrichment is also **not** called during `FetchForWriting()` or `FetchLatest()` with Live aggregations. If your aggregate is used as a
 write model in CQRS command handlers, avoid depending on enriched event data in your
 `Create`/`Apply`/`Evolve` methods. Instead, resolve reference data directly in your command
 handler before appending events, or include the resolved data in the event payload itself.
@@ -91,7 +93,7 @@ public async Task Apply(UserAssigned assigned, IQuerySession session, UserTask s
 
 The ability to just pull in `IQuerySession` and go look up whatever data you need as you need it is certainly powerful, but hold on a bit, because what if:
 
-1. You’re running the projection for `UserTask` asynchronously using Marten’s [async daemon](/events/projections/async-daemon) where it updates potentially hundreds of `UserTask` documents a the same time?
+1. You’re running the projection for `UserTask` asynchronously using Marten’s [async daemon](/events/async-daemon/) where it updates potentially hundreds of `UserTask` documents a the same time?
 2. You expect the `UserAssigned` events to be quite common, so there’s a lot of potential `User` lookups to process the projection
 3. You are quite aware that the code above could easily turn into an [N+1 Query Problem](https://medium.com/databases-in-simple-words/the-n-1-database-query-problem-a-simple-explanation-and-solutions-ef11751aef8a) that won’t be helpful at all for your system’s performance. And if you weren’t aware of that before, please be so now!
 
@@ -245,7 +247,7 @@ public record EnhancedProviderJoined(Guid BoardId, Provider Provider);
 <!-- endSnippet -->
 
 Here's the enrichment code that looks up a `Provider` for each `ProviderJoined` event, and swaps in a fatter
-`ProviderJoinedEnhanced` event:
+`EnhancedProviderJoined` event:
 
 <!-- snippet: sample_providershift_enricheventsasync -->
 <a id='snippet-sample_providershift_enricheventsasync'></a>

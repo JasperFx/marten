@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Transactions;
+using JasperFx;
 using JasperFx.Core.Reflection;
 using Marten.Internal.Sessions;
 using Marten.Internal.Sessions.Rls;
@@ -230,7 +231,17 @@ internal class BulkInsertion: IDisposable
     {
         if (mode == BulkInsertMode.InsertsOnly)
         {
-            await loader.LoadAsync(_tenant, Serializer, conn, documents, cancellation).ConfigureAwait(false);
+            try
+            {
+                await loader.LoadAsync(_tenant, Serializer, conn, documents, cancellation).ConfigureAwait(false);
+            }
+            catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                // #6445: the same exception a session's Insert raises for a document that already exists, as the
+                // rebuild's bulk copy does. COPY reports the violation for the whole stream, so the document's id is
+                // only in PostgreSQL's error detail, when the connection includes it.
+                throw new DocumentAlreadyExistsException(e, typeof(T), e.Detail ?? $"(bulk insert, constraint {e.ConstraintName})");
+            }
         }
         else
         {

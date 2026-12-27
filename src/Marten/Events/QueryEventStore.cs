@@ -236,6 +236,10 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
 
     public async Task<StreamState?> FetchStreamStateAsync(Guid streamId, CancellationToken token = default)
     {
+        // #6462: the same identity guard as FetchStreamAsync. On a string-keyed store this reached Npgsql with
+        // a null parameter.
+        _store.Events.EnsureAsGuidStorage(_session);
+
         await _tenant.Database.EnsureStorageExistsAsync(typeof(StreamAction), token).ConfigureAwait(false);
         var handler = eventStorage().QueryForStream(StreamAction.ForReference(streamId, _tenant.TenantId));
         return await _session.ExecuteHandlerAsync(handler, token).ConfigureAwait(false);
@@ -243,6 +247,10 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
 
     public async Task<StreamState?> FetchStreamStateAsync(string streamKey, CancellationToken token = default)
     {
+        // #6462: on a Guid store this bound Guid.Empty and answered null, even for the text of a stored
+        // stream's id, which read as "no such stream". It now refuses, as FetchStreamAsync(string) does.
+        _store.Events.EnsureAsStringStorage(_session);
+
         await _tenant.Database.EnsureStorageExistsAsync(typeof(StreamAction), token).ConfigureAwait(false);
         var handler = eventStorage().QueryForStream(StreamAction.ForReference(streamKey, _tenant.TenantId));
         return await _session.ExecuteHandlerAsync(handler, token).ConfigureAwait(false);
@@ -329,15 +337,23 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
             queryable = (IMartenQueryable<IEvent>)queryable.Where(e => e.EventTypeName.IsOneOf(names));
         }
 
+        // #6461: filter by the store's stream identity, never by the shape of the text. Only the identity's
+        // own member maps to stream_id, so on a string store a key that is the text of a Guid is still a
+        // key, and on a Guid store text that is not a Guid names no stream at all.
         if (query.StreamId != null)
         {
-            if (Guid.TryParse(query.StreamId, out var streamGuid))
+            if (_store.Events.StreamIdentity == StreamIdentity.AsString)
+            {
+                var streamKey = query.StreamId;
+                queryable = (IMartenQueryable<IEvent>)queryable.Where(e => e.StreamKey == streamKey);
+            }
+            else if (Guid.TryParse(query.StreamId, out var streamGuid))
             {
                 queryable = (IMartenQueryable<IEvent>)queryable.Where(e => e.StreamId == streamGuid);
             }
             else
             {
-                queryable = (IMartenQueryable<IEvent>)queryable.Where(e => e.StreamKey == query.StreamId);
+                queryable = (IMartenQueryable<IEvent>)queryable.Where(e => e.MatchesSql("false"));
             }
         }
 
@@ -509,9 +525,7 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
                 // sequences), so the correlated subquery must also match tenant_id; the outer event
                 // query is already tenant-scoped. Mirrors HasTagParser / #4645.
                 sb.Append("d.seq_id in (select seq_id from ");
-                sb.Append(schema);
-                sb.Append(".mt_event_tag_");
-                sb.Append(registration.TableSuffix);
+                sb.Append(EventTagTable.QualifiedNameFor(schema, registration));
                 // #6341: a date compares as TagValueCodec's yyyy-MM-dd, whatever the session's DateStyle
                 sb.Append(" where lower(").Append(EventTagTable.ValueAsText("value", registration.SimpleType)).Append(") = ?");
                 if (isConjoined)
@@ -587,17 +601,18 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
                 // sequences), so the correlated subquery must also match tenant_id; the outer
                 // event query is already tenant-scoped. Mirrors HasTagParser / #4645.
                 sb.Append("d.seq_id in (select seq_id from ");
-                sb.Append(schema);
-                sb.Append(".mt_event_tag_");
-                sb.Append(registration.TableSuffix);
-                sb.Append(" where value = ?");
+                sb.Append(EventTagTable.QualifiedNameFor(schema, registration));
+                // #6488: a DateOnly is bound as the day, and its min/max also match the infinity a rich append stored
+                var (valueSql, valueParameter) =
+                    DcbTagValueSql.EqualsWithPlaceholder("value", registration.ExtractValue(condition.TagValue)!);
+                sb.Append(" where ").Append(valueSql);
                 if (isConjoined)
                 {
                     sb.Append(" and tenant_id = d.tenant_id");
                 }
 
                 sb.Append(')');
-                parameters.Add(registration.ExtractValue(condition.TagValue));
+                parameters.Add(valueParameter);
             }
 
             if (condition.EventType != null)

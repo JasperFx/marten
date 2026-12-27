@@ -173,7 +173,7 @@ public async Task not_equals_does_not_match_a_null_member()
     withNulls.OrderBy(x => x).ShouldBe([null, "b"]);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Operators/sql_null_semantics_in_comparisons.cs#L30-L50' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_linq_comparisons_follow_sql_null_semantics' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Operators/sql_null_semantics_in_comparisons.cs#L29-L51' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_linq_comparisons_follow_sql_null_semantics' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Comparing with `null` itself, as in `x.Name == null` or `x.Name != null`, becomes `IS NULL` or `IS NOT NULL` and works
@@ -241,7 +241,7 @@ public void order_by(IDocumentSession session)
     session.Query<Target>().OrderBy(x => x.Date).ThenBy(x => x.Number);
 
     // If you're brave, you can even use raw SQL literals as of Marten v7!
-    session.Query<Target>().OrderBySql("substring(d.data -> 'String', 1, 2)");
+    session.Query<Target>().OrderBySql("substring(d.data ->> 'String', 1, 2)");
 }
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/LinqExamples.cs#L98-L114' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_ordering-in-linq' title='Start of snippet'>anchor</a></sup>
@@ -666,7 +666,7 @@ public async Task get_distinct_string()
     (await queryable.ToListAsync()).Count.ShouldBe(3);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Operators/distinct_operator.cs#L54-L72' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_get_distinct_strings' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Operators/distinct_operator.cs#L56-L74' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_get_distinct_strings' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Do note that the `Distinct()` keyword can be used with `Select()` transforms as well:
@@ -695,7 +695,7 @@ public async Task get_distinct_numbers()
     (await queryable.ToListAsync()).Count.ShouldBe(4);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Operators/distinct_operator.cs#L31-L52' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_get_distinct_numbers' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Operators/distinct_operator.cs#L33-L54' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_get_distinct_numbers' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ### DistinctBy() {#distinctby}

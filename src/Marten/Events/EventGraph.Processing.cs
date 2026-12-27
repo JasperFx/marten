@@ -80,10 +80,8 @@ public partial class EventGraph
 
             // #4821 event E3: closed-shape event ops implement only the neutral
             // Weasel.Storage.IStorageOperation; UpdateBatch already takes the neutral list.
-            var operations = new List<Weasel.Storage.IStorageOperation>();
             var storage = session.EventStorage();
 
-            operations.Add(new EstablishTombstoneStream(this, session.TenantId));
             var tombstones = session.WorkTracker.Streams
                 .SelectMany(x => x.ToTombstoneEvents(mapping, tombstone))
                 .Where(x => x.Sequence != 0) // don't even try to save a tombstone if you don't know the sequence
@@ -98,8 +96,21 @@ public partial class EventGraph
                     EventTypeName = mapping.EventTypeName,
                     DotNetTypeName = mapping.DotNetTypeName
                 })
-                .Select(e => storage.AppendEvent(this, session, stream, e));
+                .Select(e => storage.AppendEvent(this, session, stream, e))
+                .ToList();
 
+            // #6451: a failed save that drew no sequence numbers has nothing to tombstone. Establishing the
+            // tombstone stream anyway left an empty mt_streams row behind for it
+            if (tombstones.Count == 0)
+            {
+                batch = null;
+                return false;
+            }
+
+            var operations = new List<Weasel.Storage.IStorageOperation>(tombstones.Count + 1)
+            {
+                new EstablishTombstoneStream(this, session.TenantId)
+            };
             operations.AddRange(tombstones);
 
             batch = new UpdateBatch(operations) { TenantId = session.TenantId };

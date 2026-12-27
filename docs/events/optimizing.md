@@ -2,7 +2,7 @@
 
 ::: tip
 For how the async daemon handles gaps in the event sequence, see
-[Sequence Gaps and the High Water Mark](/events/projections/async-daemon#sequence-gaps-and-the-high-water-mark).
+[Sequence Gaps and the High Water Mark](/events/async-daemon/high-water-mark#sequence-gaps-and-the-high-water-mark).
 :::
 
 Marten has several options to potentially increase the performance and scalability of a system that uses
@@ -32,12 +32,12 @@ builder.Services.AddMarten(opts =>
 <!-- endSnippet -->
 
 The archived stream option is off by default. It is further described, along with what it costs, in the section on
-[Hot/Cold Storage Partitioning](/events/archiving.html#hot-cold-storage-partitioning). Turn it on when your system
+[Hot/Cold Storage Partitioning](/events/archive-partitioning#hot-cold-storage-partitioning). Turn it on when your system
 archives whole streams.
 
 ::: tip
 For large multi-tenanted event stores, you can also physically isolate each tenant's events and give the async daemon a
-per-tenant view of progress with [Per-Tenant Event Partitioning](/events/multitenancy.html#per-tenant-event-partitioning).
+per-tenant view of progress with [Per-Tenant Event Partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning).
 This partitions `mt_events` / `mt_streams` by `tenant_id`, gives each tenant its own event sequence, and enables
 per-tenant projection rebuilds — removing the single shared event store as a scalability bottleneck across tenants.
 :::
@@ -53,6 +53,8 @@ about the `UseIdentityMapForAggregates` option.
 
 `UseOptimizedProjectionRebuilds` is obsolete and does nothing. See
 [Optimized Projection Rebuilds](/events/projections/rebuilding.html#optimized-projection-rebuilds) for what to use instead.
+
+For a tour of these options and when to reach for each one, see [Every Lever Marten Gives You for Scaling a Big Event Sourcing System](https://jasperfx.net/news/scaling-event-sourcing-with-marten). [Tenants Taking Turns](https://jasperfx.net/news/tenants-taking-turns) is a worked example from a system with thousands of tenants.
 
 ## Caching for Asynchronous Projections
 
@@ -379,7 +381,7 @@ data set is in your Marten database. To that end, you have a pair of complementa
 
 ## Bounding Memory in the Async Daemon <Badge type="tip" text="9.58" />
 
-With [per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning), the async daemon runs one
+With [per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning), the async daemon runs one
 agent per (projection × tenant), and the events and batches those agents hold in memory add up on a node. The
 opt-in `TenantLoadBudget` setting puts one shared limit on the events a node's tenant agents may have loaded but
 not yet committed, and makes the tenants take turns when that limit is reached:
@@ -388,7 +390,7 @@ not yet committed, and makes the tenants take turns when that limit is reached:
 opts.Projections.TenantLoadBudget = 2000;
 ```
 
-See [Bounding Daemon Memory with Per-Tenant Agents](/events/projections/async-daemon#bounding-daemon-memory-with-per-tenant-agents)
+See [Bounding Daemon Memory with Per-Tenant Agents](/events/async-daemon/tuning#bounding-daemon-memory-with-per-tenant-agents)
 for how it behaves and how to choose a value.
 
 ## Distributed Async Projections with Wolverine

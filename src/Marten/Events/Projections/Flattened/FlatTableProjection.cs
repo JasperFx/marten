@@ -81,11 +81,38 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
             }
         }
 
+        compileHandlers(events);
+    }
+
+    private readonly System.Threading.Lock _compileLock = new();
+    private volatile bool _compiled;
+
+    /// <summary>
+    ///     #6468: the handlers' SQL is compiled when the store is built, not only when something lists the schema
+    ///     objects. Under <c>AutoCreate.None</c>, with the schema applied by a separate migration, nothing listed them
+    ///     and every save failed.
+    /// </summary>
+    internal void EnsureCompiled(EventGraph events)
+    {
+        if (_compiled) return;
+
+        lock (_compileLock)
+        {
+            if (_compiled) return;
+
+            moveToSchema(events);
+            compileHandlers(events);
+        }
+    }
+
+    private void compileHandlers(EventGraph events)
+    {
         foreach (var entry in _handlers.Enumerate())
         {
             entry.Value.Compile(events, Table);
         }
 
+        _compiled = true;
     }
 
     public Type ProjectionType => GetType();
@@ -101,6 +128,12 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
 
     private void apply(IDocumentOperations operations, IReadOnlyList<IEvent> events)
     {
+        // #6468: a flat table inside another projection (a composite) is not one the store compiles when it is built
+        if (!_compiled && operations.DocumentStore is DocumentStore store)
+        {
+            EnsureCompiled(store.Options.EventGraph);
+        }
+
         foreach (var @event in events)
         {
             if (_handlers.TryFind(@event.EventType, out var handler))
@@ -210,6 +243,13 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
 
     private void readSchema(EventGraph events)
     {
+        moveToSchema(events);
+
+        Options.DeleteDataInTableOnTeardown(Table.Identifier);
+    }
+
+    private void moveToSchema(EventGraph events)
+    {
         switch (SchemaNameSource)
         {
             case SchemaNameSource.DocumentSchema:
@@ -220,8 +260,6 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
                 Table.MoveToSchema(events.DatabaseSchemaName);
                 break;
         }
-
-        Options.DeleteDataInTableOnTeardown(Table.Identifier);
     }
 
     internal static IParameterSetter<IEvent> BuildPrimaryKeySetter<T>(MemberInfo[] members, StoreOptions storeOptions)
@@ -238,13 +276,21 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
             return new EventForwarder<T>((IParameterSetter<T>)setter);
         }
 
-        if (members.Length == 2)
+        // IEvent<T>.Data.X: the member is read off the event data. #6466: anything else with two members is a
+        // nested member of the event itself (x => x.Customer.Id), which the chain below follows
+        if (members.Length == 2 && isEventDataMember(members[0]))
         {
             var inner = BuildLeafParameterSetter(members[1], typeof(T), storeOptions);
             return new EventForwarder<T>((IParameterSetter<T>)inner);
         }
 
         return BuildSetterForMembers<T>(members.Skip(0).ToArray(), storeOptions);
+    }
+
+    private static bool isEventDataMember(MemberInfo member)
+    {
+        return member.Name == nameof(IEvent.Data) && member.DeclaringType != null &&
+               (member.DeclaringType == typeof(IEvent) || member.DeclaringType.Closes(typeof(IEvent<>)));
     }
 
     [UnconditionalSuppressMessage("AOT", "IL3050",

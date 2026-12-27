@@ -27,8 +27,11 @@ internal partial class BatchedQuery: IBatchEvents
 
     public Task<StreamState> FetchStreamState(Guid streamId)
     {
+        // #6462: see QueryEventStore.FetchStreamStateAsync(Guid)
+        var storage = Parent.Options.EventGraph.EnsureAsGuidStorage(Parent);
+
         _documentTypes.Add(typeof(IEvent));
-        var handler = Parent.EventStorage()
+        var handler = storage
             .QueryForStream(StreamAction.ForReference(streamId, Parent.TenantId));
 
         return AddItem(handler);
@@ -36,8 +39,11 @@ internal partial class BatchedQuery: IBatchEvents
 
     public Task<StreamState> FetchStreamState(string streamKey)
     {
+        // #6462: see QueryEventStore.FetchStreamStateAsync(string)
+        var storage = Parent.Options.EventGraph.EnsureAsStringStorage(Parent);
+
         _documentTypes.Add(typeof(IEvent));
-        var handler = Parent.EventStorage()
+        var handler = storage
             .QueryForStream(StreamAction.ForReference(streamKey, Parent.TenantId));
 
         return AddItem(handler);

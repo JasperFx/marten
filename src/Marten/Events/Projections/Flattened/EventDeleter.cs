@@ -54,4 +54,6 @@ internal class EventDeleter<T> : IEventHandler
     {
         yield break;
     }
+
+    public string? UpsertFunctionName(Table table) => null;
 }

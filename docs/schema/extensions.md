@@ -7,7 +7,7 @@ The `Table`, `Function`, `Sequence`, and `Extension` types used on this page com
 models, diffs, and custom migration authoring.
 :::
 
-New in Marten 5.4.0 is the ability to add additional features with custom database schema objects that simply plug into Marten's [schema management facilities](/schema/migrations). The key abstraction is the `IFeatureSchema` interface from the [Weasel.Core](https://www.nuget.org/packages/Weasel.Core/) library ([docs](https://weasel.jasperfx.net/)).
+You can add additional features with custom database schema objects that simply plug into Marten's [schema management facilities](/schema/migrations). The key abstraction is the `IFeatureSchema` interface from the [Weasel.Core](https://www.nuget.org/packages/Weasel.Core/) library ([docs](https://weasel.jasperfx.net/)).
 
 Not to worry though, Marten comes with a base class that makes it a bit simpler to build out new features. Here's a very simple example that defines a custom table with one column:
 
@@ -64,10 +64,10 @@ Marten will apply **Schema Feature Extensions
 ** automatically when you call `ApplyAllConfiguredChangesToDatabaseAsync` for:
 
 * single schema configuration,
-* [multi-tenancy per database](/configuration/multitenancy) with tenants known upfront.
+* [multi-tenancy per database](/multi-tenancy/database-per-tenant) with tenants known upfront.
 
 But it **won't apply them** for multi-tenancy per database with **unknown
-** tenants. If you cannot predict them, read the guidance on [dynamically applying changes to tenants databases](/configuration/multitenancy#dynamically-applying-changes-to-tenants-databases).
+** tenants. If you cannot predict them, read the guidance on [dynamically applying changes to tenants databases](/multi-tenancy/managing-databases#dynamically-applying-changes-to-tenants-databases).
 :::
 
 ## Table
@@ -124,7 +124,7 @@ await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
 
 ## Sequence
 
-[Postgresql sequences](https://www.postgresql.org/docs/10/static/sql-createsequence.html) can be created using `Weasel.Postgresql.Sequence` as below:
+[Postgresql sequences](https://www.postgresql.org/docs/current/sql-createsequence.html) can be created using `Weasel.Postgresql.Sequence` as below:
 
 <!-- snippet: sample_customschemasequence -->
 <a id='snippet-sample_customschemasequence'></a>

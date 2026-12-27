@@ -17,7 +17,7 @@ public partial class QuerySession
 
         _disposed = true;
         releaseTransactionParticipants();
-        _connection?.Dispose();
+        ConnectionLifetime?.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -30,9 +30,9 @@ public partial class QuerySession
 
         _disposed = true;
         await releaseTransactionParticipantsAsync().ConfigureAwait(false);
-        if (_connection != null)
+        if (ConnectionLifetime != null)
         {
-            await _connection.DisposeAsync().ConfigureAwait(false);
+            await ConnectionLifetime.DisposeAsync().ConfigureAwait(false);
         }
 
         GC.SuppressFinalize(this);

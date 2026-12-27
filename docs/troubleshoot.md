@@ -40,5 +40,5 @@ Lastly, if you feel that exposing the data should be the responsibility of Marte
 
 ## Full text search error `function to_tsvector(unknown, jsonb) does not exist`
 
-Full text search over `jsonb` needs PostgreSQL 10 or later. Every PostgreSQL version Marten 10 supports has it, so this
+Full text search over `jsonb` needs PostgreSQL 10 or later, and Marten 10 requires 15, so this
 error usually means the application is connected to an older server than you expect. Check with `select version();`.

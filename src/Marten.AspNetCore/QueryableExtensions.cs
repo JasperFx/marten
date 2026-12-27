@@ -3,6 +3,7 @@ using System.Buffers;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using JasperFx.Events.AspNetCore;
 using Marten.Events;
 using Marten.Internal;
 using Marten.Linq;
@@ -70,23 +71,11 @@ public static class QueryableExtensions
                 context.RequestAborted)
             .ConfigureAwait(false);
 
-        if (!result.Found)
-        {
-            context.Response.StatusCode = 404;
-            context.Response.ContentLength = 0;
-            return;
-        }
-
+        // marten#6478: the 404 / 304 / ETag decision Marten shares with Polecat and Fisher. The predicate above has
+        // already made the same If-None-Match decision, so a matched tag never had its body buffered.
         var etag = formatETag(result.Version, result.Revision);
-        if (etag != null)
+        if (ConditionalResponses.Apply(context, result.Found, etag) != ConditionalOutcome.WriteBody)
         {
-            context.Response.Headers["ETag"] = etag;
-        }
-
-        if (!result.BodyWritten)
-        {
-            context.Response.StatusCode = StatusCodes.Status304NotModified;
-            context.Response.ContentLength = 0;
             return;
         }
 
@@ -98,15 +87,10 @@ public static class QueryableExtensions
     /// document type carries neither (no <c>mt_version</c> column) — in which case no ETag is emitted
     /// and no conditional request can match.
     /// </summary>
-    private static string? formatETag(Guid? version, long? revision)
-        => version.HasValue
-            ? ETagHelpers.Format(version.Value)
-            : revision.HasValue
-                ? ETagHelpers.Format(revision.Value)
-                : null;
+    private static string? formatETag(Guid? version, long? revision) => HttpETags.Format(version, revision);
 
     private static bool matchesIfNoneMatch(HttpContext context, string? etag)
-        => etag != null && ETagHelpers.IfNoneMatchMatches(context, etag);
+        => HttpETags.IfNoneMatchMatches(context, etag);
 
     private static async Task writeBufferedBody(HttpContext context, System.IO.Stream stream, string contentType,
         int onFoundStatus)

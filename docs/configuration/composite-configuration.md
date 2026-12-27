@@ -9,7 +9,7 @@ This page documents the contracts that compose those satellites into a single `D
 Each satellite assembly:
 
 1. Carries `[assembly: JasperFx.JasperFxAssembly]` in an `AssemblyInfo.cs` file.
-2. Declares its projection classes as `partial`.
+2. Declares its `EventProjection` classes as `partial`. Single- and multi-stream projections [rarely need it](/events/projections/conventions).
 3. Runs the `JasperFx.Events.SourceGenerator` analyzer, so `[GeneratedEvolver]` attributes are emitted at compile time for the satellite's own projection types. A plain `<PackageReference Include="Marten" />` is normally enough: [#4557](https://github.com/JasperFx/marten/issues/4557) bundles the analyzer inside the Marten package itself, and it reaches satellites that pick Marten up transitively through a `ProjectReference` as well as ones that reference the package directly.
 
    Wire the analyzer in explicitly only when the satellite has no Marten reference to inherit it from — see [When the analyzer does not reach a satellite](#when-the-analyzer-does-not-reach-a-satellite) below:
