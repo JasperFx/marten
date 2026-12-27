@@ -100,7 +100,19 @@ internal sealed class DocumentDuplicatedFieldBinder<TDoc>: IDocumentMetadataBind
             }
         }
 
-        parameter.Value = current;
+        parameter.Value = ToColumnValue(current);
+    }
+
+    /// <summary>
+    ///     A DateTimeOffset goes to a timestamptz column, which keeps the instant and not the offset, and
+    ///     Npgsql accepts only offset 0 for it. Write it in UTC, as the backfill from the stored JSON
+    ///     (mt_immutable_timestamptz) already gives the same instant (#6446).
+    /// </summary>
+    private static object ToColumnValue(object value)
+    {
+        return value is DateTimeOffset offset && offset.Offset != TimeSpan.Zero
+            ? offset.ToUniversalTime()
+            : value;
     }
 
     public void Apply(DbDataReader reader, int columnOrdinal, TDoc document, IStorageSession session)
@@ -147,7 +159,27 @@ internal sealed class DocumentDuplicatedFieldBinder<TDoc>: IDocumentMetadataBind
             }
         }
 
-        return writer.WriteAsync(current, _field.DbType, cancellation);
+        return writer.WriteAsync(ToColumnValue(current), BulkDbType(_field), cancellation);
+    }
+
+    /// <summary>
+    ///     The type to write the column with in a binary COPY. A parameter is cast by the server, but COPY
+    ///     wants the column's own type: a string or string[] member is bound as text, while its duplicated
+    ///     column is varchar / varchar[], which COPY refused with 42804 (#6447).
+    /// </summary>
+    internal static NpgsqlTypes.NpgsqlDbType BulkDbType(DuplicatedField field)
+    {
+        var dbType = field.DbType;
+        var arrayFlag = dbType & NpgsqlTypes.NpgsqlDbType.Array;
+        if ((dbType & ~NpgsqlTypes.NpgsqlDbType.Array) != NpgsqlTypes.NpgsqlDbType.Text)
+        {
+            return dbType;
+        }
+
+        var pgType = field.PgType?.Trim().ToLowerInvariant() ?? string.Empty;
+        return pgType.StartsWith("varchar") || pgType.StartsWith("character varying")
+            ? NpgsqlTypes.NpgsqlDbType.Varchar | arrayFlag
+            : dbType;
     }
 
     private static object? GetMemberValue(MemberInfo member, object instance)

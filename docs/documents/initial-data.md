@@ -1,7 +1,7 @@
 # Initial Baseline Data
 
 :::tip
-As of Marten V5.0, this feature requires you to either use the integration with the .Net `IHost` or use the new
+This feature requires you to either use the integration with the .NET `IHost` or use the
 `IDocumentStore.Advanced.ResetAllData()` method.
 :::
 
@@ -43,7 +43,7 @@ public static class InitialDatasets
     };
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/CoreTests/Bugs/Bug_962_initial_data_populate_causing_null_ref_ex.cs#L55-L89' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_initial-data' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/CoreTests/Bugs/StoreLifecycle/Bug_962_initial_data_populate_causing_null_ref_ex.cs#L55-L89' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_initial-data' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Add your `IInitialData` implementations as part of the configuration of your document store as follows:
@@ -66,7 +66,7 @@ using var host = await Host.CreateDefaultBuilder()
 
 var store = host.Services.GetRequiredService<IDocumentStore>();
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/CoreTests/Bugs/Bug_962_initial_data_populate_causing_null_ref_ex.cs#L20-L36' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_configuring-initial-data' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/CoreTests/Bugs/StoreLifecycle/Bug_962_initial_data_populate_causing_null_ref_ex.cs#L20-L36' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_configuring-initial-data' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `IInitialData.Populate(IDocumentStore store, CancellationToken cancellation)` is executed for each configured entry when the host starts, after Marten has applied any database changes, and again whenever you call `store.Advanced.ResetAllData()`. Building a `DocumentStore` outside of a host does not run it. The entries are executed in the order they were added.
@@ -92,7 +92,7 @@ public class MyTestingData: IInitialData
 <!-- endSnippet -->
 
 Now, you'd like to use your exact application Marten configuration, but only for testing, add the `MyTestingData` initial data
-set to the application's Marten configuration. You can do that as of Marten v5.1 with the `IServiceCollection.InitializeMartenWith()`
+set to the application's Marten configuration. You can do that with the `IServiceCollection.InitializeMartenWith()`
 methods as shown in a sample below for a testing project:
 
 <!-- snippet: sample_using_initializemartenwith -->

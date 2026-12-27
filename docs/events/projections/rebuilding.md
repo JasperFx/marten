@@ -1,6 +1,10 @@
+---
+description: "Rebuild Marten projections after a change, and deploy new projection versions without downtime."
+---
+
 # Rebuilding Projections
 
-Projections can be completely rebuilt with the [async daemon](/events/projections/async-daemon) subsystem. Both inline
+Projections can be completely rebuilt with the [async daemon](/events/async-daemon/) subsystem. Both inline
 and asynchronous projections can be rebuilt with the async daemon.
 
 Rebuilds can be performed via the [command line](/configuration/cli) or in code as below.
@@ -49,6 +53,8 @@ public async Task RunRebuildAsync()
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/RebuildRunner.cs#L30-L44' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuild-single-projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+If a rebuild has to happen while the system stays up, see [Rebuilding Projections Without Downtime](https://jasperfx.net/news/rebuilding-projections-without-downtime), and [Tenants Taking Turns](https://jasperfx.net/news/tenants-taking-turns) for limiting the work in flight when there are many tenants.
+
 ## Capping Rebuild Concurrency <Badge type="tip" text="9.13" /> {#capping-rebuild-concurrency}
 
 Rebuilding fans out one rebuild "cell" per (projection × tenant/shard). On a wide store — many projections, or
@@ -69,13 +75,13 @@ Three things to know about the shape of the throttle:
 
 - **It caps rebuild only.** Continuous catch-up is governed separately by
   `opts.Projections.MaxConcurrentEventLoadsPerDatabase` and `opts.Projections.MaxConcurrentBatchWritesPerDatabase`
-  (both default 4) — see [Daemon Connection Governors](/events/projections/async-daemon#daemon-connection-governors).
+  (both default 4) — see [Daemon Connection Governors](/events/async-daemon/tuning#daemon-connection-governors).
 - **It's a two-layer model.** The cap bounds how many cells run at once; each cell still uses its own internal
   slice workers while it runs. A cap of 4 therefore means "4 rebuilding projections/tenants at a time," not 4
   concurrent database operations.
 - **It does not bound memory.** Each rebuilding cell loads its own pages and builds its own batch. If a rebuild
   across many tenants runs a node short of memory, set `opts.Projections.TenantLoadBudget`. See
-  [Bounding Daemon Memory with Per-Tenant Agents](/events/projections/async-daemon#bounding-daemon-memory-with-per-tenant-agents).
+  [Bounding Daemon Memory with Per-Tenant Agents](/events/async-daemon/tuning#bounding-daemon-memory-with-per-tenant-agents).
 
 For one-off operational rebuilds, the `--max-concurrent` flag on the [command line](/configuration/cli) overrides
 the configured value for that run:
@@ -285,7 +291,7 @@ Behavioral notes:
   `(N, old_final]` overlap. Stop the old version before (or as) the new one starts to avoid the
   window; fully coordinated drain-and-handoff is a separate concern.
 
-### Keeping the Prior Version in the Same Deployment <Badge type="tip" text="10.8" /> {#keep-prior-version}
+### Keeping the Prior Version in the Same Deployment {#keep-prior-version}
 
 With a separate green deployment, two builds have to run next to each other for as long as the new version catches up.
 `KeepPriorVersion()` needs only one: the application you deploy runs both versions of the projection. Everybody keeps
@@ -532,7 +538,7 @@ dotnet run -- projections abandon InvoiceSummary --version 53
 ```
 
 `KeepPriorVersion()` can be combined with
-[`StartWhenReleased()`](/events/projections/async-daemon#holding-a-new-projection-version-until-you-release-it): only the
+[`StartWhenReleased()`](/events/projections/rebuilding#deploying-a-new-version-without-starting-it): only the
 new version waits for `projections release`, and the prior version goes on.
 
 A version that is given up is `Held`. Its agents stop, and the prior version takes the side effects back if they had gone over
@@ -616,7 +622,7 @@ public partial class ApiDocsOrderLineProjection: EventProjection
 <!-- endSnippet -->
 
 The first time the new version starts in a database (and, with
-[per-tenant event partitions](/events/multitenancy), for a tenant), Marten captures a mark: the persisted progress of
+[per-tenant event partitions](/multi-tenancy/events), for a tenant), Marten captures a mark: the persisted progress of
 the highest prior version of the same projection, or the new version's own progress when no prior version has any. The
 mark is stored in the `mt_event_range_marks` table under the key `backfill:{projection name}:{backfill name}`, with the
 projection named without its version. Every later start, on any node, uses the stored mark rather than capturing a new
@@ -641,7 +647,7 @@ works on what the prior version wrote, such as an [event projection](/events/pro
 the same documents, and only when the new version has no need to see the earlier events.
 :::
 
-### Deploying a New Version Without Starting It <Badge type="tip" text="10.8" /> {#deploying-a-new-version-without-starting-it}
+### Deploying a New Version Without Starting It {#deploying-a-new-version-without-starting-it}
 
 A new version normally starts building as soon as the green nodes start. With `StartWhenReleased()` you deploy it now
 and start it later, at night for example, when the database has room for the work:

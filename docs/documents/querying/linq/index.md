@@ -1,3 +1,7 @@
+---
+description: "The LINQ operators and query shapes that Marten supports against PostgreSQL documents."
+---
+
 # Querying Documents with Linq
 
 Marten has its own LINQ provider. It translates a subset of the standard
@@ -28,6 +32,8 @@ to use instead. Use `ToListAsync()`, `FirstAsync()`, `CountAsync()` and the othe
 [migration guide](/migration-guide#synchronous-data-access-is-gone-in-10-0-0).
 :::
 
+[Smarter LINQ: Pushing More of Your Query Into PostgreSQL](https://jasperfx.net/news/smarter-marten-linq-postgresql) covers the kinds of `Where()` and `Select()` expressions that now run in PostgreSQL rather than in your application.
+
 ## What Marten Supports {#what-marten-supports}
 
 The tables below list the LINQ operators and expression shapes Marten translates to SQL. Each row links to an
@@ -52,7 +58,7 @@ projection: a `Select()` into an object that SQL can't build is completed on the
 | Raw SQL with `MatchesSql()` and `MatchesJsonPath()` | [Mixing Raw SQL with Linq](/documents/querying/linq/sql) |
 | Full-text search: `Search()`, `PlainTextSearch()`, `PhraseSearch()`, `WebStyleSearch()`, `NgramSearch()` | [Text Search](/documents/full-text#text-search) |
 | Soft-deleted documents: `MaybeDeleted()` and the other soft-delete filters | [Querying a Soft Deleted Document Type](/documents/deletes#querying-a-soft-deleted-document-type) |
-| Tenancy: `AnyTenant()` and `TenantIsOneOf()` | [Querying Multi-Tenanted Documents](/documents/multi-tenancy#querying-multi-tenanted-documents) |
+| Tenancy: `AnyTenant()` and `TenantIsOneOf()` | [Querying Multi-Tenanted Documents](/multi-tenancy/documents#querying-multi-tenanted-documents) |
 | C# 15 union members on .NET 11: `x.Payment.Value is Card`, `((Card)x.Payment.Value).Last4` | [Querying C# Union Members](/documents/querying/linq/unions) |
 
 ### Strings {#supported-strings}

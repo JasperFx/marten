@@ -11,7 +11,6 @@ To create a duplicated field, you can use the `[DuplicateField]` attribute like 
 <!-- snippet: sample_using_attributes_on_document -->
 <a id='snippet-sample_using_attributes_on_document'></a>
 ```cs
-[PropertySearching(PropertySearching.ContainmentOperator)]
 public class Employee
 {
     public int Id;
@@ -27,7 +26,7 @@ public class Employee
     public string Department;
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/MartenRegistryExamples.cs#L42-L59' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_attributes_on_document' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/MartenRegistryExamples.cs#L42-L58' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_attributes_on_document' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Or by using the fluent interface off of `StoreOptions`:
@@ -71,7 +70,7 @@ var store = DocumentStore.For(options =>
     });
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/MartenRegistryExamples.cs#L66-L102' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_indexexamples' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/MartenRegistryExamples.cs#L65-L101' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_indexexamples' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 In the case above, Marten would add an extra columns to the generated `mt_doc_user` table with `first_name` and `department`. Some users find duplicated fields to be useful for user supplied SQL queries.
@@ -102,12 +101,49 @@ This is not the default, and Marten 10 did not change it, for two reasons. Npgsq
 `DateTime` values would start failing. And flipping the default would `ALTER` every existing `DateTime` duplicated
 column on the next migration.
 
+A `DateTimeOffset` with an offset other than zero is written to its duplicated column in UTC. A `timestamp with time
+zone` column keeps the instant and not the offset, so nothing is lost, and a LINQ comparison against the column does
+the same with the value it compares to. Earlier versions failed to store such a value, because Npgsql accepts only
+offset 0 for that column type ([#6446](https://github.com/JasperFx/marten/issues/6446)).
+
+## Adding a duplicated field to a table that has rows
+
+When a duplicated field is added to a table that already holds documents, the migration fills the new column from
+the stored JSON. The same SQL refreshes the column after a patch. That value is the one `Store()` writes for the same
+document, including in these cases:
+
+* An enum serialized one way and duplicated the other (`DuplicatedFieldEnumStorage`). An enum stored as a number
+  and duplicated as a string gets the member's name, and one stored as a string and duplicated as a number gets its
+  value.
+* A `DateTime` with a `timestamp with time zone` column keeps the stored instant, whatever the database session's
+  time zone.
+* A `List<T>`, or another collection that is not an array, of a simple element type gets the same PostgreSQL array
+  column an array member does, such as `integer[]` for a `List<int>`. An explicit `pgType` still wins.
+
+Earlier versions wrote the enum's number as text, failed to fill an integer column from an enum name, read a
+`timestamp with time zone` value in the session's time zone, and gave a `List<T>` a `jsonb` column that no document
+could be stored into ([#6444](https://github.com/JasperFx/marten/issues/6444)).
+
+## Members that cannot be duplicated
+
+Marten refuses these when the document type is first used, with a message naming the member:
+
+* The identity member (`Duplicate(x => x.Id)`). The identity is already the `id` column of the table.
+* A `byte[]` member, unless you give it a `bytea` column type. A `byte[]` is serialized as one Base64 string, so
+  the default `smallint[]` column could never be filled from the stored document.
+* A duplicated field whose index takes the name of another index on the table, such as `Index(x => x.Name)`
+  followed by `Duplicate(x => x.Name)`. Every index name on a document table is checked this way, including a name
+  set inside the configuration callback of a full-text or ngram index.
+
+Earlier versions accepted these and produced a table model that was wrong or a migration that could only fail
+([#6443](https://github.com/JasperFx/marten/issues/6443)).
+
 ## Defining Not Null constraint
 
 By default, the duplicate column is created with NULL constraint. If you want to define the duplicate column with a NOT NULL constraint, use `NotNull` property via `DuplicateFieldAttribute` or pass `notNull: true` for the `Duplicate` fluent interface. See the examples above.
 
 ## Indexing
 
-By default, Marten adds a [btree index](http://www.postgresql.org/docs/9.4/static/indexes-types.html) (the Postgresql default) to a searchable index, but you can also
+By default, Marten adds a [btree index](https://www.postgresql.org/docs/current/indexes-types.html) (the Postgresql default) to a searchable index, but you can also
 customize the generated index with the syntax shown above: The second [nested closure](http://martinfowler.com/dslCatalog/nestedClosure.html) argument is an optional
 mechanism to customize the database index generated for the duplicated field.

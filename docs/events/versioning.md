@@ -1,3 +1,7 @@
+---
+description: "Change event types over time in Marten with new event versions, renamed types and upcasting."
+---
+
 # Events Versioning
 
 ## Overview

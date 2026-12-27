@@ -48,6 +48,9 @@ public abstract class BulkLoader<T, TId>: IBulkLoader<T> where TId : notnull whe
         await using var writer = await ((NpgsqlConnection)conn).BeginBinaryImportAsync(TempLoaderSql(), cancellation).ConfigureAwait(false);
         foreach (var document in documents)
         {
+            // #6439: assign an unassigned id here too, as LoadAsync does, or every such document is
+            // written under the default id and all but one are lost to the duplicate handling
+            _storage.AssignIdentity(document, tenant.TenantId, tenant.Database);
             await writer.StartRowAsync(cancellation).ConfigureAwait(false);
             await LoadTempRowAsync(writer, document, tenant, serializer, cancellation).ConfigureAwait(false);
         }

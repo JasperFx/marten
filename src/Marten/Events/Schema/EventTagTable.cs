@@ -17,6 +17,18 @@ internal class EventTagTable: Table
 {
     private readonly bool _archivedPartitioning;
 
+    /// <summary>
+    /// #6489: the tag type's table as SQL must name it, schema-qualified. The schema object quotes its name, so a
+    /// suffix with an upper-case letter creates <c>"mt_event_tag_Course"</c>; written bare, PostgreSQL folds the name
+    /// to lower case and finds no such relation. A lower-case suffix renders bare, exactly as before.
+    /// </summary>
+    internal static string QualifiedNameFor(string schemaName, ITagTypeRegistration registration)
+        => QualifiedNameFor(schemaName, registration.TableSuffix);
+
+    /// <inheritdoc cref="QualifiedNameFor(string, ITagTypeRegistration)" />
+    internal static string QualifiedNameFor(string schemaName, string tableSuffix)
+        => $"{schemaName}.{SchemaUtils.QuoteName($"mt_event_tag_{tableSuffix}", SchemaUtils.IdentifierUsage.General)}";
+
     public EventTagTable(EventGraph events, ITagTypeRegistration registration)
         : base(new PostgresqlObjectName(events.DatabaseSchemaName, $"mt_event_tag_{registration.TableSuffix}"))
     {

@@ -72,7 +72,9 @@ internal static class PerTenantPartitionedCleanup
         if (events.DcbStorageMode != DcbStorageMode.HStore)
         {
             candidates.AddRange(events.TagTypes.Select(tagType =>
-                new DbObjectName(events.DatabaseSchemaName, $"mt_event_tag_{tagType.TableSuffix}")));
+                // #6489: a PostgresqlObjectName renders quoted where it has to, as the table was created
+                (DbObjectName)new PostgresqlObjectName(events.DatabaseSchemaName, $"mt_event_tag_{tagType.TableSuffix}",
+                    SchemaUtils.IdentifierUsage.General)));
         }
 
         candidates.AddRange(options.Projections.All.OfType<IAggregateProjection>()
@@ -93,7 +95,7 @@ internal static class PerTenantPartitionedCleanup
             logger.LogInformation("Trying to delete tenant information from table {Table} for tenants {TenantIds}",
                 table.QualifiedName, string.Join(", ", tenantIds));
             builder.StartNewCommand();
-            builder.Append($"delete from {table.QualifiedName} where tenant_id = ANY(");
+            builder.Append($"delete from {table} where tenant_id = ANY(");
             builder.AppendParameter(tenantIds.ToArray());
             builder.Append(")");
         }

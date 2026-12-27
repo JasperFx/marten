@@ -372,55 +372,6 @@ public class patching_api: OneOffConfigurationsContext
 
     #endregion
 
-    #region sample_patching_remove_complex_element_by_predicate
-
-    [Fact]
-    public async Task remove_complex_element_by_predicate()
-    {
-        var target = Target.Random();
-        target.Children = [Target.Random(), Target.Random(), Target.Random(), Target.Random()];
-        var initialCount = target.Children.Length;
-
-        var random = new Random();
-        var child = target.Children[random.Next(0, initialCount)];
-
-        theSession.Store(target);
-        await theSession.SaveChangesAsync();
-
-        theSession.Patch<Target>(target.Id).Remove(x => x.Children, x => x.Id == child.Id);
-        await theSession.SaveChangesAsync();
-
-        await using var query = theStore.QuerySession();
-        var target2 = await query.LoadAsync<Target>(target.Id);
-        target2.Children.Length.ShouldBe(initialCount - 1);
-        target2.Children.ShouldNotContain(t => t.Id == child.Id);
-    }
-
-    // GH-6406: a predicate honours the RemoveAction, so taking out every match needs RemoveAll
-    [Fact]
-    public async Task remove_complex_elements_by_predicate()
-    {
-        var target = Target.Random();
-        target.Children = [Target.Random(), Target.Random(), Target.Random(), Target.Random()];
-        var initialCount = target.Children.Length;
-
-        var random = new Random();
-        var child = target.Children[random.Next(0, initialCount)];
-
-        theSession.Store(target);
-        await theSession.SaveChangesAsync();
-
-        theSession.Patch<Target>(target.Id).Remove(x => x.Children, x => x.Id != child.Id, RemoveAction.RemoveAll);
-        await theSession.SaveChangesAsync();
-
-        await using var query = theStore.QuerySession();
-        var target2 = await query.LoadAsync<Target>(target.Id);
-        target2.Children.Length.ShouldBe(1);
-        target2.Children.ShouldContain(t => t.Id == child.Id);
-    }
-
-    #endregion
-
     // GH-6383: the shared remove_takes_the_first_match_by_default covers a primitive array; this is the same default
     // over a repeated complex element
     [Fact]
@@ -545,28 +496,6 @@ public class patching_api: OneOffConfigurationsContext
         (await query.LoadAsync<Target>(target.Id)).TagsArray.ShouldBe(["red", "blue"]);
     }
 
-    [Fact]
-    public async Task remove_first_by_predicate_from_an_absent_member_leaves_document_unchanged()
-    {
-        var target = Target.Random();
-        target.Number = 44;
-        target.TagsArray = ["dun"];
-
-        theSession.Store(target);
-        await theSession.SaveChangesAsync();
-
-        theSession.Patch<Target>(target.Id).Delete(x => x.TagsArray);
-        await theSession.SaveChangesAsync();
-
-        theSession.Patch<Target>(target.Id).Remove(x => x.TagsArray, t => t == "dun");
-        await theSession.SaveChangesAsync();
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Target>(target.Id);
-        loaded.ShouldNotBeNull();
-        loaded.Number.ShouldBe(44);
-    }
-
     // GH-6384: the shared insert_into_an_absent_member covers Insert into a deleted member. Append and
     // InsertIfNotExists create the array the same way, and so does a member stored as JSON null.
     [Fact]
@@ -624,50 +553,6 @@ public class patching_api: OneOffConfigurationsContext
 
         await using var query = theStore.QuerySession();
         (await query.LoadAsync<Target>(target.Id)).TagsArray.ShouldBe(["reborn"]);
-    }
-
-    [Fact]
-    public async Task remove_all_from_an_absent_member_leaves_document_unchanged()
-    {
-        var target = Target.Random();
-        target.Number = 42;
-        target.TagsArray = ["dun"];
-
-        theSession.Store(target);
-        await theSession.SaveChangesAsync();
-
-        theSession.Patch<Target>(target.Id).Delete(x => x.TagsArray);
-        await theSession.SaveChangesAsync();
-
-        theSession.Patch<Target>(target.Id).Remove(x => x.TagsArray, "dun", RemoveAction.RemoveAll);
-        await theSession.SaveChangesAsync();
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Target>(target.Id);
-        loaded.ShouldNotBeNull();
-        loaded.Number.ShouldBe(42);
-    }
-
-    [Fact]
-    public async Task remove_by_predicate_from_an_absent_member_leaves_document_unchanged()
-    {
-        var target = Target.Random();
-        target.Number = 43;
-        target.TagsArray = ["dun"];
-
-        theSession.Store(target);
-        await theSession.SaveChangesAsync();
-
-        theSession.Patch<Target>(target.Id).Delete(x => x.TagsArray);
-        await theSession.SaveChangesAsync();
-
-        theSession.Patch<Target>(target.Id).Remove(x => x.TagsArray, t => t == "dun", RemoveAction.RemoveAll);
-        await theSession.SaveChangesAsync();
-
-        await using var query = theStore.QuerySession();
-        var loaded = await query.LoadAsync<Target>(target.Id);
-        loaded.ShouldNotBeNull();
-        loaded.Number.ShouldBe(43);
     }
 
     //[Fact] -- this is just barely flaky. Probably want to address this soon some how

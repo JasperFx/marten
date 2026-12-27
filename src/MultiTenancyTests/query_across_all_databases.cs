@@ -20,84 +20,10 @@ namespace MultiTenancyTests;
 
 // jasperfx#1488: the database-per-tenant class (flattening, keeping each database's results together, one visit per
 // database, tenant ids, the parallelism limit, a failing database, a parallelism below one) moved to the shared
-// MultiDatabaseTenancyCompliance (EventSourcingTests.Compliance.multi_database_tenancy_compliance).
-
-/// <summary>
-///     Several tenants per database, every document conjoined. A query across all databases reads every
-///     tenant; the tenant id overload visits only the databases that hold those tenants.
-/// </summary>
-[Collection("multi-tenancy")]
-public class query_across_all_conjoined_databases: IAsyncLifetime
-{
-    private IDocumentStore theStore;
-
-    public async ValueTask InitializeAsync()
-    {
-        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
-        await conn.OpenAsync();
-
-        var cs1 = await TenantDatabases.CreateIfNotExistsAsync(conn, "query_conj_1");
-        var cs2 = await TenantDatabases.CreateIfNotExistsAsync(conn, "query_conj_2");
-
-        theStore = DocumentStore.For(opts =>
-        {
-            opts.MultiTenantedDatabases(x =>
-            {
-                x.AddMultipleTenantDatabase(cs1, "query_conj_1").ForTenants("red", "blue");
-                x.AddMultipleTenantDatabase(cs2, "query_conj_2").ForTenants("green");
-            });
-            opts.Policies.AllDocumentsAreMultiTenanted();
-            opts.RegisterDocumentType<User>();
-            opts.AutoCreateSchemaObjects = JasperFx.AutoCreate.All;
-        });
-
-        await theStore.Advanced.Clean.DeleteAllDocumentsAsync();
-
-        foreach (var tenant in new[] { "red", "blue", "green" })
-        {
-            await using var session = theStore.LightweightSession(tenant);
-            session.Store(new User { UserName = tenant });
-            await session.SaveChangesAsync();
-        }
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        theStore?.Dispose();
-        return default;
-    }
-
-    [Fact]
-    public async Task a_plain_query_reads_every_tenant_in_every_database()
-    {
-        var users = await theStore.Advanced.QueryAcrossAllDatabasesAsync(
-            async (session, ct) => await session.Query<User>().ToListAsync(ct));
-
-        users.Select(x => x.UserName).OrderBy(x => x).ShouldBe(["blue", "green", "red"]);
-    }
-
-    [Fact]
-    public async Task tenant_ids_read_only_those_tenants_in_only_their_databases()
-    {
-        var visited = new List<string>();
-        var users = await theStore.Advanced.QueryAcrossAllDatabasesAsync(
-            async (session, database, ct) =>
-            {
-                lock (visited) visited.Add(database.Identifier);
-                return await session.Query<User>().ToListAsync(ct);
-            },
-            8, CancellationToken.None, "blue");
-
-        visited.ShouldBe(["query_conj_1"]);
-        users.Select(x => x.UserName).ShouldBe(["blue"]);
-
-        users = await theStore.Advanced.QueryAcrossAllDatabasesAsync(
-            async (session, ct) => await session.Query<User>().ToListAsync(ct),
-            8, CancellationToken.None, "red", "green");
-
-        users.Select(x => x.UserName).OrderBy(x => x).ShouldBe(["green", "red"]);
-    }
-}
+// MultiDatabaseTenancyCompliance (EventSourcingTests.Compliance.multi_database_tenancy_compliance). jasperfx#1534 moved
+// the conjoined class there too (several tenants per database, every document conjoined: a plain query reads every
+// tenant once, and named tenants are read alone in only their databases). The sharded class below stays: sharded
+// tenancy is a tenancy model of Marten's own.
 
 public record TenantGreeted(string TenantId);
 

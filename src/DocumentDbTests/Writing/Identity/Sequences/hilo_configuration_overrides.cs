@@ -26,7 +26,7 @@ public class hilo_configuration_overrides
 
         // Resets the minimum Id number for the IntDoc document
         // type to 2500
-        await store.Tenancy.Default.Database.ResetHiloSequenceFloor<IntDoc>(2500);
+        await store.Advanced.ResetHiloSequenceFloor<IntDoc>(2500);
         #endregion
 
         await using var session = store.LightweightSession();

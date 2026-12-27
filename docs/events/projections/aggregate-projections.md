@@ -123,7 +123,7 @@ asynchronously and probably running single stream projections that utilize enric
 :::
 
 Just to understand a little bit more about the capabilities of Marten's aggregation projections, let's look at the diagram
-below that tries to visualize the runtime workflow of aggregation projections inside of the [Async Daemon](/events/projections/async-daemon) background
+below that tries to visualize the runtime workflow of aggregation projections inside of the [Async Daemon](/events/async-daemon/) background
 process:
 
 ![How Aggregation Works](/images/aggregation-projection-flow.png "How Aggregation Projections Work")

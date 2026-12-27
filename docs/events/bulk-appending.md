@@ -19,7 +19,7 @@ The bulk append API:
 
 1. Pre-allocates event sequence numbers from the `mt_events_sequence`
 2. Uses `NpgsqlBinaryImporter` to COPY stream records into `mt_streams`
-3. With [strict stream identity](/events/archiving.html#strict-stream-identity-after-archive) on, uses COPY to
+3. With [strict stream identity](/events/archive-partitioning#strict-stream-identity-after-archive) on, uses COPY to
    write each stream's id into `mt_streams_identity`, the same row starting the stream in a session writes. An id
    that is already taken, including an archived stream's, fails the whole import
 4. Uses `NpgsqlBinaryImporter` to COPY event records into `mt_events`
@@ -73,7 +73,7 @@ public static async Task BulkAppendBasicExample(DocumentStore store)
 
 ## Multi-Tenancy
 
-When using [conjoined multi-tenancy](/events/multitenancy), use the tenant-specific overload:
+When using [conjoined multi-tenancy](/multi-tenancy/events), use the tenant-specific overload:
 
 <!-- snippet: sample_bulk_append_events_with_tenant -->
 <a id='snippet-sample_bulk_append_events_with_tenant'></a>
@@ -203,10 +203,10 @@ The bulk append API supports all combinations of:
 | Archived stream partitioning | On, Off |
 | Metadata columns | Correlation ID, Causation ID, Headers, User Name (any combination) |
 
-Bulk appending is where [archived stream partitioning](/events/archiving#hot-cold-storage-partitioning), off by
+Bulk appending is where [archived stream partitioning](/events/archive-partitioning#hot-cold-storage-partitioning), off by
 default, costs the most. On the CritterStackScalability RC rig, `BulkInsertEventsAsync()` loaded 10M events over 1M
 streams at 217.5k events/s with partitioning off and 85.7k events/s with it on, about 2.5x slower. See
-[What it costs](/events/archiving#what-it-costs) for how that was measured and the cost on everyday appends.
+[What it costs](/events/archive-partitioning#what-it-costs) for how that was measured and the cost on everyday appends.
 
 ## Streaming Import of an Existing Event Log
 
@@ -252,7 +252,7 @@ tenants.
 
 By default the streaming import assigns **new** `seq_id`s (drawn from the target's sequence, in arrival
 order). When migrating between stores in the *same system* — most importantly the
-[conjoined → per-tenant-partitioned migration](/events/multitenancy#migrating-an-existing-conjoined-store) —
+[conjoined → per-tenant-partitioned migration](/multi-tenancy/event-partitioning#migrating-an-existing-conjoined-store) —
 renumbering history is exactly wrong: progression rows, downstream warehouses, audit logs, and any external
 consumer that captured a sequence position would all be invalidated. For that case pass
 `BulkEventSequenceMode.PreserveSourceSequence`:
@@ -285,7 +285,7 @@ which arrive as `0`) is rejected before commit.
 The bulk append API intentionally trades off features for throughput:
 
 - **No inline projections** -- events are written directly without triggering inline projections. Use
-  [async projections](/events/projections/async-daemon) and rebuild after bulk loading.
+  [async projections](/events/async-daemon/) and rebuild after bulk loading.
 - **No optimistic concurrency** -- there is no version checking against existing streams. This API is
   designed for initial data loading, not concurrent writes.
 - **New streams only** -- bulk append creates new streams. It does not support appending to existing streams.
@@ -309,9 +309,9 @@ The bulk append API intentionally trades off features for throughput:
 
 On the CritterStackScalability RC performance rig (an Apple M5 Max running PostgreSQL, Marten 10), loading
 10 million events over 1 million streams with `BulkInsertEventsAsync()` ran at about **217,500 events/second**, and at
-about **85,700 events/second** with [archived stream partitioning](/events/archiving#hot-cold-storage-partitioning)
+about **85,700 events/second** with [archived stream partitioning](/events/archive-partitioning#hot-cold-storage-partitioning)
 turned on. Those are measurements from that rig, not guarantees; see
-[What it costs](/events/archiving#what-it-costs) for how they were taken and how they compare with ordinary appends.
+[What it costs](/events/archive-partitioning#what-it-costs) for how they were taken and how they compare with ordinary appends.
 
 The bulk append approach is especially advantageous when loading tens of millions of events or more,
 where the reduced per-event overhead of PostgreSQL COPY becomes significant.
