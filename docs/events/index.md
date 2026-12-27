@@ -4,6 +4,12 @@ description: Use Marten as an event store on PostgreSQL. Full event sourcing imp
 
 # Marten as Event Store
 
+New to event sourcing? Start with [Practical Introduction to Event Sourcing](https://jasperfx.net/news/practical-introduction-to-event-sourcing) and [CQRS is Easier than You Think!](https://jasperfx.net/news/cqrs-is-easier-than-you-think), then come back for the API.
+
+This live stream covers the most common event sourcing APIs in Marten and Wolverine:
+
+@[youtube](U9zTGdo0Ps8)
+
 ## What is Event Sourcing?
 
 Event Sourcing is a design pattern in which results of business operations are stored as a series of events.

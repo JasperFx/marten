@@ -6,6 +6,8 @@ By default, Marten operates in single-tenancy mode (`TenancyStyle.Single`) with 
 
 Once configured for multi-tenancy, Marten exposes it via sessions (`IQuerySession`, `IDocumentSession`) scoped to specific tenants, as well as `ForTenant()` on a session and tenant overloads of `BulkInsertAsync()`.
 
+Whether `Acme` and `acme` are the same tenant depends on `TenantIdStyle`. [Tenant Id Casing](https://shared-libs.jasperfx.net/configuration/tenant-id-case) lists what each Critter Stack tool does with it.
+
 ## Scoping Sessions to Tenancy
 
 The following sample demonstrates scoping a document session to tenancy identified as _tenant1_. With multi-tenancy enabled, the persisted `User` objects are then associated with the tenancy of the session.

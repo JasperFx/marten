@@ -17,6 +17,8 @@ Install it through the [Nuget package](https://www.nuget.org/packages/Marten.Asp
 PM> Install-Package Marten.AspNetCore
 ```
 
+[The Fastest Possible HTTP Queries with Marten](https://jasperfx.net/news/fastest-possible-http-queries-with-marten) explains why streaming the stored JSON is so much cheaper than deserializing it first.
+
 ## Single Document
 
 If you need to write a single Marten document to the HTTP response by its id, the most

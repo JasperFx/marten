@@ -1,5 +1,7 @@
 # Migration Guide
 
+Moving from Marten 9? [Upgrading to Marten 10](https://jasperfx.net/news/upgrading-to-marten-10) gives a recommended order for the steps below. If you would like help with an upgrade, see the [JasperFx support plans](https://jasperfx.net/support-plans/).
+
 ## What's new in Marten 10 {#whats-new-in-marten-10}
 
 Marten 10 is the .NET 11 release of the Critter Stack. Most of the work went into sharing more of Marten's machinery

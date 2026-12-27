@@ -64,6 +64,8 @@ var host = await Host.CreateDefaultBuilder()
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/CommandLineRunner/AsyncDaemonBootstrappingSamples.cs#L88-L106' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_bootstrap_daemon_hotcold' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+Two articles go deeper on running the daemon in production: [Never Skip an Event: Hardening Marten's High Water Detection](https://jasperfx.net/news/never-skip-an-event-marten-high-water-detection), on how the daemon avoids passing over in-flight transactions, and [Managed Projection Distribution with the Critter Stack](https://jasperfx.net/news/managed-projection-distribution), on spreading projections over a cluster with Wolverine.
+
 ## How the Daemon Works
 
 ![How Aggregation Works](/images/aggregation-projection-flow.png "How Aggregation Projections Work")

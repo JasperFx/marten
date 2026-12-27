@@ -18,6 +18,10 @@ First off, let's try to answer the obvious questions you probably have:
 * *Does the `IDocumentStore.Advanced` features work for multiple databases?* - This is a little more complicated, but the answer is still yes. See [Administering Multiple Databases](#administering-multiple-databases) below.
 * *Can this strategy use different database schemas in the same database?* - **That's a hard no.** The databases have to be identical in all structures.
 
+This live stream tours multi-tenancy across Marten, Polecat and Wolverine:
+
+@[youtube](u53mAICPCcI)
+
 ## Tenant Id Case Sensitivity
 
 Case-sensitive comparisons of the `tenantId` values passed into Marten have caused real bugs. To guard against that,

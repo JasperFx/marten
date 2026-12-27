@@ -29,6 +29,8 @@ public class Invoice
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Unions/union_documentation_samples.cs#L13-L28' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_union_document_types' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+[C# Union Types in Marten LINQ](https://jasperfx.net/news/csharp-union-types-in-marten-linq) introduces the feature with a worked example.
+
 ## Querying a Union Member {#querying-a-union-member}
 
 LINQ reaches the case through the union's `Value` property. `x.Payment is Card` does not compile in an expression
