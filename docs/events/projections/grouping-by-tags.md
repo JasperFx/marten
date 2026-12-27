@@ -125,7 +125,7 @@ events for account X", so the only way to find one account's events is to read e
 * **Rebuilding or replaying one identity.** `RebuildIdentityAsync()` re-folds one document from its tagged events,
   without rebuilding the whole projection (see the sample below).
 * **Parking instead of pausing.** When your projection code throws on one account's event, the daemon
-  [parks that one account](/events/projections/async-daemon#parking-a-failing-identity) and keeps building every other
+  [parks that one account](/events/async-daemon/errors#parking-a-failing-identity) and keeps building every other
   one. A delegate-grouped projection can't park, so the same error pauses the whole projection.
 * **Stepping through one identity.** The single-identity stepper (`RunMultiStreamProjectionForIdentityAsync()`, which
   CritterWatch uses) reads one document's events straight from the tag table, and a page of them is exact.

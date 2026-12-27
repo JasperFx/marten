@@ -14,7 +14,7 @@ using Microsoft.Extensions.Hosting;
 namespace EventSourcingTests.Daemon;
 
 /// <summary>
-///     The code samples in docs/events/projections/async-daemon.md that no other test shows. Compiled only, never
+///     The code samples in docs/events/async-daemon/ that no other test shows. Compiled only, never
 ///     run.
 /// </summary>
 public static class async_daemon_documentation_samples

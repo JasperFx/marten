@@ -12,7 +12,7 @@ First off, let's try to answer the obvious questions you probably have:
 
 * *Can I combine [conjoined multi-tenancy](/documents/multi-tenancy) and database per tenant?* - That's a **yes**.  
 * *Does Marten know how to handle database migrations with multiple databases?* - Yes.
-* *Will the [async daemon](/events/projections/async-daemon) work with multiple databases?* - Yes, and there's nothing else you need to do to enable that on the async daemon side
+* *Will the [async daemon](/events/async-daemon/) work with multiple databases?* - Yes, and there's nothing else you need to do to enable that on the async daemon side
 * *What strategies does Marten support out of the box for this?* - That's explained in the next two sections below.
 * *If Marten doesn't do what I need for this feature, can I plug in my own strategy?* - That's also a yes, see the section on writing your own.
 * *Does the `IDocumentStore.Advanced` features work for multiple databases?* - This is a little more complicated, but the answer is still yes. See [Administering Multiple Databases](#administering-multiple-databases) below.

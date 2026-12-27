@@ -258,14 +258,22 @@ const config: UserConfig<DefaultTheme.Config> = {
                 { text: 'Inline Projections', link: '/events/projections/inline' },
                 { text: 'Flat Table Projections', link: '/events/projections/flat' },
                 { text: 'Composite or Chained Projections', link: '/events/projections/composite' },
-                { text: 'Asynchronous Projections', link: '/events/projections/async-daemon' },
                 { text: 'Testing Projections', link: '/events/projections/testing' },
                 { text: 'Rebuilding Projections', link: '/events/projections/rebuilding' },
                 { text: 'EF Core Projections', link: '/events/projections/efcore' },
                 { text: 'Projections and IoC Services', link: '/events/projections/ioc' },
                 { text: 'Ancillary Stores in Projections', link: '/events/projections/ancillary-stores' },
-                { text: 'ProjectLatest — Include Pending Events', link: '/events/projections/project-latest' },
-                { text: 'Async Daemon HealthChecks', link: '/events/projections/healthchecks' },]
+                { text: 'ProjectLatest — Include Pending Events', link: '/events/projections/project-latest' },]
+            },
+            {
+              text: 'Async Daemon', link: '/events/async-daemon/', collapsed: true, items: [
+                { text: 'Sequence Gaps and Late Events', link: '/events/async-daemon/high-water-mark' },
+                { text: 'Error Handling and Parked Identities', link: '/events/async-daemon/errors' },
+                { text: 'Tuning the Daemon', link: '/events/async-daemon/tuning' },
+                { text: 'Operating the Daemon', link: '/events/async-daemon/operations' },
+                { text: 'Monitoring the Daemon', link: '/events/async-daemon/monitoring' },
+                { text: 'Health Checks', link: '/events/async-daemon/healthchecks' },
+                { text: 'Reading Async Projection Data', link: '/events/async-daemon/reading-async-data' },]
             },
             {
               text: 'Event Subscriptions',

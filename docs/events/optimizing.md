@@ -2,7 +2,7 @@
 
 ::: tip
 For how the async daemon handles gaps in the event sequence, see
-[Sequence Gaps and the High Water Mark](/events/projections/async-daemon#sequence-gaps-and-the-high-water-mark).
+[Sequence Gaps and the High Water Mark](/events/async-daemon/high-water-mark#sequence-gaps-and-the-high-water-mark).
 :::
 
 Marten has several options to potentially increase the performance and scalability of a system that uses
@@ -390,7 +390,7 @@ not yet committed, and makes the tenants take turns when that limit is reached:
 opts.Projections.TenantLoadBudget = 2000;
 ```
 
-See [Bounding Daemon Memory with Per-Tenant Agents](/events/projections/async-daemon#bounding-daemon-memory-with-per-tenant-agents)
+See [Bounding Daemon Memory with Per-Tenant Agents](/events/async-daemon/tuning#bounding-daemon-memory-with-per-tenant-agents)
 for how it behaves and how to choose a value.
 
 ## Distributed Async Projections with Wolverine

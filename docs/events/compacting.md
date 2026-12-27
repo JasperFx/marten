@@ -127,7 +127,7 @@ included) that was behind never saw the compacted events at all ([#6050](https:/
 
 Being past an event isn't always proof of having seen it. When the async daemon's high water mark skips a sequence range, an
 event can still commit late inside that range, after every projection moved past it. With
-[late event detection](/events/projections/async-daemon#events-that-commit-late) on, the daemon checks a skipped range for such
+[late event detection](/events/async-daemon/high-water-mark#events-that-commit-late) on, the daemon checks a skipped range for such
 events for `LateEventDetectionWindow` (one hour by default) after the skip. Until it's done, Marten also refuses
 to compact a stream whose events sit in the gaps of that range, and the exception names the skip, its range, and when recovery
 will close it ([#6114](https://github.com/JasperFx/marten/issues/6114)). This needs `opts.Projections.EnableLateEventDetection`,

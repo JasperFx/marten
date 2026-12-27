@@ -4,7 +4,7 @@ description: "Rebuild Marten projections after a change, and deploy new projecti
 
 # Rebuilding Projections
 
-Projections can be completely rebuilt with the [async daemon](/events/projections/async-daemon) subsystem. Both inline
+Projections can be completely rebuilt with the [async daemon](/events/async-daemon/) subsystem. Both inline
 and asynchronous projections can be rebuilt with the async daemon.
 
 Rebuilds can be performed via the [command line](/configuration/cli) or in code as below.
@@ -75,13 +75,13 @@ Three things to know about the shape of the throttle:
 
 - **It caps rebuild only.** Continuous catch-up is governed separately by
   `opts.Projections.MaxConcurrentEventLoadsPerDatabase` and `opts.Projections.MaxConcurrentBatchWritesPerDatabase`
-  (both default 4) — see [Daemon Connection Governors](/events/projections/async-daemon#daemon-connection-governors).
+  (both default 4) — see [Daemon Connection Governors](/events/async-daemon/tuning#daemon-connection-governors).
 - **It's a two-layer model.** The cap bounds how many cells run at once; each cell still uses its own internal
   slice workers while it runs. A cap of 4 therefore means "4 rebuilding projections/tenants at a time," not 4
   concurrent database operations.
 - **It does not bound memory.** Each rebuilding cell loads its own pages and builds its own batch. If a rebuild
   across many tenants runs a node short of memory, set `opts.Projections.TenantLoadBudget`. See
-  [Bounding Daemon Memory with Per-Tenant Agents](/events/projections/async-daemon#bounding-daemon-memory-with-per-tenant-agents).
+  [Bounding Daemon Memory with Per-Tenant Agents](/events/async-daemon/tuning#bounding-daemon-memory-with-per-tenant-agents).
 
 For one-off operational rebuilds, the `--max-concurrent` flag on the [command line](/configuration/cli) overrides
 the configured value for that run:

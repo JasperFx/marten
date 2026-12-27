@@ -545,7 +545,7 @@ composite batch, so any entity the upstream just produced is reachable by id reg
 * If you rebuild a composite projection, you will have to rebuild all constituent projections
 * A composite projection rebuild that fails throws the failing shard's exception, and throws `OperationCanceledException`
   when it runs out of time between pages, rather than returning with the projection paused
-* A composite projection has no single identity to [park](/events/projections/async-daemon#parking-a-failing-identity),
+* A composite projection has no single identity to [park](/events/async-daemon/errors#parking-a-failing-identity),
   so an error applying an event in the async daemon pauses the whole composite
 * An aggregate inside a composite projection can't own a [natural key](/events/natural-keys#composite-projections);
   building the `DocumentStore` throws an `InvalidProjectionException` if one does

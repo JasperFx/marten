@@ -285,7 +285,7 @@ which arrive as `0`) is rejected before commit.
 The bulk append API intentionally trades off features for throughput:
 
 - **No inline projections** -- events are written directly without triggering inline projections. Use
-  [async projections](/events/projections/async-daemon) and rebuild after bulk loading.
+  [async projections](/events/async-daemon/) and rebuild after bulk loading.
 - **No optimistic concurrency** -- there is no version checking against existing streams. This API is
   designed for initial data loading, not concurrent writes.
 - **New streams only** -- bulk append creates new streams. It does not support appending to existing streams.

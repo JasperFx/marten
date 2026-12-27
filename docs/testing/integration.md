@@ -466,7 +466,7 @@ at all. It only waits for the externally run projections to reach the high-water
 ### Waiting for your own events
 
 To wait for just the events a test appended, use the read-your-writes wait described in
-[reading your own writes](/events/projections/async-daemon#reading-your-own-writes): after `SaveChangesAsync()`,
+[reading your own writes](/events/async-daemon/reading-async-data#reading-your-own-writes): after `SaveChangesAsync()`,
 `session.LastAppendedPosition` says where that commit's events are, and `store.WaitForProjectionsAsync()` waits for the
 projections you name to get that far. It returns a result instead of throwing on a timeout:
 

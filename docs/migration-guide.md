@@ -21,15 +21,15 @@ list of what you get.
 
 ### Event store and projections
 
-- An async projection [parks a failing identity](/events/projections/async-daemon#parking-a-failing-identity) and
+- An async projection [parks a failing identity](/events/async-daemon/errors#parking-a-failing-identity) and
   keeps going for everything else, instead of skipping the event. Parked identities show up in a
-  [health check](/events/projections/healthchecks#parked-identities-healthcheck) and in `projections parked`, which can
+  [health check](/events/async-daemon/healthchecks#parked-identities-healthcheck) and in `projections parked`, which can
   replay or discard them.
 - [Multi-stream projections grouped by DCB tags](/events/projections/grouping-by-tags) with `IdentityFromTag<TTag>()`,
   and one identity of a multi-stream projection can be rebuilt on its own.
-- [Read your own writes](/events/projections/async-daemon#reading-your-own-writes):
+- [Read your own writes](/events/async-daemon/reading-async-data#reading-your-own-writes):
   `session.LastAppendedPosition` and `store.WaitForProjectionsAsync()`.
-- [Events that commit late](/events/projections/async-daemon#events-that-commit-late), behind a high water mark the
+- [Events that commit late](/events/async-daemon/high-water-mark#events-that-commit-late), behind a high water mark the
   daemon already passed, are found and their streams rebuilt.
 - The async daemon builds a batch again after a transient failure, through a pipeline you can replace with
   `ConfigureDaemonPolly()`.
@@ -73,7 +73,7 @@ list of what you get.
 ### Operations
 
 - `opts.Projections.IgnoreAdvisoryLockHoldersForGapDetection(lockKey)` keeps another process's advisory lock from
-  holding up the high water mark ([details](/events/projections/async-daemon#sequence-gaps-and-the-high-water-mark)).
+  holding up the high water mark ([details](/events/async-daemon/high-water-mark#sequence-gaps-and-the-high-water-mark)).
 - Creating and dropping tenant databases runs under its own, longer command timeout.
 <!-- Jeremy to review -->
 - `opts.RestoreV9Defaults()` puts every changed `StoreOptions` default back in one call, except the daemon's
@@ -257,13 +257,13 @@ makes it the default for async projections. `opts.Projections.Errors.ApplyErrors
 The schema gains `mt_parked_identities` (always created), a nullable `parked_count` column on `mt_event_progression`
 (written with the extended progression heartbeat), and one `mt_slice_index_*` table for each projection version that
 calls `UseSliceIndex()`. Under `AutoCreate.None`, apply the migration before deploying. `opts.RestoreV9Defaults()`
-puts skipping back, but doesn't remove the table. See [parking a failing identity](/events/projections/async-daemon#parking-a-failing-identity).
+puts skipping back, but doesn't remove the table. See [parking a failing identity](/events/async-daemon/errors#parking-a-failing-identity).
 
 Three things to know when you run with parking:
 
 - **Watch for parked identities.** `AddMartenParkedIdentitiesHealthCheck()` (in `Marten.AspNetCore`) reports Degraded
   while anything is parked, with the first parked identities of each projection, and Unhealthy while a shard is paused
-  because it hit the parking cap. See the [Parked Identities HealthCheck](/events/projections/healthchecks#parked-identities-healthcheck).
+  because it hit the parking cap. See the [Parked Identities HealthCheck](/events/async-daemon/healthchecks#parked-identities-healthcheck).
 - **The command line.** `dotnet run -- projections parked` lists, replays and discards parked identities. When the
   aggregate has a natural key, the list shows it in a "Natural Key" column, and the health check shows it next to the
   stream id. `--identity` still takes the stream id.
@@ -1087,7 +1087,7 @@ projections to get that far. It returns a `ProjectionWaitResult` instead of thro
 `QueryForNonStaleData` when you only need to read back your own write. The two `WaitForProjectionsAsync()` overloads
 (projection types or projection names) are default members on `IDocumentStore` that throw `NotSupportedException`,
 so a custom `IDocumentStore` still compiles. `LastAppendedSequence` is an obsolete alias of `LastAppendedPosition`. See
-[reading your own writes](/events/projections/async-daemon#reading-your-own-writes).
+[reading your own writes](/events/async-daemon/reading-async-data#reading-your-own-writes).
 
 ### Database provisioning has its own command timeout <Badge type="tip" text="new" />
 
@@ -1172,7 +1172,7 @@ When the high water mark is above the highest assigned event sequence, `store.Ad
 (and `marten --correct`) pulls the mark back to that sequence, and now only pulls back the projections and
 subscriptions that are also above it. Before, it set every progression to that sequence, so a shard that was behind it
 moved forward and never processed the events in between
-([#6185](https://github.com/JasperFx/marten/issues/6185)). Also fixed in 9.64.0. See [diagnostics](/events/projections/async-daemon#diagnostics).
+([#6185](https://github.com/JasperFx/marten/issues/6185)). Also fixed in 9.64.0. See [diagnostics](/events/async-daemon/monitoring#diagnostics).
 
 ### `MartenDaemonModeIsSolo()` keeps the daemon `AddAsyncDaemon()` registered <Badge type="warning" text="behavior change" />
 
@@ -1197,7 +1197,7 @@ helper still registers the explicit coordinator, and nothing runs until the test
   Unhealthy.
 
 There is also a new `AddMartenAsyncDaemonHealthCheck<TStore>()` for a store added with `AddMartenStore<TStore>()`. See
-[Async Daemon HealthChecks](/events/projections/healthchecks).
+[Async Daemon HealthChecks](/events/async-daemon/healthchecks).
 
 <!-- Jeremy to review -->
 The check itself is now JasperFx's shared `ProjectionLagHealthCheck` (JasperFx 3.22,
@@ -1240,7 +1240,7 @@ transient retries and the per-projection `MaximumHopperSize` in the table above 
 
 Defaults that already turned on during 9.x minors, for readers coming from an older 9.x: the daemon's connection
 governors (`MaxConcurrentEventLoadsPerDatabase` and `MaxConcurrentBatchWritesPerDatabase`, both 4, since 9.13;
-[details](/events/projections/async-daemon#daemon-connection-governors)) and `StreamOne<T>` emitting an `ETag`
+[details](/events/async-daemon/tuning#daemon-connection-governors)) and `StreamOne<T>` emitting an `ETag`
 (opt out with `EmitETag = false`; [details](/documents/aspnetcore)).
 
 #### Restoring V9 defaults {#restoring-v9-defaults}
@@ -1251,7 +1251,7 @@ Marten 9 had [`RestoreV8Defaults()`](#restoring-v8-defaults). It does not call `
 
 | Setting | Marten 9 value | Docs |
 | --- | --- | --- |
-| `Events.EnableExtendedProgressionTracking` | `false` | [Async Projection Daemon](/events/projections/async-daemon) |
+| `Events.EnableExtendedProgressionTracking` | `false` | [Async Projection Daemon](/events/async-daemon/) |
 | `Events.DcbConflictScope` | `TagValue` | [Dynamic Consistency Boundaries](/events/dcb#scoping-conflicts-by-event-type) |
 | `GateSideEffectsBehindPriorVersion` on every registered projection | `false` | [Rebuilding](/events/projections/rebuilding) |
 | `Events.EnableSideEffectsOnInlineProjections` | `false` | [Side Effects](/events/projections/side-effects#side-effects-in-inline-projections) |
@@ -1259,7 +1259,7 @@ Marten 9 had [`RestoreV8Defaults()`](#restoring-v8-defaults). It does not call `
 | `Events.EnableEventSkippingInProjectionsOrSubscriptions` | `false` | [Marking Events as Skipped](/events/skipping) |
 | `OpenTelemetry.EnableEventCounters` and `OpenTelemetry.EnableFetchForWritingMetrics` | `false` | [Open Telemetry](/otel) |
 | System.Text.Json `AllowOutOfOrderMetadataProperties` | `false` | [JSON Serialization](/configuration/json) |
-| `Projections.Errors.ApplyErrors` and `Projections.Errors.SerializationErrors` | `Skip` | [Async Projection Daemon](/events/projections/async-daemon#parking-a-failing-identity) |
+| `Projections.Errors.ApplyErrors` and `Projections.Errors.SerializationErrors` | `Skip` | [Async Projection Daemon](/events/async-daemon/errors#parking-a-failing-identity) |
 
 <!-- Jeremy to review -->
 The side-effect gate is a per-projection setting in JasperFx, so `RestoreV9Defaults()` turns it off for every
@@ -1419,7 +1419,7 @@ the events already in the store.
 to match the new key. The first schema apply after upgrading makes these changes and keeps the existing rows.
 
 The daemon now checks skipped sequence ranges for events that commit late, records them, and rebuilds their streams
-in async single-stream projections ([details](/events/projections/async-daemon#events-that-commit-late)).
+in async single-stream projections ([details](/events/async-daemon/high-water-mark#events-that-commit-late)).
 `opts.Events.EnableAdvancedAsyncTracking = false` turns that off. The schema change stays either way.
 
 ### `MetadataConfig.EnableAll()` also enables the user name <Badge type="warning" text="behavior change" /> {#metadataconfig-enableall-also-enables-the-user-name}
@@ -1859,7 +1859,7 @@ while the locks were released, silently
 cannot upgrade, either `UseAdvisoryLockTransaction = true` or `UseMonitoredAdvisoryLock = false`
 avoids it — prefer the first, since the second gives up fail-over detection.
 
-See [Solo vs. HotCold](/events/projections/async-daemon#solo-vs-hotcold) for details.
+See [Solo vs. HotCold](/events/async-daemon/#solo-vs-hotcold) for details.
 
 ## Key Changes in 9.21.0
 
@@ -1998,7 +1998,7 @@ recommends.
 | Setting | Marten 8 value | Docs |
 | --- | --- | --- |
 | `Events.AppendMode` | `EventAppendMode.Rich` | [Event Appending](events/appending.md) |
-| `Events.EnableAdvancedAsyncTracking` | `false` | [Async Projection Daemon](events/projections/async-daemon.md) |
+| `Events.EnableAdvancedAsyncTracking` | `false` | [Async Projection Daemon](/events/async-daemon/) |
 | `Events.UseIdentityMapForAggregates` | `false` | [Aggregate Projections](events/projections/aggregate-projections.md) |
 | `Events.EnableBigIntEvents` | `false` | [Event Store](events/index.md) |
 | `DisableNpgsqlLogging` | `false` | [StoreOptions](configuration/storeoptions.md) |
@@ -2717,7 +2717,7 @@ The scope of breaking changes is limited, but we highly encourage migrating from
 
 V5 was a much smaller release for Marten than V4, and should require much less effort to move from V4 to V5 as it did from V2/3 to V4.
 
-- The [async daemon](/events/projections/async-daemon) has to be explicitly added with a chained call to `AddAsyncDaemon(mode)`
+- The [async daemon](/events/async-daemon/) has to be explicitly added with a chained call to `AddAsyncDaemon(mode)`
 - The [Marten integration with .Net bootstrapping](/getting-started) now has the ability to split the Marten configuration for testing overrides or modular configuration
 - `IInitialData` services are executed within IHost bootstrapping. See [Initial Baseline Data](/documents/initial-data).
 - New facility to [apply all detected database changes on application startup](/schema/migrations.html#apply-all-outstanding-changes-upfront).
@@ -2737,7 +2737,7 @@ Other key, breaking changes:
 - The [compiled query](/documents/querying/compiled-queries) syntax changed
 - The [event store](/events/) support has quite a few additions
 - [Projections](/events/projections/) in Marten have moved to an all new programming model. Some of it is at least similar, but read the documentation on projection types before moving a Marten application over
-- The [async daemon](/events/projections/async-daemon) was completely rewritten, and is now about to run in application clusters and handle multi-tenancy
+- The [async daemon](/events/async-daemon/) was completely rewritten, and is now about to run in application clusters and handle multi-tenancy
 - A few diagnostic methods moved within the API
 - Document types need to be public now, and Marten will alert you if document types are not public
 - The dynamic code in Marten moved to a runtime code generation model. (Marten 9.0 retired that path entirely — see [Runtime code generation removed](#runtime-code-generation-removed).)

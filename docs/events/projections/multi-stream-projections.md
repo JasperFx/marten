@@ -8,7 +8,7 @@ description: "Build documents from the events of many streams with Marten, inclu
 **We recommend registering Multi-Stream Projections as async.** Every registration names its lifecycle, and `Async` is the safe choice for a multi-stream projection because under heavy load you can easily have contention between requests that effectively stomps over previous updates and leads to apparent "event skipping" and invalid results. Still, you can register them `Inline` if you're aware of that tradeoff.
 
 **Registering projection as async means that it requires running the
-[Async Daemon](/events/projections/async-daemon) as hosted service.**
+[Async Daemon](/events/async-daemon/) as hosted service.**
 
 If you have Multi-Stream Projections registered as async and Async Daemon is not running, then projection won't be processed. Marten will issue a warning in logs during startup in case of such a mismatch.
 :::
@@ -34,7 +34,7 @@ additional information in the underlying Marten database.
 ## Grouping that can park a failing identity <Badge type="tip" text="10.0" /> {#grouping-that-can-park-a-failing-identity}
 
 By default in Marten 10, when an async projection throws while applying an event, the daemon
-[parks the identity that failed](/events/projections/async-daemon#parking-a-failing-identity) and keeps going for every
+[parks the identity that failed](/events/async-daemon/errors#parking-a-failing-identity) and keeps going for every
 other document. To park one identity, the daemon has to be able to find that identity's events again, and how it can
 depends on the grouping:
 
