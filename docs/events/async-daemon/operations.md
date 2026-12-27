@@ -198,7 +198,9 @@ host flags such as `--environment`.
 | `--version <n>` | `release`, `rollouts`, `abandon` | Only this version of the projection. The default is the version the application registers. |
 | `--json` | `rollouts` | Write everything as JSON, for a script. |
 | `--assert-promoted` | `rollouts` | Exit with an error as long as a new version is not promoted. |
-| `--assert-deployable` | `rollouts` | Exit with an error when this build would refuse to start in this environment. |
+| `--assert-deployable` | `rollouts` | Exit with an error when this build would refuse to start in this environment, or when it [goes back to a version](/events/projections/rebuilding#keep-prior-version-going-back) that is behind. |
+| `--assert-not-waiting` | `rollouts` | Exit with an error when a new version in this build would have to wait for another one that is still being built. |
+| `--accept-behind` | `rollouts`, `abandon` | Go back to a prior version that is behind. |
 | `--yes` | `floor`, `parked` | Don't ask for confirmation before changing anything. |
 
 `--advance` is the command line form of `AdvanceHighWaterMarkToLatestAsync()`, with the same warning as in

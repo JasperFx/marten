@@ -630,6 +630,8 @@ already. What was built stays in its table, so `projections release` continues f
   3. Readers get its old documents until it has caught up, and a tenant that came after step 3 has none until then. The side
   effects go on from where the new version stopped. When the new version comes back later, it has to catch up first, so it
   comes back with `KeepPriorVersion()`.
+  `projections rollouts --assert-deployable` fails for such a release and says how far its version is behind, because the
+  release itself starts without a warning. Add `--accept-behind` when that is what you want.
 - **From the release of step 3 to the one with `KeepPriorVersion()`.** Nothing kept the prior version up to date in the
   meantime, so the application goes on with the new version and does not run the prior one. Only if the last node that ran the
   prior version was killed less than two minutes ago can it take the prior version for current. It is read then, and
