@@ -83,7 +83,7 @@ public static class PgVectorExtensions
 
         // marten#6420: a projection that keeps its prior version has two tables. An index that is new in this release is
         // only for the new version, because the table of the prior version is left as it is
-        opts.Storage.AlterMappingOf<T>(mapping =>
+        opts.Storage.AlterMapping<T>(mapping =>
             addVectorIndex(opts, mapping, member, dimensions, distance, m, efConstruction));
 
         return opts;

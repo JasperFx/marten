@@ -110,6 +110,35 @@ public class vector_search_with_two_projection_versions
         });
     }
 
+    // Anything that asks for the mapping while the store is being configured has it built before the index is declared
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1u)]
+    public async Task a_vector_index_on_a_mapping_that_was_built_before(uint? prior)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var store = DocumentStore.For(opts =>
+        {
+            opts.Connection(ConnectionSource.ConnectionString);
+            opts.DatabaseSchemaName = "pgvector_two_versions";
+            opts.UsePgVector();
+            opts.Projections.Add(new SearchableNoteProjection("release 2", 2, prior), ProjectionLifecycle.Async);
+            ((IReadOnlyStoreOptions)opts).FindOrResolveDocumentType(typeof(SearchableNote));
+            opts.VectorIndex<SearchableNote>(x => x.Embedding, 3);
+        });
+        await store.Advanced.Clean.CompletelyRemoveAllAsync(token);
+        await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+
+        string[] expected = prior == null
+            ? ["idx_mt_doc_searchablenote_2_embedding_cosine"]
+            : ["idx_mt_doc_searchablenote_2_embedding_cosine", "idx_mt_doc_searchablenote_embedding_cosine"];
+        await using var session = store.QuerySession();
+        (await session.QueryAsync<string>(
+                "select indexname from pg_indexes where schemaname = 'pgvector_two_versions' and indexname like '%embedding%' order by 1",
+                token))
+            .ShouldBe(expected);
+    }
+
     [Fact]
     public async Task a_search_reads_the_version_of_the_session()
     {
