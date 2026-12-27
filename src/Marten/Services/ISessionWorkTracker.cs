@@ -44,4 +44,26 @@ internal interface ISessionWorkTracker: IUnitOfWork, IChangeSet
     /// <typeparam name="T"></typeparam>
     /// <typeparam name="TId"></typeparam>
     void PurgeOperations<T, TId>(TId id) where T : notnull where TId : notnull;
+
+    /// <summary>
+    ///     #6491: start recording the operations SaveChangesAsync queues for itself from the pending streams
+    /// </summary>
+    void StartTrackingSaveOperations()
+    {
+    }
+
+    /// <summary>
+    ///     #6491: stop recording, keeping what was recorded for <see cref="DiscardSaveOperations" />
+    /// </summary>
+    void StopTrackingSaveOperations()
+    {
+    }
+
+    /// <summary>
+    ///     #6491: a failed save takes out the operations it recorded, keeping the streams and the application's own
+    ///     operations, so a retry on the same session derives them once
+    /// </summary>
+    void DiscardSaveOperations()
+    {
+    }
 }

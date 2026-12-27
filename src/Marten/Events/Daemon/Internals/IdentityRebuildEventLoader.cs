@@ -327,7 +327,7 @@ internal sealed class IdentityRebuildEventLoader
         }
 
         builder.Append(
-            $" and d.seq_id in (select t.seq_id from {events.DatabaseSchemaName}.mt_event_tag_{registration.TableSuffix} as t where t.value = ");
+            $" and d.seq_id in (select t.seq_id from {EventTagTable.QualifiedNameFor(events.DatabaseSchemaName, registration)} as t where t.value = ");
         appendIdentityValue(builder, spec.IdentityValue!);
         if (conjoined && spec.TenantId != null)
         {

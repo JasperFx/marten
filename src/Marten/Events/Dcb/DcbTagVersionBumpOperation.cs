@@ -15,6 +15,15 @@ using Weasel.Postgresql;
 namespace Marten.Events.Dcb;
 
 /// <summary>
+/// One producer-side bump of <c>mt_dcb_tag_version</c>: a tag an appended event carries.
+/// </summary>
+/// <param name="TenantId">
+/// #6484: the tenant of the stream whose event carries the tag -- the tenant its events are stored under. An append
+/// made through <c>ForTenant(...)</c> is saved by the parent session, whose own tenant is not the events'.
+/// </param>
+internal readonly record struct DcbTagVersionBump(string TagTable, string TagValue, string TenantId);
+
+/// <summary>
 /// Producer-side bump for the DCB tag-version side table. Every save that appends
 /// a tagged event (boundary or not) queues one of these per distinct
 /// (tag_table, tag_value) tuple so the side table reflects every commit, not only
@@ -34,31 +43,27 @@ namespace Marten.Events.Dcb;
 internal class DcbTagVersionBumpOperation: IStorageOperation, NoDataReturnedCall
 {
     private readonly EventGraph _events;
-    private readonly IReadOnlyList<(string TagTable, string TagValue)> _orderedEntries;
+    private readonly IReadOnlyList<DcbTagVersionBump> _orderedEntries;
 
     public DcbTagVersionBumpOperation(
         EventGraph events,
-        IReadOnlyList<(string TagTable, string TagValue)> entries)
+        IReadOnlyList<DcbTagVersionBump> entries)
     {
         _events = events;
 
         // Deterministic order across concurrent appenders → no deadlocks when
         // two saves touch overlapping tag rows. Same rationale as
         // DcbTagVersionAssertion.
-        var sorted = new (string, string)[entries.Count];
+        var sorted = new DcbTagVersionBump[entries.Count];
         for (var i = 0; i < entries.Count; i++) sorted[i] = entries[i];
         Array.Sort(sorted, static (a, b) =>
-        {
-            var byTable = string.CompareOrdinal(a.Item1, b.Item1);
-            return byTable != 0 ? byTable : string.CompareOrdinal(a.Item2, b.Item2);
-        });
+            DcbTagVersionAssertion.CompareKeys(a.TagTable, a.TagValue, a.TenantId, b.TagTable, b.TagValue, b.TenantId));
         _orderedEntries = sorted;
     }
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
         var schema = _events.DatabaseSchemaName;
-        var tenantId = session.TenantId;
         var nextVersion = DcbTagVersionTable.NextVersionSql(_events);
 
         // One multi-row INSERT — VALUES list feeds straight into the
@@ -82,7 +87,7 @@ internal class DcbTagVersionBumpOperation: IStorageOperation, NoDataReturnedCall
             valueParam.NpgsqlDbType = NpgsqlDbType.Text;
             builder.Append(", ");
 
-            var tenantParam = builder.AppendParameter(tenantId);
+            var tenantParam = builder.AppendParameter(_orderedEntries[i].TenantId);
             tenantParam.NpgsqlDbType = NpgsqlDbType.Varchar;
             builder.Append(", ");
             builder.Append(nextVersion);

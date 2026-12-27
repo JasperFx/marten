@@ -163,8 +163,10 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         // marten#6420: before the databases go, because it tells the others that this process is gone
         await _projectionRollouts.DisposeAsync().ConfigureAwait(false);
 
+        // #6453: the event graph first, so the tombstone writes a failed save queued (#5688) drain while the
+        // data source they write through is still alive. MaybeDisposeAllAsync disposes in this order.
         await DisposableExtensions
-            .MaybeDisposeAllAsync<object>([dataSourceFactory, Options.Events, Tenancy]).ConfigureAwait(false);
+            .MaybeDisposeAllAsync<object>([Options.Events, dataSourceFactory, Tenancy]).ConfigureAwait(false);
     }
 
     public AdvancedOperations Advanced { get; }

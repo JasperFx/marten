@@ -73,7 +73,7 @@ The `mt_binary` column is written by every way Marten writes a document:
 * `Store()`, `Insert()` and `Update()`, including optimistic concurrency with `IVersioned` and numeric revisions
   with `IRevisioned`
 * [Bulk inserts](/documents/storing#bulk-loading), with every `BulkInsertMode`
-* [Multi-tenancy](/documents/multi-tenancy), whether conjoined or by separate databases
+* [Multi-tenancy](/multi-tenancy/documents), whether conjoined or by separate databases
 * [Document hierarchies](/documents/hierarchies), as long as the _root_ of the hierarchy implements `IBinaryDocument`.
   Marten throws an `InvalidDocumentException` if only a sub-class implements the interface, because the bytes live in
   a column on the root's table

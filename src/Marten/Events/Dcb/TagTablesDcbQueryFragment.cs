@@ -5,6 +5,7 @@ using System.Text;
 using JasperFx.Events.Tags;
 using Marten.Storage;
 using Weasel.Postgresql;
+using Marten.Events.Schema;
 
 namespace Marten.Events.Dcb;
 
@@ -72,9 +73,7 @@ internal static class TagTablesDcbQueryFragment
                                    $"Tag type '{condition.TagType.Name}' is not registered. Call RegisterTagType<{condition.TagType.Name}>() first.");
 
             text("select t.seq_id from ");
-            text(schema);
-            text(".mt_event_tag_");
-            text(registration.TableSuffix);
+            text(EventTagTable.QualifiedNameFor(schema, registration));
             text(" t");
 
             if (condition.EventType != null)
@@ -86,8 +85,9 @@ internal static class TagTablesDcbQueryFragment
                 if (conjoined) text(" and x.tenant_id = t.tenant_id");
             }
 
-            text(" where t.value = ");
-            parameter(registration.ExtractValue(condition.TagValue)!);
+            // #6488: a DateOnly is bound as the day, and its min/max also match the infinity a rich append stored
+            text(" where ");
+            DcbTagValueSql.AppendEquals(text, parameter, "t.value", registration.ExtractValue(condition.TagValue)!);
 
             if (condition.EventType != null)
             {

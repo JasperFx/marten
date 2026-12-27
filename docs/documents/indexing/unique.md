@@ -188,10 +188,11 @@ var store = DocumentStore.For(_ =>
 
     // The second, optional argument to Index()
     // allows you to customize the calculated index
-    _.Schema.For<Target>().Index(x => x.Number, x =>
+    _.Schema.For<Target>().MultiTenanted().Index(x => x.String, x =>
     {
-        // Change the index method to "brin"
-        x.Method = IndexMethod.brin;
+        // Change the index method. "btree" is the default, and the
+        // only method that PostgreSQL supports for a unique index
+        x.Method = IndexMethod.btree;
 
         // Force the index to be generated with casing rules
         x.Casing = ComputedIndex.Casings.Lower;
@@ -225,7 +226,7 @@ var store = DocumentStore.For(_ =>
     });
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Indexes/computed_indexes.cs#L82-L125' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_customizing-calculated-index' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Indexes/computed_indexes.cs#L82-L126' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_customizing-calculated-index' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Same can be configured for Duplicated Field:
@@ -269,12 +270,12 @@ var store = DocumentStore.For(options =>
     });
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/MartenRegistryExamples.cs#L66-L102' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_indexexamples' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/MartenRegistryExamples.cs#L65-L101' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_indexexamples' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Unique Index per Tenant
 
-For tables which have been configured for [tenancy](/documents/multi-tenancy), index definitions may also be scoped per tenant.
+For tables which have been configured for [tenancy](/multi-tenancy/documents), index definitions may also be scoped per tenant.
 
 <!-- snippet: sample_per-tenant-unique-index -->
 <a id='snippet-sample_per-tenant-unique-index'></a>

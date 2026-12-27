@@ -45,6 +45,17 @@ public abstract class QuickAppendEventsOperationBase : IStorageOperation, IExcep
             return true;
         }
 
+        // #6459: the function exists in another form than this store builds, most likely because another store sharing
+        // the schema with other event metadata settings (or another AppendMode) migrated it
+        if (pg is { SqlState: PostgresErrorCodes.UndefinedFunction } &&
+            pg.MessageText.Contains("mt_quick_append_events", StringComparison.OrdinalIgnoreCase))
+        {
+            var settings = Events == null ? "" : $" This store: {SharedEventSchemaGuard.describe(Events)}.";
+            transformed = new MartenCommandException(null, original,
+                $"mt_quick_append_events does not exist in the form this store calls. Stores that share an event schema must use the same event metadata settings (Events.MetadataConfig) and Events.AppendMode, or each one's migration replaces the other's form of the function (marten#6459). Apply this store's schema again, or align the stores' settings.{settings} ");
+            return true;
+        }
+
         // #6051: an append that creates its stream claims the id in mt_streams_identity, and an id claimed
         // already is refused there whatever the action was. That is a reused stream identity, as it is for Start.
         if (pg is { SqlState: PostgresErrorCodes.UniqueViolation, TableName: StreamIdentityEnforcementTable.TableName })

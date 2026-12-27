@@ -177,3 +177,5 @@ var finishedQuests = await session.Query<Quest>().Where(x => x.isFinished).ToLis
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/samples/DocSamples/EventSourcingQuickstart.cs#L177-L191' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_querying-quest-projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+[Event Sourcing Quick Start with Marten](https://jasperfx.net/news/chronicle-quickstart-on-marten) on the JasperFx blog walks through a similar first application as an article.

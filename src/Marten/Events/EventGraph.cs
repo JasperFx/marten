@@ -252,6 +252,8 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
 
         _isDisposed = true;
 
+        SharedEventSchemaGuard.Unregister(this);
+
         _cancellation.Cancel();
         _cancellation.Dispose();
         _tombstones?.SafeDispose();
@@ -283,6 +285,8 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
 
         if (eventData is IEvent e)
         {
+            assertNotACollection(e.EventType);
+
             var mapping = EventMappingFor(e.EventType);
             e.EventTypeName = mapping.EventTypeName;
             e.DotNetTypeName = mapping.DotNetTypeName;
@@ -300,6 +304,8 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
             // it. Before .NET 11 no type is a union and this hands back eventData unchanged.
             eventData = UnionTypes.Unwrap(eventData);
 
+            assertNotACollection(eventData.GetType());
+
             var mapping = EventMappingFor(eventData.GetType());
             var wrapped = mapping.Wrap(eventData);
             ApplyEventTags(wrapped);
@@ -307,6 +313,40 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
         }
 
 
+    }
+
+    // #6456: the collection types a warning has been written for, so it is written once per type
+    private ImHashMap<Type, bool> _collectionEventTypesWarned = ImHashMap<Type, bool>.Empty;
+
+    // #6456: the event types registered with AddEventType(), which may be collections on purpose
+    private ImHashMap<Type, bool> _explicitEventTypes = ImHashMap<Type, bool>.Empty;
+
+    private ILogger _logger = NullLogger.Instance;
+
+    /// <summary>
+    ///     #6456: event data that is a collection is most often a slip: an event followed by "the rest" as a list binds
+    ///     to <c>params object[]</c>, and the list is stored as one event no projection ever applies. Logged once per
+    ///     type by default, refused with <see cref="RefuseCollectionsAsEventData" />.
+    /// </summary>
+    private void assertNotACollection(Type eventType)
+    {
+        if (eventType == typeof(string) || !typeof(System.Collections.IEnumerable).IsAssignableFrom(eventType)) return;
+        if (_explicitEventTypes.TryFind(eventType, out _)) return;
+
+        var message =
+            $"Event data of type {eventType.FullNameInCode()} is a collection, so Marten stores it as ONE event of that type. If these are separate events, pass them one by one or as an IEnumerable<object> to Append() or StartStream(). If the collection is the event, register it with opts.Events.AddEventType<{eventType.FullNameInCode()}>().";
+
+        if (RefuseCollectionsAsEventData)
+        {
+            throw new ArgumentException(message, "events");
+        }
+
+        if (_collectionEventTypesWarned.TryFind(eventType, out _)) return;
+        _collectionEventTypesWarned = _collectionEventTypesWarned.AddOrUpdate(eventType, true);
+
+        _logger.LogWarning(
+            "{Message} Set opts.Events.{Setting} = true to refuse such event data (marten#6456).", message,
+            nameof(RefuseCollectionsAsEventData));
     }
 
     /// <summary>
@@ -490,6 +530,12 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
     /// </summary>
     public bool EnableSideEffectsOnInlineProjections { get; set; } = true;
 
+    /// <inheritdoc />
+    public bool RunBeforeSaveListenersBeforeEventProcessing { get; set; }
+
+    /// <inheritdoc />
+    public bool RefuseCollectionsAsEventData { get; set; }
+
     /// <summary>
     ///     Configure whether event streams are identified with Guid or strings
     /// </summary>
@@ -547,6 +593,7 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
         foreach (var type in eventType.ExpandToCaseTypes())
         {
             _events.FillDefault(type);
+            _explicitEventTypes = _explicitEventTypes.AddOrUpdate(type, true);
         }
     }
 
@@ -944,6 +991,7 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
         _store = store;
 
         var logger = (_store.Options.Logger() as DefaultMartenLogger)?.Inner ?? NullLogger.Instance;
+        _logger = logger;
 
 
         _tombstones = new RetryBlock<UpdateBatch>(executeTombstoneBlock, logger, _cancellation.Token);
@@ -973,7 +1021,19 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
         DiscoverTagTypesFrom(ProjectionsForTagDiscovery(Options.Projections.All, logger), logger);
         AssertTagTypesAreSupported();
         warnAboutInlineSideEffects(logger);
+
+        // #6468: a flat table projection's SQL is compiled when the store is built. It used to be compiled only when
+        // something listed the schema objects, which nothing does under AutoCreate.None
+        foreach (var flatTable in Options.Projections.All.OfType<Projections.Flattened.FlatTableProjection>())
+        {
+            flatTable.EnsureCompiled(this);
+        }
+
+        // #6459: said here, with the settings that differ, rather than only by a 42883 on some later append
+        SharedEventSchemaGuard.Register(this, store, logger);
     }
+
+    internal bool IsDisposed => _isDisposed;
 
     /// <summary>
     ///     #6144: since 10.0, side effects run on inline projections by default, inside the <c>SaveChangesAsync()</c>

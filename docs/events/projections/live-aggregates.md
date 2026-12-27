@@ -23,10 +23,8 @@ To get the current state of entity we need to perform the stream aggregation pro
 
 Marten handles this process internally with the `AggregateStreamAsync` method.
 
-The class representing the stream (entity) state has to follow the naming convention. For each event have `Apply` method with:
-
-- single parameter with event object
-- `void` type as the result.
+The class representing the stream (entity) state has to follow the naming convention. In the simplest form, each event has an `Apply` method that takes the event object and
+returns `void`. See [Aggregation with Conventional Methods](/events/projections/conventions) for the other signatures.
 
 For example, having the Invoice events stream with following events:
 

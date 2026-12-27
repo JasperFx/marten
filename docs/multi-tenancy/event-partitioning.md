@@ -1,136 +1,12 @@
-# Event Store Multi-Tenancy
+---
+description: "Give each tenant its own event partitions, sequence and daemon progress in a large Marten event store."
+---
 
-The event store feature in Marten supports an opt-in multi-tenancy model that captures
-events by the current tenant. Use this syntax to specify that:
-
-<!-- snippet: sample_making_the_events_multi_tenanted -->
-<a id='snippet-sample_making_the_events_multi_tenanted'></a>
-```cs
-var store = DocumentStore.For(opts =>
-{
-    opts.Connection("some connection string");
-
-    // And that's all it takes, the events are now multi-tenanted
-    opts.Events.TenancyStyle = TenancyStyle.Conjoined;
-});
-```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/ConfiguringDocumentStore.cs#L236-L246' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_making_the_events_multi_tenanted' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-## Global Streams & Projections Within Multi-Tenancy <Badge type="tip" text="8.5" />
-
-Document storage allows you to mix conjoined- and single-tenanted documents in one database. You can now do the same
-thing with event storage and projected aggregate documents from `SingleStreamProjection<TDoc, TId>` projections.
-
-Let's say that you have a document (cut us some slack, this came from testing) called `SpecialCounter` that is aggregated from events
-in your system that otherwise has a conjoined tenancy model for the event store, but `SpecialCounter` should
-be global within your system. 
-
-Let's start with a possible implementation of a single stream projection:
-
-<!-- snippet: sample_specialcounterprojection -->
-<a id='snippet-sample_specialcounterprojection'></a>
-```cs
-public partial class SpecialCounterProjection: SingleStreamProjection<SpecialCounter, Guid>
-{
-    public void Apply(SpecialCounter c, SpecialA _) => c.ACount++;
-    public void Apply(SpecialCounter c, SpecialB _) => c.BCount++;
-    public void Apply(SpecialCounter c, SpecialC _) => c.CCount++;
-    public void Apply(SpecialCounter c, SpecialD _) => c.DCount++;
-
-}
-```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Aggregation/global_tenanted_streams_within_conjoined_tenancy.cs#L395-L406' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_specialcounterprojection' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-Or this equivalent, but see how I'm explicitly registering event types, because that's going to be important:
-
-<!-- snippet: sample_specialcounterprojection2 -->
-<a id='snippet-sample_specialcounterprojection2'></a>
-```cs
-public partial class SpecialCounterProjection2: SingleStreamProjection<SpecialCounter, Guid>
-{
-    public SpecialCounterProjection2()
-    {
-        // This is normally just an optimization for the async daemon,
-        // but as a "global" projection, this also helps Marten
-        // "know" that all events of these types should always be captured
-        // to the default tenant id
-        IncludeType<SpecialA>();
-        IncludeType<SpecialB>();
-        IncludeType<SpecialC>();
-        IncludeType<SpecialD>();
-    }
-
-    public void Apply(SpecialCounter c, SpecialA _) => c.ACount++;
-    public void Apply(SpecialCounter c, SpecialB _) => c.BCount++;
-    public void Apply(SpecialCounter c, SpecialC _) => c.CCount++;
-    public void Apply(SpecialCounter c, SpecialD _) => c.DCount++;
-
-    public override SpecialCounter Evolve(SpecialCounter snapshot, Guid id, IEvent e)
-    {
-        snapshot ??= new SpecialCounter { Id = id };
-        switch (e.Data)
-        {
-            case SpecialA _:
-                snapshot.ACount++;
-                break;
-            case SpecialB _:
-                snapshot.BCount++;
-                break;
-            case SpecialC _:
-                snapshot.CCount++;
-                break;
-            case SpecialD _:
-                snapshot.DCount++;
-                break;
-        }
-
-        return snapshot;
-    }
-}
-```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Aggregation/global_tenanted_streams_within_conjoined_tenancy.cs#L410-L454' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_specialcounterprojection2' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-And finally, let's register our projection within our application's bootstrapping:
-
-<!-- snippet: sample_bootstrapping_with_global_projection -->
-<a id='snippet-sample_bootstrapping_with_global_projection'></a>
-```cs
-var builder = Host.CreateApplicationBuilder();
-builder.Services.AddMarten(opts =>
-{
-    opts.Connection(builder.Configuration.GetConnectionString("marten"));
-
-    // The event store has conjoined tenancy...
-    opts.Events.TenancyStyle = TenancyStyle.Conjoined;
-
-    // But we want any events appended to a stream that is related
-    // to a SpecialCounter to be single or global tenanted
-    // And this works with any ProjectionLifecycle
-    opts.Projections.AddGlobalProjection(new SpecialCounterProjection(), ProjectionLifecycle.Inline);
-});
-```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Aggregation/global_tenanted_streams_within_conjoined_tenancy.cs#L360-L376' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_bootstrapping_with_global_projection' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-The impact of this global registration is that any events appended to a stream with an aggregate type of `SpecialCounter`
-or really any events at all of the types known to be included in the globally registered single stream projection will
-be appended as the default tenant id _no matter what the session's tenant id is_. There's a couple implications here:
-
-1. The event types of a globally applied projection should not be used against other types of streams
-2. Marten "corrects" the tenant id applied to events from globally projected aggregates regardless of how the events are appended or how the session was created
-3. Marten automatically marks the storage for the aggregate type as single tenanted
-4. Live, Async, or Inline projections have all been tested with this functionality
-5. `AppendOptimistic()` and `AppendExclusive()` do not work (yet) with this setting, but you should probably
-   be using `FetchForWriting()` instead anyway. 
-
-## Per-Tenant Event Partitioning <Badge type="tip" text="9.4" /> {#per-tenant-event-partitioning}
+# Per-Tenant Event Partitioning <Badge type="tip" text="9.4" /> {#per-tenant-event-partitioning}
 
 ::: tip
 This is an advanced, opt-in option aimed at large multi-tenanted event stores where a single, shared
-event store becomes a scalability bottleneck. It builds on the conjoined event tenancy described above
+event store becomes a scalability bottleneck. It builds on [conjoined event tenancy](/multi-tenancy/events)
 by physically isolating each tenant's events and giving the async daemon a per-tenant view of progress.
 See [JasperFx/marten#4596](https://github.com/JasperFx/marten/issues/4596) for the full design.
 :::
@@ -160,7 +36,7 @@ When `UseTenantPartitionedEvents` is enabled, Marten:
 
 * **Partitions `mt_events` and `mt_streams` by `tenant_id`** using native PostgreSQL LIST partitioning. This
   reuses the same managed-partition machinery (the `mt_tenant_partitions` lookup table) as
-  [document partitioning](/configuration/multitenancy#sharded-multi-tenancy-with-database-pooling), but opting
+  [document partitioning](/multi-tenancy/sharded#sharded-multi-tenancy-with-database-pooling), but opting
   into per-tenant _events_ does not implicitly partition your multi-tenanted document tables.
 * **Gives each tenant its own event sequence** (`mt_events_sequence_{tenant_suffix}`) instead of a single global
   sequence, so high-volume tenants no longer contend on one shared sequence.
@@ -170,7 +46,7 @@ When `UseTenantPartitionedEvents` is enabled, Marten:
   position for every active tenant in a single round trip — plus **per-tenant rebuild isolation**, so a projection can
   be rebuilt for a single tenant without tearing down or replaying every other tenant's progress.
 
-### What You Get Automatically <Badge type="tip" text="9.13" />
+## What You Get Automatically <Badge type="tip" text="9.13" /> {#what-you-get-automatically}
 
 `UseTenantPartitionedEvents` plus your tenancy choice is the whole opt-in — everything below is derived from that
 combination with no further configuration:
@@ -185,12 +61,12 @@ combination with no further configuration:
   distribution always has the current tenant set to fan out to — tenants added or removed at runtime converge
   without a restart.
 * **Database-affine agent placement on multi-database tenancies.** When the store spans multiple databases (e.g.
-  [sharded multi-tenancy with database pooling](/configuration/multitenancy#sharded-multi-tenancy-with-database-pooling)),
+  [sharded multi-tenancy with database pooling](/multi-tenancy/sharded#sharded-multi-tenancy-with-database-pooling)),
   distributed hosts group all of one database's agents on the same node, keeping the connection count per database
   flat instead of every node holding connections to every database.
 * **Daemon connection governors.** The running daemon caps concurrent event loads and concurrent batch writes at 4
   per database by default, so the connection footprint stays _O(databases)_ rather than growing with
-  (projections × tenants). See [Daemon Connection Governors](/events/projections/async-daemon#daemon-connection-governors).
+  (projections × tenants). See [Daemon Connection Governors](/events/async-daemon/tuning#daemon-connection-governors).
 * **A pool-derived rebuild cap.** Projection rebuilds fan out one cell per (projection × tenant), capped by default
   at `max(1, MaxPoolSize / 8)` concurrent cells per database. See
   [Capping Rebuild Concurrency](/events/projections/rebuilding#capping-rebuild-concurrency).
@@ -202,11 +78,11 @@ combination with no further configuration:
 ::: tip
 One agent per (projection × tenant) also means the memory the daemon holds grows with the number of tenant agents
 running on a node. If a node runs short of memory while many tenants are rebuilding or catching up at once, see
-[Bounding Daemon Memory with Per-Tenant Agents](/events/projections/async-daemon#bounding-daemon-memory-with-per-tenant-agents)
+[Bounding Daemon Memory with Per-Tenant Agents](/events/async-daemon/tuning#bounding-daemon-memory-with-per-tenant-agents)
 for the opt-in `TenantLoadBudget` setting.
 :::
 
-### Constraints
+## Constraints
 
 Per-tenant partitioning is validated at `DocumentStore` construction. The following combinations throw immediately
 rather than failing opaquely later:
@@ -221,7 +97,7 @@ rather than failing opaquely later:
   `EnableStrictStreamIdentityEnforcement` stays off under `UseTenantPartitionedEvents` unless you set it.
   Setting `UseArchivedStreamPartitioning = true` alongside it is refused.
 
-### Registering Tenants
+## Registering Tenants
 
 As with document-level managed partitioning, a tenant's partitions must exist before its events can be appended.
 Register tenants through the admin API:
@@ -238,14 +114,14 @@ rebuilding a projection across every tenant, the daemon discovers the full set o
 
 ::: tip
 Per-tenant event partitioning composes with the
-[Sharded Multi-Tenancy with Database Pooling](/configuration/multitenancy#sharded-multi-tenancy-with-database-pooling)
+[Sharded Multi-Tenancy with Database Pooling](/multi-tenancy/sharded#sharded-multi-tenancy-with-database-pooling)
 model: sharding distributes tenants across a pool of databases, and per-tenant partitioning physically isolates each
 tenant's events _within_ whichever database hosts that tenant.
 :::
 
-### Global Projections
+## Global Projections
 
-Global projections registered with `AddGlobalProjection` (described earlier on this page) route their aggregate's
+Global projections registered with `AddGlobalProjection` (see [Global Streams & Projections](/multi-tenancy/events#global-streams-projections-within-multi-tenancy)) route their aggregate's
 events to the default tenant slot (`*DEFAULT*`) so that every tenant's contribution lands in one canonical,
 single-tenanted timeline. That sentinel value contains characters that are not legal in PostgreSQL identifiers, so it
 can never be a partition-table _suffix_ — but a LIST partition _value_ can be any string. Whenever a store has global
@@ -258,7 +134,7 @@ needed. Two things to be aware of:
 * The `*DEFAULT*` slot appears in the `mt_tenant_partitions` registry — and therefore in tenant listings derived
   from it — like any other tenant.
 
-### Dropping Tenants
+## Dropping Tenants
 
 Both routes that remove a tenant under `UseTenantPartitionedEvents` clean up the full
 per-tenant footprint -- partition tables, the freestanding `mt_events_sequence_{tenantId}`
@@ -283,7 +159,7 @@ The cleanup identifies per-tenant `mt_event_progression` rows by parsing the
 `ShardName` grammar rather than pattern-matching the name, so a projection whose name
 happens to end with a tenant id is never mistakenly deleted (#4683).
 
-#### Removing tenants at runtime <Badge type="tip" text="9.13" />
+### Removing tenants at runtime <Badge type="tip" text="9.13" /> {#removing-tenants-at-runtime}
 
 Under `MultiTenantedWithShardedDatabases()`, removing or disabling a tenant is honored by an
 **already-running** store — no process restart is required. Removal shrinks the store's usage
@@ -318,7 +194,7 @@ await tenancy.EnableTenantAsync("tenant-b");    // restored in place, no re-seed
 ```
 :::
 
-### Migrating an Existing Conjoined Store
+## Migrating an Existing Conjoined Store
 
 ::: warning
 The migration is **offline-first**: take source writes offline for the migration window. During the

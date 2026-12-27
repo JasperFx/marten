@@ -154,7 +154,7 @@ await store.Advanced.RewriteStoredEventsAsync(x =>
 ## Progress and resuming
 
 Events are visited in order of sequence, then tenant, because a sequence alone is not unique with
-[per-tenant event partitions](/events/multitenancy). After every page `OnProgress` reports the cursor; pass it to
+[per-tenant event partitions](/multi-tenancy/events). After every page `OnProgress` reports the cursor; pass it to
 `ResumeFrom` to continue a database where an earlier run stopped:
 
 <!-- snippet: sample_rewriting_resuming -->

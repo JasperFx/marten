@@ -1,3 +1,7 @@
+---
+description: "Query Marten documents by id, LINQ, SQL, compiled queries, batched queries and raw JSON."
+---
+
 # Querying Documents
 
 Marten provides a wide variety of support for querying and loading document data from the database:
@@ -15,5 +19,5 @@ Marten provides a wide variety of support for querying and loading document data
 * [Paging](/documents/querying/linq/paging)
 * [Full Text Searching](/documents/full-text)
 * [Querying C# Union Members](/documents/querying/linq/unions)
-* [Querying Across All Databases](/configuration/multitenancy#querying-across-all-databases) of a multi-database tenancy
+* [Querying Across All Databases](/multi-tenancy/managing-databases#querying-across-all-databases) of a multi-database tenancy
 * [Previewing the PostgreSQL Query Plan](/diagnostics#previewing-the-postgresql-query-plan) with `ExplainAsync()`
