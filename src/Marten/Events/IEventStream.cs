@@ -13,6 +13,11 @@ namespace Marten.Events;
 internal interface IEventStream
 {
     void TryFastForwardVersion();
+
+    /// <summary>
+    ///     The aggregate the stream was fetched with, for #6467's eviction after a write-back
+    /// </summary>
+    object? AggregateObject { get; }
 }
 
 // NOTE: The public IEventStream<T> contract moved to JasperFx.Events.IEventStream<T>
@@ -67,6 +72,8 @@ internal class EventStream<T>: IEventStream<T>, IEventStream where T: notnull
     public string? Key => _stream.Key;
 
     public T? Aggregate { get; }
+
+    object? IEventStream.AggregateObject => Aggregate;
     public long? StartingVersion => _stream.ExpectedVersionOnServer;
 
     public long? CurrentVersion => _stream.ExpectedVersionOnServer == null

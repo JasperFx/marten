@@ -86,10 +86,11 @@ public class computed_indexes: OneOffConfigurationsContext
 
             // The second, optional argument to Index()
             // allows you to customize the calculated index
-            _.Schema.For<Target>().Index(x => x.Number, x =>
+            _.Schema.For<Target>().MultiTenanted().Index(x => x.String, x =>
             {
-                // Change the index method to "brin"
-                x.Method = IndexMethod.brin;
+                // Change the index method. "btree" is the default, and the
+                // only method that PostgreSQL supports for a unique index
+                x.Method = IndexMethod.btree;
 
                 // Force the index to be generated with casing rules
                 x.Casing = ComputedIndex.Casings.Lower;

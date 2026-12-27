@@ -45,9 +45,9 @@ internal class MemberMap<TEvent, TMember>: IColumnMap
 
         return _mapType switch
         {
-            ColumnMapType.Increment => $"{ColumnName} = {table.Identifier.Name}.{ColumnName} + {_tableColumn.ToArgumentName()}",
+            ColumnMapType.Increment => $"{ColumnName} = {FlatTableSql.Identifier(table.Identifier.Name)}.{ColumnName} + {_tableColumn.ToArgumentName()}",
             ColumnMapType.Value => $"{ColumnName} = {_tableColumn.ToArgumentName()}",
-            ColumnMapType.Decrement => $"{ColumnName} = {table.Identifier.Name}.{ColumnName} - {_tableColumn.ToArgumentName()}",
+            ColumnMapType.Decrement => $"{ColumnName} = {FlatTableSql.Identifier(table.Identifier.Name)}.{ColumnName} - {_tableColumn.ToArgumentName()}",
             _ => throw new ArgumentOutOfRangeException(),
         };
     }

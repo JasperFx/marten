@@ -29,11 +29,10 @@ builder.Services.AddMarten(options =>
 })
 
 // This is recommended in new development projects
-.UseLightweightSessions()
+.UseLightweightSessions();
 
-// If you're using Aspire, use this option *instead* of specifying a connection
-// string to Marten
-.UseNpgsqlDataSource();
+// If you're using Aspire, or register an NpgsqlDataSource yourself, remove the
+// options.Connection() call above and chain .UseNpgsqlDataSource() here instead
 #endregion
 
 var app = builder.Build();

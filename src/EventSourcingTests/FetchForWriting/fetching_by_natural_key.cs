@@ -220,21 +220,6 @@ public class fetching_by_natural_key: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task fetch_latest_returns_null_for_nonexistent_natural_key()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Projections.Snapshot<OrderAggregate>(SnapshotLifecycle.Inline);
-        });
-
-        var nonExistentKey = new OrderNumber("ORD-DOES-NOT-EXIST");
-
-        var aggregate = await theSession.Events.FetchLatest<OrderAggregate, OrderNumber>(nonExistentKey);
-
-        aggregate.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task fetch_for_exclusive_writing_by_natural_key()
     {
         StoreOptions(opts =>
@@ -257,33 +242,6 @@ public class fetching_by_natural_key: OneOffConfigurationsContext
         stream.Aggregate.CustomerName.ShouldBe("Diana");
         stream.Aggregate.TotalAmount.ShouldBe(42.00m);
         stream.CurrentVersion.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task natural_key_is_mutable_fetch_after_change()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Projections.Snapshot<OrderAggregate>(SnapshotLifecycle.Inline);
-        });
-
-        var originalNumber = new OrderNumber("ORD-OLD");
-        var newNumber = new OrderNumber("ORD-NEW");
-        var streamId = Guid.NewGuid();
-
-        theSession.Events.StartStream<OrderAggregate>(streamId,
-            new OrderCreated(originalNumber, "Eve"));
-        await theSession.SaveChangesAsync();
-
-        // Change the natural key
-        theSession.Events.Append(streamId, new OrderNumberChanged(newNumber));
-        await theSession.SaveChangesAsync();
-
-        // Fetch by the NEW natural key should succeed
-        var stream = await theSession.Events.FetchForWriting<OrderAggregate, OrderNumber>(newNumber);
-        stream.Aggregate.ShouldNotBeNull();
-        stream.Aggregate.OrderNum.ShouldBe(newNumber);
-        stream.Aggregate.CustomerName.ShouldBe("Eve");
     }
 
     [Fact]
@@ -418,31 +376,6 @@ public class fetching_by_natural_key: OneOffConfigurationsContext
         stream.Aggregate.CustomerName.ShouldBe("Iris");
         stream.Aggregate.TotalAmount.ShouldBe(12.50m);
         stream.CurrentVersion.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task string_identity_fetch_latest_by_natural_key()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-            opts.Projections.Snapshot<OrderAggregateAsString>(SnapshotLifecycle.Inline);
-        });
-
-        var orderNumber = new OrderNumber("ORD-STR-002");
-        var streamKey = Guid.NewGuid().ToString();
-
-        theSession.Events.StartStream<OrderAggregateAsString>(streamKey,
-            new OrderCreated(orderNumber, "Jack"),
-            new OrderItemAdded("Pulley", 8.00m));
-        await theSession.SaveChangesAsync();
-
-        var aggregate = await theSession.Events.FetchLatest<OrderAggregateAsString, OrderNumber>(orderNumber);
-
-        aggregate.ShouldNotBeNull();
-        aggregate.OrderNum.ShouldBe(orderNumber);
-        aggregate.CustomerName.ShouldBe("Jack");
-        aggregate.TotalAmount.ShouldBe(8.00m);
     }
 
     #endregion

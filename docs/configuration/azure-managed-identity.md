@@ -78,7 +78,7 @@ builder.Services.AddMartenStore<IInvoicingStore>(opts =>
 
 ## Data source ownership
 
-Marten treats a caller-supplied `NpgsqlDataSource` — whether it arrives through `UseNpgsqlDataSource()` or `opts.Connection(NpgsqlDataSource)` — as owned by the caller. Marten will never dispose it, so a single instance is safe to share across the main store, ancillary stores, and your own non-Marten usage. Dispose it yourself when the application shuts down (the container does this for you when the data source is registered as a singleton).
+Marten treats a caller-supplied `NpgsqlDataSource` — whether it arrives through `UseNpgsqlDataSource()` or `opts.Connection(NpgsqlDataSource)` — as owned by the caller. Marten will never dispose it, so a single instance is safe to share across the main store, ancillary stores, and your own non-Marten usage. Dispose it yourself when the application shuts down. The .NET container only disposes singletons that it creates itself, so it does not dispose an instance passed to `AddSingleton(dataSource)` as above. Register it with a factory, `AddSingleton(_ => dataSourceBuilder.Build())`, if you want the container to dispose it.
 
 ## Database provisioning with a rotating credential
 

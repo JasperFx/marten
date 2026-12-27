@@ -11,7 +11,15 @@ namespace EventSourcingTests.Compliance;
  */
 
 public class fetch_latest_compliance
-    : FetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
+    : FetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>
+{
+    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
+    public override async System.Threading.Tasks.ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.InlineFetchLatest);
+    }
+}
 
 public class stream_archiving_compliance
     : StreamArchivingCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;

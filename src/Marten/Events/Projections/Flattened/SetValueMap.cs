@@ -24,14 +24,14 @@ internal class SetStringValueMap: IColumnMap
 
     public string UpdateFieldSql(Table table)
     {
-        return $"{ColumnName} = '{_value}'";
+        return $"{ColumnName} = {FlatTableSql.Literal(_value)}";
     }
 
     public bool RequiresInput => false;
 
     public string ToInsertExpression(Table table)
     {
-        return $"'{_value}'";
+        return FlatTableSql.Literal(_value);
     }
 
 }

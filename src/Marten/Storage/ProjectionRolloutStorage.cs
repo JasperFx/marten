@@ -30,9 +30,17 @@ internal sealed class ProjectionRolloutStorage: IProjectionRolloutStorage
     private const string Columns =
         "name, version, scope, state, prior_version, behind, detail, state_since, last_updated";
 
-    // The batch as rows, in the order of the key: two batches that touch the same rows then never deadlock
+    // The batch as rows, in the order of the key: two batches that touch the same rows then never deadlock. It ends with
+    // the time of each record, twice: for state_since and last_updated. What was observed before it is written has the
+    // time of the observation, but never one after now, because that comes from another clock when there was no table yet
     private const string Batch =
-        "select * from unnest(:names, :versions, :scopes, :states, :priors, :behinds, :details) as batch(name, version, scope, state, prior_version, behind, detail) order by name, version, scope";
+        """
+        select name, version, scope, state, prior_version, behind, detail, observed as state_since, observed as last_updated
+        from (select name, version, scope, state, prior_version, behind, detail, least(observed_at, clock_timestamp()) as observed
+              from unnest(:names, :versions, :scopes, :states, :priors, :behinds, :details, :observed)
+                  as record(name, version, scope, state, prior_version, behind, detail, observed_at)) as record
+        order by name, version, scope
+        """;
 
     private readonly StoreOptions _options;
     private PostgresqlDatabase? _home;
@@ -109,7 +117,7 @@ internal sealed class ProjectionRolloutStorage: IProjectionRolloutStorage
         CancellationToken token)
     {
         var sql = expectedState == null
-            ? $"insert into {table} ({Columns}) select *, clock_timestamp(), clock_timestamp() from ({Batch}) as batch on conflict (name, version, scope) do nothing"
+            ? $"insert into {table} ({Columns}) {Batch} on conflict (name, version, scope) do nothing"
             : $"""
                update {table} as stored
                set state = batch.state, prior_version = batch.prior_version, behind = batch.behind, detail = batch.detail,
@@ -122,14 +130,18 @@ internal sealed class ProjectionRolloutStorage: IProjectionRolloutStorage
         return await executeAsync(sql, [record], expectedState, token).ConfigureAwait(false) > 0;
     }
 
+    /// <remarks>
+    /// Another node can have written something newer since this was observed. That stays.
+    /// </remarks>
     public Task WriteAsync(IReadOnlyList<ProjectionRolloutRecord> records, CancellationToken token)
         => executeAsync($"""
                          insert into {table} as stored ({Columns})
-                         select *, clock_timestamp(), clock_timestamp() from ({Batch}) as batch
+                         {Batch}
                          on conflict (name, version, scope) do update
                          set state = excluded.state, prior_version = excluded.prior_version, behind = excluded.behind, detail = excluded.detail,
                              state_since = case when stored.state = excluded.state then stored.state_since else excluded.state_since end,
                              last_updated = excluded.last_updated
+                         where stored.last_updated <= excluded.last_updated
                          """, records, null, token);
 
     public Task DeleteAsync(IReadOnlyList<ProjectionRolloutRecord> records, CancellationToken token)
@@ -174,7 +186,8 @@ internal sealed class ProjectionRolloutStorage: IProjectionRolloutStorage
                 .With("states", records.Select(x => x.State).ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Varchar)
                 .With("priors", records.Select(x => (long?)x.PriorVersion).ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Bigint)
                 .With("behinds", records.Select(x => x.Behind).ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Bigint)
-                .With("details", records.Select(x => x.Detail).ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Varchar);
+                .With("details", records.Select(x => x.Detail).ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Varchar)
+                .With("observed", records.Select(x => x.ObservedAt?.ToUniversalTime()).ToArray(), NpgsqlDbType.Array | NpgsqlDbType.TimestampTz);
 
             if (expected != null) command.With("expected", expected, NpgsqlDbType.Varchar);
 

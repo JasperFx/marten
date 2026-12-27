@@ -59,9 +59,9 @@ public class ParkedHealthScale
 public interface IParkedHealthStore: IDocumentStore;
 
 /// <summary>
-///     marten#6122: the parked identities health check is Degraded while anything is parked, Healthy again once the
-///     identity is discarded, and Unhealthy while a shard is paused at the parking cap. The hosts are built and never
-///     started, so the only daemon running is the one each test builds.
+///     marten#6122: the parked identities health check lists parked identities with their natural keys, and each store
+///     gets its own check. The hosts are built and never started, so the only daemon running is the one each test
+///     builds.
 /// </summary>
 public class parked_identities_health_check
 {
@@ -99,52 +99,10 @@ public class parked_identities_health_check
         return report.Entries[name];
     }
 
-    [Fact]
-    public async Task degraded_while_an_identity_is_parked_and_healthy_again_after_a_discard()
-    {
-        using var host = buildHost(services =>
-        {
-            services.AddMarten(opts => configure(opts, "parked_health"));
-
-            #region sample_registering_the_parked_identities_health_check
-
-            services.AddHealthChecks().AddMartenParkedIdentitiesHealthCheck();
-
-            #endregion
-        });
-
-        var store = await resetAsync(host.Services.GetRequiredService<IDocumentStore>());
-
-        var healthy = await probeAsync(host, "ParkedIdentitiesHealthCheck");
-        healthy.Status.ShouldBe(HealthStatus.Healthy);
-        healthy.Tags.ShouldContain("Parked");
-
-        var stream = Guid.NewGuid();
-        await weighAsync(store, stream, false, true);
-        await weighAsync(store, Guid.NewGuid(), false);
-
-        using var daemon = await store.BuildProjectionDaemonAsync();
-        await daemon.StartAllAsync();
-
-        try
-        {
-            await store.WaitForNonStaleProjectionDataAsync(30.Seconds());
-
-            var degraded = await probeAsync(host, "ParkedIdentitiesHealthCheck");
-            degraded.Status.ShouldBe(HealthStatus.Degraded);
-            degraded.Description.ShouldNotBeNull().ShouldContain("1 projection identity is parked");
-            degraded.Description.ShouldContain("ParkedHealthWeighIn");
-
-            (await daemon.DiscardParkedIdentityAsync("ParkedHealthWeighIn", null, stream, Token)).Outcome
-                .ShouldBe(ParkedReplayOutcome.Discarded);
-
-            (await probeAsync(host, "ParkedIdentitiesHealthCheck")).Status.ShouldBe(HealthStatus.Healthy);
-        }
-        finally
-        {
-            await daemon.StopAllAsync();
-        }
-    }
+    // jasperfx#1532: Degraded while an identity is parked and Healthy again after a discard, at most ten identities
+    // listed per projection, and Unhealthy while a shard is paused at the parking cap are facts of the shared
+    // ProjectionLagHealthCheckCompliance now, over the registration AddMartenParkedIdentitiesHealthCheck() adds. What
+    // stays here: natural keys in the listing, and the registration API (names, tags, AddMartenStore).
 
     [Fact]
     public async Task the_detail_lists_the_first_parked_identities_with_their_natural_keys()
@@ -157,7 +115,11 @@ public class parked_identities_health_check
                 opts.Projections.Snapshot<ParkedHealthScale>(SnapshotLifecycle.Async);
             });
 
+            #region sample_registering_the_parked_identities_health_check
+
             services.AddHealthChecks().AddMartenParkedIdentitiesHealthCheck();
+
+            #endregion
         });
 
         var store = await resetAsync(host.Services.GetRequiredService<IDocumentStore>());
@@ -188,6 +150,7 @@ public class parked_identities_health_check
 
             var degraded = await probeAsync(host, "ParkedIdentitiesHealthCheck");
             degraded.Status.ShouldBe(HealthStatus.Degraded);
+            degraded.Tags.ShouldContain("Parked");
 
             // The counts are the same as ever
             var description = degraded.Description.ShouldNotBeNull();
@@ -212,56 +175,6 @@ public class parked_identities_health_check
             degraded.Data["ParkedHealthWeighIn"].ShouldBeOfType<string[]>().ShouldHaveSingleItem()
                 .ShouldBe(weighIn.ToString("D"));
             description.ShouldContain($"ParkedHealthWeighIn: {weighIn:D}");
-        }
-        finally
-        {
-            await daemon.StopAllAsync();
-        }
-    }
-
-    [Fact]
-    public async Task unhealthy_while_a_shard_is_paused_at_the_parking_cap()
-    {
-        using var host = buildHost(services =>
-        {
-            services.AddMarten(opts =>
-            {
-                configure(opts, "parked_health_cap");
-
-                // Two failing identities in one batch pass a cap of one
-                opts.Projections.Errors.MaxParkedIdentitiesPerShard = 1;
-            });
-
-            services.AddHealthChecks().AddMartenParkedIdentitiesHealthCheck();
-        });
-
-        var store = await resetAsync(host.Services.GetRequiredService<IDocumentStore>());
-
-        using var daemon = await store.BuildProjectionDaemonAsync();
-        await daemon.StartAllAsync();
-
-        try
-        {
-            // The shard's very first batch pauses, before it has committed anything (marten#6127)
-            await using (var session = store.LightweightSession())
-            {
-                session.Events.StartStream<ParkedHealthWeighIn>(Guid.NewGuid(), new ParkedHealthWeighed(true));
-                session.Events.StartStream<ParkedHealthWeighIn>(Guid.NewGuid(), new ParkedHealthWeighed(true));
-                await session.SaveChangesAsync(Token);
-            }
-
-            // The pause is published asynchronously, so wait for the extended progression row to carry it
-            var deadline = DateTimeOffset.UtcNow.Add(30.Seconds());
-            while (!(await store.Storage.Database.AllProjectionProgress(Token))
-                       .Any(x => x.Failure?.Category == ShardFailureCategory.ParkedLimitReached))
-            {
-                DateTimeOffset.UtcNow.ShouldBeLessThan(deadline, "The shard never paused at the parking cap");
-                await Task.Delay(100.Milliseconds(), Token);
-            }
-
-            var unhealthy = await probeAsync(host, "ParkedIdentitiesHealthCheck");
-            unhealthy.Status.ShouldBe(HealthStatus.Unhealthy);
-            unhealthy.Description.ShouldNotBeNull().ShouldContain("Paused at the parking cap: ParkedHealthWeighIn:All");
         }
         finally
         {

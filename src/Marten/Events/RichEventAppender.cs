@@ -115,10 +115,9 @@ internal class RichEventAppender: IEventAppender
         // preserves the no-allocation property that #4306 introduced — the
         // filter is one tiny iterator object per projection call instead of
         // a fresh List on every save.
-        foreach (var projection in inlineProjections)
-        {
-            await projection.ApplyAsync(session, session.WorkTracker.Streams.Where(x => x.Events.Any()), token).ConfigureAwait(false);
-        }
+        // Issue #4481: only streams with events. #6470: an inline projection that appends events or starts a stream
+        // is refused, since nothing would write those events.
+        await PendingEventCount.ApplyInlineProjectionsAsync(session, inlineProjections, token).ConfigureAwait(false);
     }
 }
 

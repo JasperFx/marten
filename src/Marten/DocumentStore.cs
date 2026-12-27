@@ -93,9 +93,12 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         // when test projects share compile references with incompatible stream identity types.
         Options.Projections.AssertValidity(Options);
         Options.Projections.AssertMappedNaturalKeysAgreeOnGlobalTenancy();
-        Options.Projections.AssertNaturalKeysAreNotStreamIdentities();
-        Options.Projections.AssertNoPriorVersionMarkOnVersionedAggregates();
         Options.Projections.AssertPriorVersionsCanBeKept();
+        // jasperfx#1533: the shared refusals. Marten's composite members always move with the composite until #5247,
+        // so every aggregate member of a version-bumped async composite is named.
+        Options.Projections.AssertNaturalKeysAreNotStreamIdentities(Options.EventGraph.StreamIdentity);
+        Options.Projections.AssertNoPriorVersionMarkOnVersionedAggregates("Marten",
+            "https://github.com/JasperFx/marten/issues/5632", compositeMembersKeepTheirOwnVersions: false);
 
         if (Options.LogFactory != null)
         {
@@ -184,8 +187,10 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         // marten#6420: before the databases go, because it tells the others that this process is gone
         await _projectionRollouts.DisposeAsync().ConfigureAwait(false);
 
+        // #6453: the event graph first, so the tombstone writes a failed save queued (#5688) drain while the
+        // data source they write through is still alive. MaybeDisposeAllAsync disposes in this order.
         await DisposableExtensions
-            .MaybeDisposeAllAsync<object>([dataSourceFactory, Options.Events, Tenancy]).ConfigureAwait(false);
+            .MaybeDisposeAllAsync<object>([Options.Events, dataSourceFactory, Tenancy]).ConfigureAwait(false);
     }
 
     public AdvancedOperations Advanced { get; }

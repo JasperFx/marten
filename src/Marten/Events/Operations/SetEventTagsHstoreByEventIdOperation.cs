@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
@@ -33,10 +34,16 @@ internal class SetEventTagsHstoreByEventIdOperation: IStorageOperation, NoDataRe
     private readonly object _streamIdentity;
     private readonly Dictionary<string, string> _tags;
     private readonly bool _isConjoined;
+    private readonly string? _tenantId;
 
+    /// <param name="tenantId">
+    /// #6486: the tenant of the stream the event belongs to. Null falls back to the tenant of the session that
+    /// executes the operation, which is the parent's for an append made through <c>ForTenant</c>.
+    /// </param>
     public SetEventTagsHstoreByEventIdOperation(string schemaName, Guid eventId, object streamIdentity,
-        Dictionary<string, string> tags, bool isConjoined)
+        Dictionary<string, string> tags, bool isConjoined, string? tenantId = null)
     {
+        _tenantId = tenantId;
         _schemaName = schemaName;
         _eventId = eventId;
         _streamIdentity = streamIdentity;
@@ -56,7 +63,7 @@ internal class SetEventTagsHstoreByEventIdOperation: IStorageOperation, NoDataRe
         if (_isConjoined)
         {
             builder.Append(" and tenant_id = ");
-            builder.AppendParameter(session.TenantId);
+            builder.AppendParameter(_tenantId ?? session.TenantId);
         }
 
         builder.Append(" and id = ");

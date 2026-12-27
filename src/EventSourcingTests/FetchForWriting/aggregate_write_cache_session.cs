@@ -57,27 +57,8 @@ public class aggregate_write_cache_session: OneOffConfigurationsContext
         again.Aggregate.Count.ShouldBe(1);
     }
 
-    [Fact]
-    public async Task async_fetch_puts_nothing_in_the_cache_before_the_commit()
-    {
-        // The Async plan used to store the aggregate at fetch time, where a second session could claim the
-        // very instance the first was still deciding from
-        UseCachedAsyncSnapshots();
-
-        var streamId = Guid.NewGuid();
-        theSession.Events.StartStream<SimpleAggregate>(streamId, new AEvent(), new BEvent());
-        await theSession.SaveChangesAsync();
-
-        await using var first = theStore.LightweightSession();
-        await using var second = theStore.LightweightSession();
-
-        var one = await first.Events.FetchForWriting<SimpleAggregate>(streamId);
-        theCache.Keys.ShouldBeEmpty();
-
-        var two = await second.Events.FetchForWriting<SimpleAggregate>(streamId);
-        ReferenceEquals(one.Aggregate, two.Aggregate).ShouldBeFalse();
-    }
-
+    // jasperfx#1530: the first half of this is the shared a_failed_commit_writes_nothing_back. The second half, that a
+    // session surviving the failure does not publish the entry on its next commit, is not, so the test stays.
     [Fact]
     public async Task a_failed_commit_writes_nothing_back()
     {

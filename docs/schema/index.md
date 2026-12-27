@@ -1,10 +1,14 @@
+---
+description: "How Marten uses PostgreSQL schemas, tables and functions, and how to create databases for tenants."
+---
+
 # Marten and the PostgreSQL Schema
 
-Marten works by adding tables and functions (yes, Virginia, we've let stored procedures creep back into our life) to a PostgreSQL schema. Marten will generate and add a table and matching `upsert` function for each unique document type as needed. It also adds some other tables and functions for the [event store functionality](/events/) and [HiLo id generation](/documents/identity)
+Marten works by adding tables and functions to a PostgreSQL schema. Marten will generate and add a table for each unique document type as needed. It also adds some other tables and functions for the [event store functionality](/events/) and [HiLo id generation](/documents/identity)
 
 In all cases, the Marten schema objects are all prefixed with `mt_.`
 
-As of Marten v0.8, you have much finer grained ability to control the automatic generation or updates of schema objects through the
+You can control the automatic generation or updates of schema objects through the
 `StoreOptions.AutoCreateSchemaObjects` like so:
 
 <!-- snippet: sample_autocreateschemaobjects -->
@@ -142,6 +146,20 @@ await host.StartAsync();
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/StressTests/create_database_Tests.cs#L21-L48' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_create_database' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+`ForTenant()` has these options:
+
+| Method | What it does |
+| --- | --- |
+| `WithOwner()`, `WithEncoding()`, `ConnectionLimit()` | Set `OWNER`, `ENCODING` and `CONNECTION LIMIT` |
+| `LcCollate()`, `LcType()` | Set `LC_COLLATE` and `LC_CTYPE` |
+| `TableSpace()` | Sets the default `TABLESPACE` |
+| `CheckAgainstPgDatabase()` | Looks the database up in `pg_database` instead of trying to connect to it |
+| `DropExisting()` | Drops an existing database and creates it again. Pass `true` to close its open connections first |
+| `OnDatabaseCreated()` | Runs your callback after the database is created. The connection it gets is to the maintenance database, not the new one |
+
+Marten doesn't set `TEMPLATE`. PostgreSQL only accepts an encoding or locale that differs from `template1` when the new
+database is created from `template0`, so such a combination fails.
+
 Databases are checked for existence upon store initialization. By default, connection attempts are made against the databases specified for tenants. If a connection attempt results in an invalid catalog error (3D000), database creation is triggered. `ITenantDatabaseCreationExpressions.CheckAgainstPgDatabase` can be used to alter this behavior to check for database existence from `pg_database`.
 
 <!-- Jeremy to review -->
@@ -169,7 +187,7 @@ Note that database creation requires the `CREATEDB` privilege. See PostgreSQL [C
 
 `CREATE DATABASE` and `DROP DATABASE` run under their own command timeout, two minutes by default, rather than the store's
 command timeout, which is usually tuned for queries. Change it with `ProvisioningCommandTimeout()` inside
-`CreateDatabasesForTenants()`. See [Provisioning command timeout](/configuration/multitenancy#provisioning-command-timeout).
+`CreateDatabasesForTenants()`. See [Provisioning command timeout](/multi-tenancy/database-per-tenant#provisioning-command-timeout).
 
 ::: tip
 `MaintenanceDatabase()` also accepts a caller-owned `NpgsqlDataSource` instead of a connection string. Use that overload when the maintenance server authenticates with a rotating credential — for example an Azure Entra ID / managed-identity access token — so provisioning can log in through the data source's token provider. See [Azure Database for PostgreSQL with Entra ID](/configuration/azure-managed-identity#database-provisioning-with-a-rotating-credential).

@@ -225,6 +225,7 @@ public class dcb_append_condition_exploration: OneOffConfigurationsContext
     // Never more than one claim, and nothing but a DcbConcurrencyException is ever thrown.
     [Theory]
     [InlineData(DcbConflictScope.TagValue, DcbStorageMode.TagTables)]
+    [InlineData(DcbConflictScope.TagValue, DcbStorageMode.HStore)]
     [InlineData(DcbConflictScope.TagValueAndEventType, DcbStorageMode.HStore)]
     public async Task a_raced_username_is_claimed_exactly_once(DcbConflictScope scope, DcbStorageMode mode)
     {
@@ -300,6 +301,7 @@ public class dcb_append_condition_exploration: OneOffConfigurationsContext
     // no duplicate -- whatever the scope.
     [Theory]
     [InlineData(DcbConflictScope.TagValue, DcbStorageMode.TagTables)]
+    [InlineData(DcbConflictScope.TagValue, DcbStorageMode.HStore)]
     [InlineData(DcbConflictScope.TagValueAndEventType, DcbStorageMode.HStore)]
     public async Task concurrently_allocated_invoice_numbers_are_gapless_and_unique(DcbConflictScope scope,
         DcbStorageMode mode)
@@ -371,6 +373,7 @@ public class dcb_append_condition_exploration: OneOffConfigurationsContext
     // be exceeded.
     [Theory]
     [InlineData(DcbConflictScope.TagValue, DcbStorageMode.TagTables)]
+    [InlineData(DcbConflictScope.TagValue, DcbStorageMode.HStore)]
     [InlineData(DcbConflictScope.TagValueAndEventType, DcbStorageMode.HStore)]
     public async Task raced_course_subscriptions_respect_both_limits(DcbConflictScope scope, DcbStorageMode mode)
     {

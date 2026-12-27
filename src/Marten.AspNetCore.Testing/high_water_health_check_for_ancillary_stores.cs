@@ -189,37 +189,8 @@ public class high_water_health_check_for_ancillary_stores
     /// staleness readings share one tracker, keyed by database identifier, which is the store's StoreName
     /// and so differs between the two even here.
     /// </summary>
-    [Fact]
-    public async Task each_store_keeps_its_own_settings_and_tracking()
-    {
-        var threshold = 200.Milliseconds();
-        using var host = buildHost(services =>
-        {
-            services.AddMarten(opts =>
-                {
-                    opts.Connection(ConnectionSource.ConnectionString);
-                    opts.DatabaseSchemaName = DefaultSchema;
-                    opts.Projections.Subscribe(new Bug5705Subscription());
-                })
-                .AddAsyncDaemon(DaemonMode.Solo);
-
-            configureAncillary(services);
-
-            services.AddHealthChecks()
-                .AddMartenHighWaterHealthCheck(staleThreshold: threshold)
-                .AddMartenHighWaterHealthCheck<IBug5705Store>(staleThreshold: threshold);
-        });
-
-        await stallAsync(host.Services.GetRequiredService<IDocumentStore>(), mark: 1);
-        await stallAsync(host.Services.GetRequiredService<IBug5705Store>(), mark: 2);
-
-        var report = await probeTwiceAsync(host, threshold);
-
-        report.Entries[nameof(HighWaterHealthCheckExtensions.HighWaterHealthCheck)]
-            .Description.ShouldContain("stuck at 1");
-        report.Entries[HighWaterHealthCheckExtensions.HighWaterHealthCheckNameFor<IBug5705Store>()]
-            .Description.ShouldContain("stuck at 2");
-    }
+    // jasperfx#1532: "each registration keeps its own tracker" is a fact of the shared ProjectionLagHealthCheckCompliance
+    // now. The settings half stays below.
 
     [Fact]
     public async Task registering_an_ancillary_check_does_not_reconfigure_the_default_one()

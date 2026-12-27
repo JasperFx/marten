@@ -542,8 +542,9 @@ public class MartenRegistry
                 var visitor = new MemberFinder();
                 visitor.Visit(expression);
 
-                var foreignKeyDefinition = m.AddForeignKey(visitor.Members.ToArray(), typeof(TReference));
+                var foreignKeyDefinition = m.BuildForeignKey(visitor.Members.ToArray(), typeof(TReference));
                 foreignKeyConfiguration?.Invoke(foreignKeyDefinition);
+                foreignKeyDefinition = m.AddForeignKeyIfDoesNotExist(foreignKeyDefinition);
 
                 var indexDefinition = m.AddIndex(foreignKeyDefinition.ColumnNames[0]);
                 indexConfiguration?.Invoke(indexDefinition);
@@ -581,7 +582,7 @@ public class MartenRegistry
 
 
                 foreignKeyConfiguration?.Invoke(foreignKey);
-                m.ForeignKeys.Add(foreignKey);
+                m.AddForeignKeyIfDoesNotExist(foreignKey);
             };
 
             return this;

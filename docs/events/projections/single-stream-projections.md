@@ -1,3 +1,7 @@
+---
+description: "Build a document from the events of one stream with Marten's single stream projections and snapshots."
+---
+
 # Single Stream Projections and Snapshots
 
 ::: tip
@@ -129,7 +133,7 @@ public partial class TripProjection: SingleStreamProjection<Trip, Guid>
 And register that projection like this:
 
 ::: tip
-Remember to start the Async Daemon when using async projections, see [Asynchronous Projections Daemon](/events/projections/async-daemon.html)
+Remember to start the Async Daemon when using async projections, see [Asynchronous Projections Daemon](/events/async-daemon/)
 :::
 
 <!-- snippet: sample_registering_an_aggregate_projection -->
