@@ -1047,6 +1047,10 @@ This is useful for guard clauses and validation logic in DCB workflows where you
 
 `EventsExistAsync` is also available in batch queries via `batch.Events.EventsExist(query)`.
 
+`EventsExistAsync` matches the same events as `QueryByTagsAsync` for the same query. The conditions are combined with
+`Or`, so an event that matches any one condition counts, whichever tag types the query names. Before the fix for #6487, a
+query naming two tag types in `TagTables` mode only found events that carried a tag of both types.
+
 ## How It Works
 
 ### Storage Modes {#storage-modes}
