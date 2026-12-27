@@ -5,6 +5,11 @@ A major goal of Marten 8.0 was to improve our user's ability to utilize explicit
 approach breaks down with complicated workflows like projection data that is soft-deleted, but maybe "un-deleted" in 
 a reentrant workflow.
 
+::: info
+The < 8.0 `CustomProjection` was eliminated in Marten 8.0 and replaced with this explicit code option
+within either `SingleStreamProjection` or `MultiStreamProjection`.
+:::
+
 Inside of both `SingleStreamProjection<TDoc, TId>` and `MultiStreamProjection<TDoc, TId>`, you can choose to use explicit
 code by overriding *one and only one* of these methods:
 
