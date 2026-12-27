@@ -538,7 +538,11 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
             options.MultiTenantedWithShardedDatabases(x =>
             {
                 x.ConnectionString = ConnectionSource.ComplianceConnectionString;
-                x.SchemaName = "compliance_shards";
+
+                // marten#6477: a shard registry per configuration. One shared registry kept the shards of every
+                // co-located configuration, so the databases MultiDatabaseTenancyCompliance's conjoined facts drop
+                // after their class stayed registered, and the sharded explorer suite failed opening them.
+                x.SchemaName = (config.SchemaName ?? "compliance").ToLowerInvariant() + "_shards";
                 foreach (var (databaseName, connectionString) in connectionStrings)
                 {
                     x.AddDatabase(databaseName, connectionString);

@@ -73,19 +73,126 @@ public class reading_after_fetch_for_writing_a_mutable_aggregate()
 public class reading_after_fetch_for_writing_an_immutable_aggregate()
     : reading_after_fetch_for_writing_in_the_same_session<ImmutableCounter>(x => x.Count);
 
-// jasperfx#1525: applying an appended event once through ProjectLatest and FetchLatest, before and after the commit, is
-// FetchLatestCompliance's in every lifecycle and stream identity cell, over a mutable and an immutable counter and a
-// lightweight and an identity session, and again with the identity map for aggregates on. What stays here: Marten's
-// dirty-tracked session rows.
+// marten#6477: FetchLatestCompliance has stronger versions of these facts (jasperfx#1525), but Marten fails some of them
+// (see MartenComplianceKnownGaps), so this class stays until those gaps are fixed.
 public abstract class reading_after_fetch_for_writing_in_the_same_session<T>(Func<T, int> countOf)
     : OneOffConfigurationsContext where T : class
 {
+    [Theory]
+    [MemberData(nameof(ReadingAfterFetchForWritingCases.All), MemberType = typeof(ReadingAfterFetchForWritingCases))]
+    public async Task project_latest_applies_the_appended_event_once(ProjectionLifecycle lifecycle,
+        bool useIdentityMap)
+    {
+        var streamId = await startCountedOnce(lifecycle, useIdentityMap);
 
+        await using var session = theStore.LightweightSession();
+        var stream = await session.Events.FetchForWriting<T>(streamId);
+        stream.AppendOne(new CounterBumped());
 
+        countOf((await session.Events.ProjectLatest<T>(streamId))!).ShouldBe(2);
+    }
 
+    [Theory]
+    [MemberData(nameof(ReadingAfterFetchForWritingCases.All), MemberType = typeof(ReadingAfterFetchForWritingCases))]
+    public async Task project_latest_answers_the_same_when_called_twice(ProjectionLifecycle lifecycle,
+        bool useIdentityMap)
+    {
+        var streamId = await startCountedOnce(lifecycle, useIdentityMap);
 
+        await using var session = theStore.LightweightSession();
+        var stream = await session.Events.FetchForWriting<T>(streamId);
+        stream.AppendOne(new CounterBumped());
 
+        countOf((await session.Events.ProjectLatest<T>(streamId))!).ShouldBe(2);
+        countOf((await session.Events.ProjectLatest<T>(streamId))!).ShouldBe(2);
+    }
 
+    [Theory]
+    [MemberData(nameof(ReadingAfterFetchForWritingCases.All), MemberType = typeof(ReadingAfterFetchForWritingCases))]
+    public async Task project_latest_after_fetch_latest_applies_the_appended_event_once(
+        ProjectionLifecycle lifecycle, bool useIdentityMap)
+    {
+        var streamId = await startCountedOnce(lifecycle, useIdentityMap);
+
+        await using var session = theStore.LightweightSession();
+        var stream = await session.Events.FetchForWriting<T>(streamId);
+        stream.AppendOne(new CounterBumped());
+
+        await session.Events.FetchLatest<T>(streamId);
+
+        countOf((await session.Events.ProjectLatest<T>(streamId))!).ShouldBe(2);
+    }
+
+    [Theory]
+    [MemberData(nameof(ReadingAfterFetchForWritingCases.All), MemberType = typeof(ReadingAfterFetchForWritingCases))]
+    public async Task committing_after_project_latest_leaves_the_aggregate_counted_once(
+        ProjectionLifecycle lifecycle, bool useIdentityMap)
+    {
+        var streamId = await startCountedOnce(lifecycle, useIdentityMap);
+
+        await using (var session = theStore.LightweightSession())
+        {
+            var stream = await session.Events.FetchForWriting<T>(streamId);
+            stream.AppendOne(new CounterBumped());
+
+            await session.Events.ProjectLatest<T>(streamId);
+            await session.SaveChangesAsync();
+
+            countOf((await session.Events.FetchLatest<T>(streamId))!).ShouldBe(2);
+        }
+
+        await using var query = theStore.LightweightSession();
+        countOf((await query.Events.FetchLatest<T>(streamId))!).ShouldBe(2);
+    }
+
+    [Theory]
+    [MemberData(nameof(ReadingAfterFetchForWritingCases.All), MemberType = typeof(ReadingAfterFetchForWritingCases))]
+    public async Task fetch_latest_answers_the_same_when_called_twice_after_the_commit(
+        ProjectionLifecycle lifecycle, bool useIdentityMap)
+    {
+        var streamId = await startCountedOnce(lifecycle, useIdentityMap);
+
+        await using var session = theStore.LightweightSession();
+        var stream = await session.Events.FetchForWriting<T>(streamId);
+        stream.AppendOne(new CounterBumped());
+        await session.SaveChangesAsync();
+
+        countOf((await session.Events.FetchLatest<T>(streamId))!).ShouldBe(2);
+        countOf((await session.Events.FetchLatest<T>(streamId))!).ShouldBe(2);
+    }
+
+    [Theory]
+    [MemberData(nameof(ReadingAfterFetchForWritingCases.All), MemberType = typeof(ReadingAfterFetchForWritingCases))]
+    public async Task fetch_latest_answers_the_same_twice_when_an_event_replaces_the_aggregate(
+        ProjectionLifecycle lifecycle, bool useIdentityMap)
+    {
+        var streamId = await startCountedOnce(lifecycle, useIdentityMap);
+
+        await using var session = theStore.LightweightSession();
+        var stream = await session.Events.FetchForWriting<T>(streamId);
+        stream.AppendMany(new CounterBumped(), new CounterReplaced());
+        await session.SaveChangesAsync();
+
+        countOf((await session.Events.FetchLatest<T>(streamId))!).ShouldBe(2);
+        countOf((await session.Events.FetchLatest<T>(streamId))!).ShouldBe(2);
+    }
+
+    [Theory]
+    [MemberData(nameof(ReadingAfterFetchForWritingCases.All), MemberType = typeof(ReadingAfterFetchForWritingCases))]
+    public async Task project_latest_applies_an_event_appended_after_the_commit(ProjectionLifecycle lifecycle,
+        bool useIdentityMap)
+    {
+        var streamId = await startCountedOnce(lifecycle, useIdentityMap);
+
+        await using var session = theStore.LightweightSession();
+        var stream = await session.Events.FetchForWriting<T>(streamId);
+        stream.AppendOne(new CounterBumped());
+        await session.SaveChangesAsync();
+
+        session.Events.Append(streamId, new CounterBumped());
+
+        countOf((await session.Events.ProjectLatest<T>(streamId))!).ShouldBe(3);
+    }
 
     // #6106: on an IdentitySession with UseIdentityMapForAggregates off, FetchForWriting put the Inline snapshot
     // in the session's identity map, the commit's projection wrote the new snapshot without touching that entry,

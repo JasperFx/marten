@@ -104,6 +104,9 @@
         <Compile Include="..\Marten.Testing\Harness\MartenDocumentComplianceFixture.cs">
             <Link>Harness\MartenDocumentComplianceFixture.cs</Link>
         </Compile>
+        <Compile Include="..\Marten.Testing\Harness\MartenDocumentComplianceFixture.*.cs">
+            <Link>Harness\%(Filename)%(Extension)</Link>
+        </Compile>
         <Compile Include="..\Marten.Testing\Harness\BugIntegrationContext.cs">
             <Link>Harness\BugIntegrationContext.cs</Link>
         </Compile>
