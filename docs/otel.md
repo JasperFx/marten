@@ -1,3 +1,7 @@
+---
+description: "Export Open Telemetry traces and metrics from Marten."
+---
+
 # Open Telemetry and Metrics <Badge type="tip" text="7.10" />
 
 Marten has built in support for emitting [Open Telemetry](https://opentelemetry.io/) spans and events, as well as for exporting metrics

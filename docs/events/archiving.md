@@ -1,3 +1,7 @@
+---
+description: "Archive Marten event streams so that they are left out of queries and projections, and partition archived events."
+---
+
 # Archiving Event Streams
 
 Like most (all?) event stores, Marten is designed around the idea of the events being persisted to a single file, immutable
@@ -379,8 +383,8 @@ builder.Services.AddMarten(opts =>
     // same transaction as the events being appended
     opts.Projections.Snapshot<Order>(SnapshotLifecycle.Inline);
 
-    // Opt into an optimization for the inline aggregates
-    // used with FetchForWriting()
+    // An optimization for the inline aggregates used with
+    // FetchForWriting(). This is the default since Marten 9
     opts.Projections.UseIdentityMapForAggregates = true;
 })
 

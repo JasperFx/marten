@@ -103,6 +103,12 @@ For other descriptions of the *Projections* pattern inside of Event Sourcing arc
 
 Now, let's move on to *how* you build projections in Marten with a discussion of...
 
+Choosing between inline, live and async is mostly a consistency decision. [Event Sourcing Without the Eventual Consistency Tax: Strong Consistency Options in Marten and Polecat](https://jasperfx.net/news/strong-consistency-event-sourcing-marten-polecat) works through the trade-offs.
+
+This live stream on projections was recorded for Marten 8:
+
+@[youtube](kts25i1qPSg)
+
 ## Choosing a Projection Type
 
 :::tip
@@ -257,8 +263,7 @@ the correct `ILogger`.
 
 ## Rebuilding Projections
 
-Projections need to be rebuilt when the code that defines them changes in a way that requires events to be reapplied in order to maintain correct state. Using an `IDaemon` this is easy to execute on-demand:
-
+Projections need to be rebuilt when the code that defines them changes in a way that requires events to be reapplied in order to maintain correct state. You can rebuild on demand through the async daemon or the `projections` command.
 Refer to [Rebuilding Projections](/events/projections/rebuilding) for more details.
 
 ::: warning

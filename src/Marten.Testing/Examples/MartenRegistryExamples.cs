@@ -40,7 +40,6 @@ public class MartenRegistryExamples
 }
 
 #region sample_using_attributes_on_document
-[PropertySearching(PropertySearching.ContainmentOperator)]
 public class Employee
 {
     public int Id;

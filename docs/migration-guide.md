@@ -1,4 +1,10 @@
+---
+description: "Breaking changes and upgrade steps for each major version of Marten."
+---
+
 # Migration Guide
+
+Moving from Marten 9? [Upgrading to Marten 10](https://jasperfx.net/news/upgrading-to-marten-10) gives a recommended order for the steps below. If you would like help with an upgrade, see the [JasperFx support plans](https://jasperfx.net/support-plans/).
 
 ## What's new in Marten 10 {#whats-new-in-marten-10}
 
@@ -97,6 +103,8 @@ the first Marten 10 node starts.
 
 **.NET 9 is no longer supported.** Marten 10 targets `net10.0` and `net11.0`. Stay on Marten 9 if you need
 `net9.0`.
+
+**PostgreSQL 15 is the minimum version.** See the [support policy](/support-policy#postgres-version-compatibility).
 
 **The shared Critter Stack packages moved up a major version together:**
 
@@ -2207,8 +2215,9 @@ public async Task<bool> ShouldDelete(Breakdown e, Trip trip, IQuerySession sessi
 }
 ```
 
-`partial` is needed on projection classes (subclasses of `SingleStreamProjection`,
-`MultiStreamProjection` or `EventProjection`) so the generator can add the dispatcher to them.
+An `EventProjection` subclass must be `partial`, because its dispatcher is generated into the class. A
+`SingleStreamProjection` or `MultiStreamProjection` subclass only needs `partial` when it is generic or nested inside
+a `private` or `protected` type, and then so does every containing type.
 Self-aggregating types, used through `Projections.Snapshot<T>()`, `LiveStreamAggregation<T>()`,
 `AggregateStreamAsync<T>()` or `FetchLatest<T>()`, do not need to be `partial`.
 
@@ -2624,7 +2633,7 @@ services.AddMarten(opts =>
     .BuildSessionsWith<CustomSessionFactory>();
 
 // In a "Production" environment, we're turning off the
-// automatic database migrations and dynamic code generation
+// automatic database migrations
 services.CritterStackDefaults(x =>
 {
     x.Production.ResourceAutoCreate = AutoCreate.None;

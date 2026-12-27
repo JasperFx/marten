@@ -105,6 +105,8 @@ events.ShouldAllBe(e => e.CausationId == "The Cause");
  To utilize metadata within Projections, see [Using Event Metadata in Aggregates](/events/projections/aggregate-projections#using-event-metadata).
 :::
 
+To follow the same correlation, causation and user metadata from a Wolverine message through to the events it writes, see [Metadata All the Way Down: Correlation, Causation, and Headers Across Wolverine, Marten, and Polecat](https://jasperfx.net/news/event-and-message-metadata-in-the-critter-stack).
+
 ## Overriding Metadata <Badge type="tip" text="8.4" />
 
 It's now possible to override some of the metadata on individual events at the point
@@ -118,8 +120,8 @@ where you append new events. At this point you can override:
    to pull them from any active Open Telemetry span.
 4. Header data, but any header value set on the session with the same key overwrites the individual header (for now)
 
-Do note that if you want to potentially overwrite the timestamp of events _and_ you want to use the "QuickAppend" option
-for faster appending, you'll need this configuration:
+Overwriting the timestamp of events works with the default append mode, `QuickWithServerTimestamps`, and with `Rich`. It
+does not work with plain `Quick`. If your store sets `Quick`, change it to:
 
 <!-- snippet: sample_setting_quick_with_server_timestamps -->
 <a id='snippet-sample_setting_quick_with_server_timestamps'></a>
@@ -136,7 +138,7 @@ builder.Services.AddMarten(opts =>
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/MetadataExamples.cs#L79-L90' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_setting_quick_with_server_timestamps' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-The setting above is important because the `QuickAppend` normally takes the timestamp from the
+The setting above is important because plain `Quick` takes the timestamp from the
 database server time at the point of inserting database rows. The `QuickWithServerTimestamps` option changes Marten's
 event appending process to take the timestamp data from the application server's `TimeProvider` registered with Marten
 by default, or explicitly overridden data on `IEvent` wrappers.

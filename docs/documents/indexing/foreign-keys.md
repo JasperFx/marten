@@ -129,6 +129,23 @@ var store = DocumentStore
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/ForeignKeyExamples.cs#L44-L52' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_cascade_deletes_with_config_func' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+## Actions on Update {#actions-on-update}
+
+`UpdateAction` sets what happens when the referenced key changes. Both actions also accept the other PostgreSQL
+choices, such as `SetNull`:
+
+<!-- snippet: sample_foreign_key_update_action -->
+<a id='snippet-sample_foreign_key_update_action'></a>
+```cs
+opts.Schema.For<Issue>().ForeignKey<User>(x => x.AssigneeId, fk =>
+{
+    fk.DeleteAction = CascadeAction.SetNull;
+    fk.UpdateAction = CascadeAction.Cascade;
+});
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Indexes/index_option_samples.cs#L78-L86' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_foreign_key_update_action' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
 ## Configuring with Attributes
 
 You can optionally configure properties or fields as foreign key relationships with the `[ForeignKey]` attribute:

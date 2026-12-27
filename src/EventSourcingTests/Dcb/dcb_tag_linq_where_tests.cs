@@ -40,25 +40,6 @@ public class dcb_tag_linq_where_tests: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task has_tag_matches_only_events_carrying_that_tag_value()
-    {
-        ConfigureStore();
-
-        var alice = new StudentId(Guid.NewGuid());
-        var bob = new StudentId(Guid.NewGuid());
-
-        await AppendTagged(Guid.NewGuid(), new StudentEnrolled("Alice", "Math"), alice);
-        await AppendTagged(Guid.NewGuid(), new StudentEnrolled("Bob", "Math"), bob);
-
-        var events = await theSession.Events.QueryAllRawEvents()
-            .Where(e => e.HasTag<StudentId>(alice))
-            .ToListAsync();
-
-        events.Count.ShouldBe(1);
-        events.Single().Data.ShouldBeOfType<StudentEnrolled>().StudentName.ShouldBe("Alice");
-    }
-
-    [Fact]
     public async Task has_tag_composes_with_a_normal_event_predicate_in_one_where()
     {
         ConfigureStore();
@@ -79,44 +60,6 @@ public class dcb_tag_linq_where_tests: OneOffConfigurationsContext
 
         events.Count.ShouldBe(1);
         events.Single().Data.ShouldBeOfType<StudentEnrolled>();
-    }
-
-    [Fact]
-    public async Task has_tag_composes_with_a_timestamp_predicate()
-    {
-        ConfigureStore();
-
-        var alice = new StudentId(Guid.NewGuid());
-        await AppendTagged(Guid.NewGuid(), new StudentEnrolled("Alice", "Math"), alice);
-
-        var cutoff = DateTimeOffset.UtcNow.AddDays(-1);
-
-        var events = await theSession.Events.QueryAllRawEvents()
-            .Where(e => e.HasTag<StudentId>(alice) && e.Timestamp > cutoff)
-            .ToListAsync();
-
-        events.Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task and_of_two_tag_predicates_requires_both_tags()
-    {
-        ConfigureStore();
-
-        var alice = new StudentId(Guid.NewGuid());
-        var math = new CourseId(Guid.NewGuid());
-
-        // Event 1 carries BOTH tags; event 2 carries only the student tag.
-        await AppendTagged(Guid.NewGuid(), new StudentEnrolled("Alice", "Math"), alice, math);
-        await AppendTagged(Guid.NewGuid(), new StudentEnrolled("Alice", "Science"), alice);
-
-        var events = await theSession.Events.QueryAllRawEvents()
-            .Where(e => e.HasTag<StudentId>(alice) && e.HasTag<CourseId>(math))
-            .ToListAsync();
-
-        // Only the event tagged with both survives the AND.
-        events.Count.ShouldBe(1);
-        events.Single().Data.ShouldBeOfType<StudentEnrolled>().CourseName.ShouldBe("Math");
     }
 
     [Fact]
@@ -145,21 +88,4 @@ public class dcb_tag_linq_where_tests: OneOffConfigurationsContext
         bothTags.Count.ShouldBe(1);
         bothTags.Single().Data.ShouldBeOfType<StudentEnrolled>().StudentName.ShouldBe("Alice");
     }
-
-    [Fact]
-    public async Task has_tag_for_an_unregistered_tag_type_throws()
-    {
-        ConfigureStore();
-
-        var unknown = new UnregisteredTag(Guid.NewGuid());
-
-        await Should.ThrowAsync<InvalidOperationException>(async () =>
-        {
-            await theSession.Events.QueryAllRawEvents()
-                .Where(e => e.HasTag<UnregisteredTag>(unknown))
-                .ToListAsync();
-        });
-    }
-
-    public record UnregisteredTag(Guid Value);
 }

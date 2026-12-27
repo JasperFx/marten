@@ -178,15 +178,15 @@ implementation of the new three-argument overload simply delegates to it. Overri
 the aggregate identity independently of the snapshot — most commonly to react to a deletion — and keep using
 the original overload for everything else.
 
-A couple important facts about this new functionality:
+A couple important facts about this functionality:
 
 - The `RaiseSideEffects()` method is called during _continuous_ asynchronous projection execution and, since Marten 10,
   for `Inline` projections as well. It is never called during projection rebuilds. Set
   `opts.Events.EnableSideEffectsOnInlineProjections = false` to only run side effects in the async daemon, as Marten 9
   did. See [Side Effects in Inline Projections](#side-effects-in-inline-projections) below
 - Side effects are also suppressed during the **blue/green warm-up phase** of a new projection version.
-  `GateSideEffectsBehindPriorVersion` is on by default since Marten 10: a freshly deployed version first replays history the
-  prior version already processed in Rebuild mode (no side effects) and only fires side effects for events past the prior
+  `GateSideEffectsBehindPriorVersion` is on by default since Marten 10: a freshly deployed version first catches up on history
+  the prior version already processed, with side effects suppressed, and only fires side effects for events past the prior
   version's mark. Set `GateSideEffectsBehindPriorVersion = false` in the projection's constructor, or call
   `opts.RestoreV9Defaults()`, to turn it off. See [Suppressing Side Effects During the Blue/Green Warm-up](/events/projections/rebuilding#suppressing-side-effects-during-the-blue-green-warm-up).
 - Events emitted during the side effect method are _not_ immediately applied to the current projected document value by Marten

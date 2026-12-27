@@ -20,6 +20,8 @@ AOT publishing is the right choice for serverless / Lambda / fast-restart worklo
 
 :::
 
+For the background, see [How the Critter Stack Got to AOT Compliance](https://jasperfx.net/news/how-the-critter-stack-got-to-aot-compliance).
+
 ## How Marten 9 differs from the broader Critter Stack AOT story
 
 The [JasperFx AOT publishing guide](https://shared-libs.jasperfx.net/codegen/aot) describes a **two-phase model** where dev-time `dotnet run -- codegen write` produces pre-built `Internal/Generated/*.cs` files that the publish-time AOT compile then consumes. **That two-phase model does not apply to Marten 9.**

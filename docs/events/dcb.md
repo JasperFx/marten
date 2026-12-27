@@ -1,6 +1,12 @@
+---
+description: "Enforce consistency rules across event streams in Marten with event tags and the Dynamic Consistency Boundary pattern."
+---
+
 # Dynamic Consistency Boundary (DCB)
 
 The Dynamic Consistency Boundary (DCB) pattern allows you to query and enforce consistency across events from multiple streams using **tags** -- strong-typed identifiers attached to events at append time. This is useful when your consistency boundary doesn't align with a single event stream.
+
+See also [Dynamic Consistency Boundaries in Practice](https://jasperfx.net/news/dynamic-consistency-boundaries-in-practice) for how this looks in an application with Wolverine, and [DCB Got Faster in Marten 10](https://jasperfx.net/news/dcb-got-faster-in-marten-10) for the benchmarks behind the current tag storage advice.
 
 ## Concept
 

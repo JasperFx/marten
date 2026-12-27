@@ -20,4 +20,6 @@ database usage by:
 
 Here's an introduction to Marten Db as a document database from .Net Conf 2018:
 
-<iframe src="https://channel9.msdn.com/Events/dotnetConf/2018/S315/player" width="960" height="540" allowFullScreen frameBorder="0" title="Marten: Postgresql backed Document Db and Event Store for .NET Development - Microsoft Channel 9 Video"></iframe>
+@[youtube](MS6ZhxiwaXA)
+
+For the thinking behind this side of Marten, see [Marten as Document Database](https://jasperfx.net/news/marten-as-document-database) on the JasperFx blog.

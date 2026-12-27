@@ -23,6 +23,7 @@ public static class DaemonDocsSamples
         opts.Projections.StaleSequenceThreshold = 3.Seconds();
         opts.Projections.UseTransactionEvidenceForGapSkipping = true;
         opts.Projections.HealthCheckPollingTime = 5.Seconds();
+        opts.Projections.ShardHeartbeatInterval = 10.Seconds();
         opts.Projections.HighWaterStalenessThreshold = 30.Seconds();
         opts.Projections.HighWaterProgressStallThreshold = 2.Minutes();
 

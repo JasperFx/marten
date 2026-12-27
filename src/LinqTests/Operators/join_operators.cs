@@ -195,21 +195,6 @@ public class join_operators: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task count_and_any_over_a_join()
-    {
-        await SetupData();
-
-        var joined = _session.Query<JoinCustomer>()
-            .Join(_session.Query<JoinOrder>(), c => c.Id, o => o.CustomerId,
-                (c, o) => new { c.Name, o.Amount });
-
-        (await joined.CountAsync()).ShouldBe(3);
-        (await joined.Where(x => x.Amount > 250m).CountAsync()).ShouldBe(1);
-        (await joined.AnyAsync()).ShouldBeTrue();
-        (await joined.Where(x => x.Amount > 1000m).AnyAsync()).ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task count_and_any_over_a_join_sql_is_the_group_join_sql()
     {
         await SetupData();

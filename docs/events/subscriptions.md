@@ -1,7 +1,11 @@
+---
+description: "Process Marten events in order in the background with event subscriptions and the async daemon."
+---
+
 # Event Subscriptions <Badge type="tip" text="7.7" />
 
 ::: tip
-The new subscription model is leaner, and more efficient for background work than using the `IProjection` model that
+The subscription model is leaner, and more efficient for background work than using the `IProjection` model that
 does a lot of preprocessing and grouping that is not necessary or always desirable for subscriptions anyway. 
 :::
 
@@ -14,9 +18,7 @@ are captured? For example, maybe you need to:
 * Build a view representation of the events in something outside of the current PostgreSQL database, like maybe an Elastic
   Search view for better searching
 
-In previous versions of Marten, you had to utilize the `IProjection` interface as a mechanism for integrating Marten
-events to other systems or just for conducting background processing on published events as shown in the blog post [Integrating Marten with other systems](https://event-driven.io/en/integrating_Marten/).
-Now though, you can also utilize Marten's `ISubscription` model that runs within Marten's [async daemon subsystem](/events/projections/async-daemon)
+For that, use Marten's `ISubscription` model, which runs within Marten's [async daemon subsystem](/events/projections/async-daemon)
 to "push" events into your subscriptions as events flow into your system. **Note that this is a background process
 within your application, and happen in a completely different thread than the initial work of appending and saving
 events to the Marten event storage.**
@@ -434,7 +436,9 @@ await host.StartAsync();
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/Subscriptions/SubscriptionSamples.cs#L261-L290' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_subscription_filters' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-Note that all filters are applied with a SQL `OR` operator in the underlying data fetching. 
+The filters are combined with a SQL `AND`, so a subscription only receives events that match every filter. In the sample
+above, that means events of the included types, in the included streams. The event types you include are one filter
+between them: an event only has to be one of them.
 
 ## Using SubscriptionBase
 

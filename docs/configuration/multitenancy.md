@@ -18,6 +18,10 @@ First off, let's try to answer the obvious questions you probably have:
 * *Does the `IDocumentStore.Advanced` features work for multiple databases?* - This is a little more complicated, but the answer is still yes. See [Administering Multiple Databases](#administering-multiple-databases) below.
 * *Can this strategy use different database schemas in the same database?* - **That's a hard no.** The databases have to be identical in all structures.
 
+This live stream tours multi-tenancy across Marten, Polecat and Wolverine:
+
+@[youtube](u53mAICPCcI)
+
 ## Tenant Id Case Sensitivity
 
 Case-sensitive comparisons of the `tenantId` values passed into Marten have caused real bugs. To guard against that,
@@ -629,6 +633,13 @@ session is opened for an unknown tenant ID, Marten will automatically:
 
 This means your application code can simply use `store.LightweightSession("any-tenant-id")` and
 Marten handles the rest.
+
+#### When an Assigned Database Is Missing {#assigned-shard-not-found}
+
+A tenant stays on the database it was assigned to. If that database is no longer in the pool, opening a session for the
+tenant throws `AssignedShardNotFoundException`, with the `TenantId` and `DatabaseId`. Marten doesn't pick another
+database, because the tenant's data is still on the old one. Add the database back with `AddDatabaseToPoolAsync()`, or
+move the tenant's data yourself and then assign the tenant explicitly with `AddTenantToShardAsync()`.
 
 ### Async Daemon Support
 

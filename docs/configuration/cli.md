@@ -1,3 +1,7 @@
+---
+description: "Manage a Marten database and projections from the command line."
+---
+
 # Command Line Tooling
 
 ::: tip

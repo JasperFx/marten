@@ -4,7 +4,7 @@
 The healthcheck is available in the [Marten.AspNetCore](https://www.nuget.org/packages/Marten.AspNetCore) package.
 :::
 
-Marten supports a customizable [HealthChecks](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/health-checks?view=aspnetcore-7.0). 
+Marten supports a customizable [HealthChecks](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/health-checks). 
 This can be useful when running the async daemon in a containerized environment such as Kubernetes. 
 Especially if you experience `ProgressionProgressOutOfOrderException` errors in async projections.
 

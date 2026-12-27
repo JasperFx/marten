@@ -17,14 +17,13 @@ This documentation aims to guide you through the process of performing integrati
 Although you could spin up a testing [PostgreSQL](https://www.postgresql.org/) any way you want, our preferred way of running integration tests is running a [PostgreSQL](https://www.postgresql.org/) in docker. All that's needed is a `docker-compose.yml`:
 
 ```yaml
-version: '3'
 services:
   postgresql:
     image: "postgres:latest"
     ports:
      - "5433:5432"
     environment:
-      - POSTGRES_DATABASE=postgres
+      - POSTGRES_DB=postgres
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres
 ```
@@ -524,5 +523,3 @@ daemon registered with `DaemonMode.Solo` or `DaemonMode.HotCold`. The one except
 
 1. **Parallel Execution**: xUnit runs tests in parallel. If your tests are not isolated, it could lead to unexpected behavior.
 2. **Database Clean-Up**: You may want to clean up or reset the database state before running each test. Helpers are explained here: [Cleaning up database](/schema/cleaning).
-
-Feel fre

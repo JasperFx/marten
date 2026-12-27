@@ -1,7 +1,11 @@
+---
+description: "Run Marten projections in the background with the async daemon: setup, settings, error handling and monitoring."
+---
+
 # Async Projections Daemon
 
-The *Async Daemon* is the nickname for Marten's built in asynchronous projection processing engine. The current async daemon from Marten V4 on requires no other infrastructure
-besides Postgresql and Marten itself. The daemon itself runs inside an [IHostedService](https://docs.microsoft.com/en-us/aspnet/core/fundamentals/host/hosted-services?view=aspnetcore-5.0&tabs=visual-studio) implementation in your application. The **daemon is disabled by default**.
+The *Async Daemon* is the nickname for Marten's built in asynchronous projection processing engine. The async daemon requires no other infrastructure
+besides Postgresql and Marten itself. The daemon itself runs inside an [IHostedService](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/host/hosted-services) implementation in your application. The **daemon is disabled by default**.
 
 The *Async Daemon* will process events **in order** through all projections registered with an
 asynchronous lifecycle.
@@ -63,6 +67,8 @@ var host = await Host.CreateDefaultBuilder()
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/CommandLineRunner/AsyncDaemonBootstrappingSamples.cs#L88-L106' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_bootstrap_daemon_hotcold' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+Two articles go deeper on running the daemon in production: [Never Skip an Event: Hardening Marten's High Water Detection](https://jasperfx.net/news/never-skip-an-event-marten-high-water-detection), on how the daemon avoids passing over in-flight transactions, and [Managed Projection Distribution with the Critter Stack](https://jasperfx.net/news/managed-projection-distribution), on spreading projections over a cluster with Wolverine.
 
 ## How the Daemon Works
 
@@ -655,6 +661,7 @@ opts.Projections.SlowPollingTime = 1.Seconds();
 opts.Projections.StaleSequenceThreshold = 3.Seconds();
 opts.Projections.UseTransactionEvidenceForGapSkipping = true;
 opts.Projections.HealthCheckPollingTime = 5.Seconds();
+opts.Projections.ShardHeartbeatInterval = 10.Seconds();
 opts.Projections.HighWaterStalenessThreshold = 30.Seconds();
 opts.Projections.HighWaterProgressStallThreshold = 2.Minutes();
 
@@ -670,7 +677,7 @@ opts.Projections.Errors.ParkedTripMinimum = 20;
 opts.Projections.Errors.ParkedTripFraction = 0.5;
 opts.Projections.Errors.ParkedReplayBatchSize = 10;
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/DaemonDocsSamples.cs#L18-L41' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_async_daemon_settings_reference' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/DaemonDocsSamples.cs#L18-L42' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_async_daemon_settings_reference' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 | Setting | Default | What it does |
@@ -680,6 +687,7 @@ opts.Projections.Errors.ParkedReplayBatchSize = 10;
 | `StaleSequenceThreshold` | 3 seconds | How long a gap in the event sequence has to sit unfilled before the high water agent considers skipping it. See [Sequence Gaps and the High Water Mark](#sequence-gaps-and-the-high-water-mark). |
 | `UseTransactionEvidenceForGapSkipping` | `true` | Before skipping a stale gap, check PostgreSQL for a transaction that could still fill it, and hold while there is one. `false` goes back to skipping on time alone. |
 | `HealthCheckPollingTime` | 5 seconds | How often the high water agent's watchdog runs. The projection coordinator also starts a paused shard again once it has been paused for longer than this. |
+| `ShardHeartbeatInterval` | 10 seconds | How often each running shard publishes its state, picks up replay and discard requests for [parked identities](#parking-a-failing-identity) from other processes, and prunes what it keeps for parking. A shorter interval picks requests up sooner but queries for them more often. 10 seconds is also the maximum: zero, negative or longer values are refused. |
 | `HighWaterStalenessThreshold` | 30 seconds | How long the high water agent's poll loop can go without finishing a cycle before the watchdog restarts it. This measures the loop, not the mark, so a quiet store is never stale. |
 | `HighWaterProgressStallThreshold` | 2 minutes | How long the mark can stay still while there are committed events above it before the watchdog restarts the high water agent. A restart never moves the mark. `null` turns this off. |
 | `LeadershipPollingTime` | 5000 | Milliseconds between the projection coordinator's passes, in which it tries to take leadership locks and starts any shard that isn't running. |
@@ -956,7 +964,7 @@ public static async Task WorkWithOneDaemon(IProjectionDaemon daemon, Cancellatio
     }
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/DaemonDocsSamples.cs#L44-L90' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_async_daemon_runtime_controls' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/DaemonDocsSamples.cs#L45-L91' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_async_daemon_runtime_controls' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Testing Async Projections <Badge type="tip" text="7.0" />
@@ -1102,12 +1110,12 @@ public static async Task CorrectProgression(IDocumentStore store, CancellationTo
     await store.Advanced.TryCorrectProgressInDatabaseAsync("tenant1", token);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/DaemonDocsSamples.cs#L92-L109' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_async_daemon_correct_progress' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/DaemonDocsSamples.cs#L93-L110' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_async_daemon_correct_progress' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Command Line Support
 
-If you're using [Marten's command line support](/configuration/cli), you have the new `projections` command to help
+If you're using [Marten's command line support](/configuration/cli), you have the `projections` command to help
 manage the daemon at development or even deployment time.
 
 The command takes an action as its first argument: `run` (the default), `list`, `rebuild`, `parked` or `floor`.
@@ -1614,7 +1622,7 @@ else
     // and result.Shards says how far each shard got
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/read_your_writes.cs#L143-L163' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_read_your_writes' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/read_your_writes.cs#L114-L134' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_read_your_writes' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Some things to know:
@@ -1649,7 +1657,7 @@ var header = position.ToString();
 
 var back = EventStorePosition.Parse(header);
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/read_your_writes.cs#L313-L322' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_event_store_position_as_header' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/read_your_writes.cs#L183-L192' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_event_store_position_as_header' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Migrating a Projection from Inline to Async <Badge type="tip" text="7.35" />

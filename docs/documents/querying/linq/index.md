@@ -1,3 +1,7 @@
+---
+description: "The LINQ operators and query shapes that Marten supports against PostgreSQL documents."
+---
+
 # Querying Documents with Linq
 
 Marten has its own LINQ provider. It translates a subset of the standard
@@ -27,6 +31,8 @@ to use instead. Use `ToListAsync()`, `FirstAsync()`, `CountAsync()` and the othe
 [`ToAsyncEnumerable()`](/documents/querying/linq/async-enumerable) to stream the results. See the
 [migration guide](/migration-guide#synchronous-data-access-is-gone-in-10-0-0).
 :::
+
+[Smarter LINQ: Pushing More of Your Query Into PostgreSQL](https://jasperfx.net/news/smarter-marten-linq-postgresql) covers the kinds of `Where()` and `Select()` expressions that now run in PostgreSQL rather than in your application.
 
 ## What Marten Supports {#what-marten-supports}
 

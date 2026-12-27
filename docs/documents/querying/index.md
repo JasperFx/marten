@@ -1,3 +1,7 @@
+---
+description: "Query Marten documents by id, LINQ, SQL, compiled queries, batched queries and raw JSON."
+---
+
 # Querying Documents
 
 Marten provides a wide variety of support for querying and loading document data from the database:

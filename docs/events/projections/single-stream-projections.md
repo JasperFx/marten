@@ -1,3 +1,7 @@
+---
+description: "Build a document from the events of one stream with Marten's single stream projections and snapshots."
+---
+
 # Single Stream Projections and Snapshots
 
 ::: tip
