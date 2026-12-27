@@ -38,7 +38,7 @@ public class Bug_5175_composite_member_teardown: HostedStoreContext
                     // whose options used to stay empty.
                     projection.AddProjectionWithServices<Teardown5175ProductProjection>(ServiceLifetime.Scoped);
 
-                    // Path 4: a raw IProjection wrapped in CompositeIProjectionSource. It declares nothing
+                    // Path 4: a raw IProjection wrapped in JasperFx's CompositeProjectionSource. It declares nothing
                     // about its own storage, so the teardown rule is declared at registration.
                     projection.Add(new Teardown5175MetricProjection(),
                         options => options.DeleteViewTypeOnTeardown<Teardown5175Metric>());

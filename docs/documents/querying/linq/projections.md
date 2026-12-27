@@ -50,7 +50,7 @@ public async Task use_select_with_multiple_fields_to_other_type()
     });
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_clause_usage.cs#L213-L235' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_other_type_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_clause_usage.cs#L149-L171' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_other_type_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 When you wish to retrieve certain properties and transform them into an anonymous type:
@@ -76,7 +76,7 @@ public async Task use_select_to_transform_to_an_anonymous_type()
     names.Select(x => x.Name).ShouldHaveTheSameElementsAs("Bill", "Hank", "Sam", "Tom");
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_clause_usage.cs#L169-L188' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_anonymous_type_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_clause_usage.cs#L105-L124' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_anonymous_type_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Marten also allows you to run projection queries on deep (nested) properties:
@@ -98,7 +98,7 @@ public async Task transform_with_deep_properties()
     actual.ShouldHaveTheSameElementsAs(expected);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_clause_usage.cs#L327-L342' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_deep_properties_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_clause_usage.cs#L242-L257' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_deep_properties_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Server-Side JSON Projections <Badge type="tip" text="9.18" /> {#server-side-json-projections}
@@ -360,7 +360,7 @@ public async Task use_select_to_another_type_with_first()
         ?.Name.ShouldBe("Bill");
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_clause_usage.cs#L97-L113' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_get_first_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_clause_usage.cs#L53-L69' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_get_first_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## SelectMany() {#selectmany}
@@ -417,7 +417,7 @@ var results = (await query.Query<Target>()
     .Take(15)
     .ToListAsync());
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_many.cs#L385-L393' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using-select-many' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Acceptance/select_many.cs#L255-L263' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using-select-many' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `Include()`, `Stats()`, `Distinct()` and `CountAsync()` all work after a `SelectMany()`, including `Distinct()`
@@ -508,7 +508,7 @@ public async Task select_many_with_a_result_selector(IQuerySession session)
         select new { x.Id, Name = n }).ToListAsync();
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Bugs/SelectMany/Bug_6390_select_many_with_a_result_selector.cs#L105-L119' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_select_many_with_a_result_selector' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Bugs/SelectMany/Bug_6390_select_many_with_a_result_selector.cs#L103-L120' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_select_many_with_a_result_selector' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The result selector is translated like a [`Select()` after `SelectMany()`](#operators-after-selectmany), with the

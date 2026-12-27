@@ -1,5 +1,6 @@
 #nullable enable
 using JasperFx.Events.Fetching;
+using Marten.Internal.Sessions;
 
 namespace Marten.Events.Fetching;
 
@@ -11,14 +12,20 @@ namespace Marten.Events.Fetching;
 internal sealed class MartenAggregateWriteCacheSession: AggregateWriteCacheSession
 {
     private readonly EventGraph _events;
+    private readonly DocumentSessionBase _session;
 
-    public MartenAggregateWriteCacheSession(EventGraph events)
+    public MartenAggregateWriteCacheSession(EventGraph events, DocumentSessionBase session)
     {
         _events = events;
+        _session = session;
     }
 
     protected override void OnPublished(AggregateCacheKey key, object aggregate)
     {
         _events.NaturalKeyStreams.Register(key, aggregate);
+
+        // #6467: publishing is a hand-off, as in Polecat. The session gives up its own handle on the instance, so a
+        // FetchLatest after the save reads the database instead of folding onto the instance the cache now holds.
+        _session.EvictPublishedAggregate(key.DocumentType, aggregate);
     }
 }

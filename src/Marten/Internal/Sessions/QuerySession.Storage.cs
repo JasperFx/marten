@@ -87,6 +87,15 @@ public partial class QuerySession
         return provider.QueryOnly;
     }
 
+    /// <summary>
+    ///     #6473: for storage resolved without <see cref="selectStorage{T}" />, as the inline fetch plans resolve it. A
+    ///     nested <c>ForTenant()</c> session shares its root's identity-map entry for a tenancy-neutral document type
+    ///     (#4947), so the snapshot a save leaves in the root's map is the one every <c>ForTenant()</c> view reads.
+    /// </summary>
+    internal virtual void ShareTenantNeutralStateFor<T>(IDocumentStorage<T> storage) where T : notnull
+    {
+    }
+
     internal IDocumentStorage<T, TId> StorageFor<T, TId>() where T : notnull where TId : notnull
     {
         var storage = StorageFor<T>();

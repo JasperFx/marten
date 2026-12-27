@@ -10,6 +10,11 @@ DECLARE
     tmp_value jsonb;
 BEGIN
     tmp_value = retval #> src_path;
+    -- GH-6437: a source the document does not hold is SQL NULL here, and jsonb_set is strict, so
+    -- passing it on would null the whole document. Leave the document as it is instead.
+    IF tmp_value IS NULL THEN
+        RETURN retval;
+    END IF;
     retval = retval #- src_path;
     dst_path = src_path;
     dst_path[array_length(dst_path, 1)] = dst_name;

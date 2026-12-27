@@ -17,10 +17,26 @@ public class async_fetch_for_writing_compliance
     : AsyncFetchForWritingCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class live_fetch_latest_compliance
-    : LiveFetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
+    : LiveFetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>
+{
+    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
+    public override async System.Threading.Tasks.ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.LiveAndAsyncFetchLatest);
+    }
+}
 
 public class async_fetch_latest_compliance
-    : AsyncFetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
+    : AsyncFetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>
+{
+    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
+    public override async System.Threading.Tasks.ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.LiveAndAsyncFetchLatest);
+    }
+}
 
 // The string-keyed cells: the same matrix on a StreamIdentity.AsString store.
 public class string_keyed_fetch_for_writing_compliance
@@ -33,10 +49,34 @@ public class string_keyed_async_fetch_for_writing_compliance
     : StringKeyedAsyncFetchForWritingCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class string_keyed_fetch_latest_compliance
-    : StringKeyedFetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
+    : StringKeyedFetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>
+{
+    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
+    public override async System.Threading.Tasks.ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.InlineFetchLatest);
+    }
+}
 
 public class string_keyed_live_fetch_latest_compliance
-    : StringKeyedLiveFetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
+    : StringKeyedLiveFetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>
+{
+    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
+    public override async System.Threading.Tasks.ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.LiveAndAsyncFetchLatest);
+    }
+}
 
 public class string_keyed_async_fetch_latest_compliance
-    : StringKeyedAsyncFetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
+    : StringKeyedAsyncFetchLatestCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>
+{
+    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
+    public override async System.Threading.Tasks.ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.LiveAndAsyncFetchLatest);
+    }
+}

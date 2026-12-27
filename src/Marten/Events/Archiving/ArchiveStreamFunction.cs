@@ -238,7 +238,7 @@ $function$;
 
         foreach (var registration in _events.TagTypes)
         {
-            var table = $"{schema}.mt_event_tag_{registration.TableSuffix}";
+            var table = EventTagTable.QualifiedNameFor(schema, registration);
 
             // Aliased because both the tag table and mt_events carry tenant_id under conjoined tenancy,
             // and the subquery would otherwise resolve the outer predicate's column to the inner table.

@@ -262,3 +262,18 @@ public partial class HardDeletedStartAndStopProjection: SingleStreamProjection<H
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Aggregation/aggregate_stream_returns_null_if_the_aggregate_is_null_at_that_point_in_stream.cs#L143-L206' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_harddeletedstartandstopprojection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+## What Each ActionType Does {#action-types}
+
+`DetermineAction` and `DetermineActionAsync` return the updated document along with an `ActionType` that tells Marten what to do with it:
+
+| `ActionType` | What happens |
+| --- | --- |
+| `Store` | Stores the document |
+| `Nothing` | Leaves the stored document as it is |
+| `Delete` | Deletes the document. This is a soft delete if the document type is [soft-deleted](/documents/deletes), and it does not store other changes to the document |
+| `HardDelete` | Removes the row, even if the document type is soft-deleted |
+| `StoreThenSoftDelete` | Stores the document's last state, then soft deletes it |
+| `UnDeleteAndStore` | Clears the soft delete and stores the document |
+
+The last three are for soft-deleted document types.

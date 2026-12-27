@@ -164,36 +164,9 @@ public partial class daemon_progress_regressions: DaemonContext
 
     // jasperfx#1493: rehydrates_the_failure_on_the_read_side and a_healthy_shard_reports_no_failure read the failure
     // back through AllProjectionProgress only, so they moved to the shared ExtendedProgressionCompliance
-    // (the_failure_on_a_paused_shard_is_read_back_whole, a_healthy_shard_reports_no_failure). The facts above and below
-    // read the failure columns themselves, which stays with Marten.
-
-    [Fact(DisplayName = "DaemonTests.Bug_5048_shard_failure_progression_columns.never_inserts_a_row_and_never_touches_committed_progression")]
-    public async Task never_inserts_a_row_and_never_touches_committed_progression()
-    {
-        await seedProgressionRowAsync();
-        var database = (MartenDatabase)theStore.Storage.Database;
-
-        await database.WriteExtendedProgressionAsync([
-            paused(ShardFailureCategory.ApplyEvent, 7, "failure_telemetry_event"),
-            // A shard that has never committed progression has nowhere to record a reason: skipped
-            // silently, exactly like every other extended-progression write.
-            new ShardState("NoSuchProjection:All:98123456", 10)
-            {
-                Action = ShardAction.Paused, AgentStatus = "Paused", LastHeartbeat = DateTimeOffset.UtcNow
-            }
-        ], TestContext.Current.CancellationToken);
-
-        await using var session = theStore.QuerySession();
-        var rows = Convert.ToInt64(await (await session.GetConnectionAsync())
-            .CreateCommand($"select count(*) from {theStore.Events.DatabaseSchemaName}.mt_event_progression")
-            .ExecuteScalarAsync(TestContext.Current.CancellationToken));
-        rows.ShouldBe(1);
-
-        var sequence = Convert.ToInt64(await (await session.GetConnectionAsync())
-            .CreateCommand(
-                $"select last_seq_id from {theStore.Events.DatabaseSchemaName}.mt_event_progression where name = :name")
-            .With("name", TheShard)
-            .ExecuteScalarAsync(TestContext.Current.CancellationToken));
-        sequence.ShouldBe(10); // committed progress untouched
-    }
+    // (the_failure_on_a_paused_shard_is_read_back_whole, a_healthy_shard_reports_no_failure). #6412:
+    // never_inserts_a_row_and_never_touches_committed_progression went the same way, to
+    // never_inserts_a_row_and_never_touches_committed_progress, a_state_without_a_failure_still_creates_no_row and
+    // a_failure_never_moves_a_committed_position. The facts above read the failure columns themselves, which stays
+    // with Marten.
 }

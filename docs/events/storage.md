@@ -58,7 +58,8 @@ each one, so that two applications sharing an event store schema never disagree 
 | `mt_event_range_marks` | The ceilings and cursors of stored-event rewrites and backfills, so they can resume |
 | `mt_event_projection_rollouts` | The state of the projection versions that [wait for a release](/events/projections/rebuilding#deploying-a-new-version-without-starting-it) or are [built next to the prior version](/events/projections/rebuilding#keep-prior-version-pipeline). Always created, and empty for a store that uses neither |
 | `mt_projection_build_slots` | How the nodes divide the [building of new projection versions](/events/projections/rebuilding#building-without-getting-in-the-way) on a database server, and the limits that were set while the application runs |
-| `mt_parked_identities` | The identities an async projection has [parked](/events/projections/async-daemon#parking-a-failing-identity) after an apply error |
+| `mt_parked_identities` | The identities an async projection has [parked](/events/async-daemon/errors#parking-a-failing-identity) after an apply error |
+| `mt_rebuild_plan`, `mt_rebuild_queue` | The state of [per-identity projection rebuilds](/migration-guide#new-rebuild-plan-and-queue-tables) |
 | `mt_high_water_skips` | The sequence ranges the high water mark skipped over |
 | `mt_high_water_late_events` | Events that committed late, inside a range the high water mark had already skipped |
 
@@ -67,7 +68,7 @@ Others only exist when the configuration needs them:
 | Object | When it exists |
 | ------ | -------------- |
 | `mt_streams_identity` | `opts.Events.EnableStrictStreamIdentityEnforcement` is on |
-| Per-tenant `mt_events_sequence_*` sequences | `opts.Events.UseTenantPartitionedEvents` is on ([per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning)) |
+| Per-tenant `mt_events_sequence_*` sequences | `opts.Events.UseTenantPartitionedEvents` is on ([per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning)) |
 | `mt_event_tag_*` | One per registered [DCB](/events/dcb) tag type, unless `DcbStorageMode` is `HStore` |
 | `mt_dcb_tag_version` and `mt_dcb_tag_version_sequence` | At least one DCB tag type is registered |
 | The `hstore` extension | `DcbStorageMode` is `HStore` and at least one DCB tag type is registered |
@@ -153,9 +154,9 @@ with the same class name in different namespaces.
 ## Optional Indexes
 
 As of Marten 7.0, Marten is omitting indexes that aren't universally necessary, but
-you have the option to add some extra, pre-canned indexes. Right now the only option
-is to add a unique index back on the `id` column that would be useful for references to
-external systems like so:
+you have the option to add some extra, pre-canned indexes. One is an index for loading events by type, which
+[`EnableEventTypeIndex`](/events/optimizing) turns on. The other is a unique index on the `id` column, which is useful
+for references to external systems:
 
 <!-- snippet: sample_using_optional_event_store_indexes -->
 <a id='snippet-sample_using_optional_event_store_indexes'></a>

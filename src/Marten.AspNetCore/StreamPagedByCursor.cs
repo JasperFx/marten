@@ -1,8 +1,8 @@
 using System;
 using System.Linq;
 using System.Reflection;
-using System.Text;
 using System.Threading.Tasks;
+using JasperFx.Events.AspNetCore;
 using Marten.Linq.CursorPaging;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -38,8 +38,6 @@ public sealed class StreamPagedByCursor<T>: IResult, IEndpointMetadataProvider w
     /// addition to being included in the JSON envelope.
     /// </summary>
     public const string ContinuationHeaderName = "Marten-Continuation";
-
-    private static readonly byte[] ItemsPrefix = Encoding.UTF8.GetBytes("{\"items\":");
 
     private readonly IQueryable<T> _queryable;
     private readonly string? _cursor;
@@ -87,23 +85,10 @@ public sealed class StreamPagedByCursor<T>: IResult, IEndpointMetadataProvider w
         await using var page = await _queryable.ToUtf8JsonPageByCursorAsync(_cursor, _pageSize, httpContext.RequestAborted)
             .ConfigureAwait(false);
 
-        if (page.NextCursor != null)
-        {
-            httpContext.Response.Headers[ContinuationHeaderName] = page.NextCursor;
-        }
-
-        var suffix = Encoding.UTF8.GetBytes(page.NextCursor == null
-            ? ",\"nextCursor\":null}"
-            : ",\"nextCursor\":\"" + page.NextCursor + "\"}");
-
-        httpContext.Response.StatusCode = OnFoundStatus;
-        httpContext.Response.ContentType = ContentType;
-        httpContext.Response.ContentLength = ItemsPrefix.Length + page.ItemsUtf8.Length + suffix.Length;
-
-        var body = httpContext.Response.Body;
-        await body.WriteAsync(ItemsPrefix, httpContext.RequestAborted).ConfigureAwait(false);
-        await page.ItemsUtf8.CopyToAsync(body, httpContext.RequestAborted).ConfigureAwait(false);
-        await body.WriteAsync(suffix, httpContext.RequestAborted).ConfigureAwait(false);
+        // marten#6478: the envelope, the continuation header and the content length are written by the
+        // CursorPageEnvelope Marten shares with Polecat and Fisher, still under Marten's own header name
+        await CursorPageEnvelope.WriteAsync(httpContext, page.ItemsUtf8, page.NextCursor, ContinuationHeaderName,
+            OnFoundStatus, ContentType).ConfigureAwait(false);
     }
 
     /// <summary>

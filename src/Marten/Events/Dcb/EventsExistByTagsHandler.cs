@@ -34,118 +34,15 @@ internal class EventsExistByTagsHandler: IQueryHandler<bool>
             throw new ArgumentException("EventTagQuery must have at least one condition.");
         }
 
-        var schema = _store.Events.DatabaseSchemaName;
-
-        if (_store.Events.DcbStorageMode == DcbStorageMode.HStore)
-        {
-            builder.Append("select exists (select 1 from ");
-            builder.Append(schema);
-            builder.Append(".mt_events e where ");
-            HStoreDcbQueryFragment.AppendOrPredicate(builder, _store.Events, conditions, "e");
-
-            if (_store.Events.TenancyStyle == TenancyStyle.Conjoined)
-            {
-                builder.Append(" and e.tenant_id = ");
-                builder.AppendParameter(session.TenantId);
-            }
-
-            // #5677: archived events are excluded, as in every other event query
-            builder.Append(" and e.is_archived = false");
-            DcbBoundaryEventsSql.WriteNotSkipped(builder, _store.Events);
-
-            builder.Append(" limit 1)");
-            return;
-        }
-
-        var distinctTagTypes = conditions.Select(c => c.TagType).Distinct().ToList();
-
+        // #6487: the same where clause as FetchForWritingByTags and the #6035 recount, so "do any events match"
+        // asks about exactly the events a tag read returns. The tag table branch used to inner join the table of
+        // every tag type the query named and apply the conditions with `or` above the joins, so an event without a
+        // row in one of those tables was gone before the `or`: a query over two tag types found only the events
+        // carrying both. Each condition is now its own probe, combined on seq_id (#5897).
         builder.Append("select exists (select 1 from ");
-
-        var first = true;
-        for (var i = 0; i < distinctTagTypes.Count; i++)
-        {
-            var tagType = distinctTagTypes[i];
-            var registration = _store.Events.FindTagType(tagType)
-                               ?? throw new InvalidOperationException(
-                                   $"Tag type '{tagType.Name}' is not registered. Call RegisterTagType<{tagType.Name}>() first.");
-
-            var alias = $"t{i}";
-            if (first)
-            {
-                builder.Append(schema);
-                builder.Append(".mt_event_tag_");
-                builder.Append(registration.TableSuffix);
-                builder.Append(" ");
-                builder.Append(alias);
-                first = false;
-            }
-            else
-            {
-                builder.Append(" inner join ");
-                builder.Append(schema);
-                builder.Append(".mt_event_tag_");
-                builder.Append(registration.TableSuffix);
-                builder.Append(" ");
-                builder.Append(alias);
-                builder.Append(" on t0.seq_id = ");
-                builder.Append(alias);
-                builder.Append(".seq_id");
-            }
-        }
-
-        // #5677: always join mt_events -- the tag tables only carry is_archived under archived-stream
-        // partitioning, and the archived restriction has to hold either way. Under conjoined tenancy
-        // seq_id is not unique across tenants, so the join matches tenant_id too.
-        builder.Append(" inner join ");
-        builder.Append(schema);
-        builder.Append(".mt_events e on t0.seq_id = e.seq_id");
-        if (_store.Events.TenancyStyle == TenancyStyle.Conjoined)
-        {
-            builder.Append(" and t0.tenant_id = e.tenant_id");
-        }
-
-        builder.Append(" where (");
-        for (var i = 0; i < conditions.Count; i++)
-        {
-            if (i > 0)
-            {
-                builder.Append(" or ");
-            }
-
-            var condition = conditions[i];
-            var tagIndex = distinctTagTypes.IndexOf(condition.TagType);
-            var alias = $"t{tagIndex}";
-
-            builder.Append("(");
-            builder.Append(alias);
-            builder.Append(".value = ");
-
-            var registration = _store.Events.FindTagType(condition.TagType)!;
-            var value = registration.ExtractValue(condition.TagValue);
-            builder.AppendParameter(value);
-
-            if (condition.EventType != null)
-            {
-                builder.Append(" and e.type = ");
-                var eventTypeName = _store.Events.EventMappingFor(condition.EventType).EventTypeName;
-                builder.AppendParameter(eventTypeName);
-            }
-
-            builder.Append(")");
-        }
-
-        builder.Append(")");
-
-        // Filter by tenant_id for conjoined tenancy
-        if (_store.Events.TenancyStyle == TenancyStyle.Conjoined)
-        {
-            builder.Append(" and t0.tenant_id = ");
-            builder.AppendParameter(session.TenantId);
-        }
-
-        builder.Append(" and e.is_archived = false");
-        DcbBoundaryEventsSql.WriteNotSkipped(builder, _store.Events);
-
+        builder.Append(_store.Events.DatabaseSchemaName);
+        builder.Append(".mt_events e");
+        DcbBoundaryEventsSql.WriteWhere(builder, _store.Events, _query, session.TenantId, null);
         builder.Append(" limit 1)");
     }
 
