@@ -275,7 +275,7 @@ var store = DocumentStore.For(options =>
 
 ## Unique Index per Tenant
 
-For tables which have been configured for [tenancy](/documents/multi-tenancy), index definitions may also be scoped per tenant.
+For tables which have been configured for [tenancy](/multi-tenancy/documents), index definitions may also be scoped per tenant.
 
 <!-- snippet: sample_per-tenant-unique-index -->
 <a id='snippet-sample_per-tenant-unique-index'></a>

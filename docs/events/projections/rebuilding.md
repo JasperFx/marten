@@ -319,7 +319,7 @@ public partial class ApiDocsOrderLineProjection: EventProjection
 <!-- endSnippet -->
 
 The first time the new version starts in a database (and, with
-[per-tenant event partitions](/events/multitenancy), for a tenant), Marten captures a mark: the persisted progress of
+[per-tenant event partitions](/multi-tenancy/events), for a tenant), Marten captures a mark: the persisted progress of
 the highest prior version of the same projection, or the new version's own progress when no prior version has any. The
 mark is stored in the `mt_event_range_marks` table under the key `backfill:{projection name}:{backfill name}`, with the
 projection named without its version. Every later start, on any node, uses the stored mark rather than capturing a new

@@ -73,7 +73,7 @@ public static async Task BulkAppendBasicExample(DocumentStore store)
 
 ## Multi-Tenancy
 
-When using [conjoined multi-tenancy](/events/multitenancy), use the tenant-specific overload:
+When using [conjoined multi-tenancy](/multi-tenancy/events), use the tenant-specific overload:
 
 <!-- snippet: sample_bulk_append_events_with_tenant -->
 <a id='snippet-sample_bulk_append_events_with_tenant'></a>
@@ -252,7 +252,7 @@ tenants.
 
 By default the streaming import assigns **new** `seq_id`s (drawn from the target's sequence, in arrival
 order). When migrating between stores in the *same system* — most importantly the
-[conjoined → per-tenant-partitioned migration](/events/multitenancy#migrating-an-existing-conjoined-store) —
+[conjoined → per-tenant-partitioned migration](/multi-tenancy/event-partitioning#migrating-an-existing-conjoined-store) —
 renumbering history is exactly wrong: progression rows, downstream warehouses, audit logs, and any external
 consumer that captured a sequence position would all be invalidated. For that case pass
 `BulkEventSequenceMode.PreserveSourceSequence`:

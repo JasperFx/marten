@@ -8,7 +8,7 @@ description: "Tune the Marten async daemon: connection limits, memory with many 
 
 Every running projection or subscription agent opens its own database session both to load pages of events and to
 commit each batch of projected documents plus its progression update. On a wide store — many projections, or
-[per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning) where the daemon runs one agent
+[per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning) where the daemon runs one agent
 per (projection × tenant) — an unbounded daemon can drive the connection pool's high-water mark toward the total
 agent count even though only a handful of loads or writes are ever active at the same instant.
 
@@ -34,7 +34,7 @@ by `MaxConcurrentRebuildsPerDatabase`, which derives its default from the Npgsql
 
 ## Bounding Daemon Memory with Per-Tenant Agents <Badge type="tip" text="9.58" /> {#bounding-daemon-memory-with-per-tenant-agents}
 
-With [per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning) the daemon runs one agent
+With [per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning) the daemon runs one agent
 per (projection × tenant). Each of those agents loads its own pages of events and builds its own batch of projected
 documents, so the memory the daemon holds grows with the number of tenant agents running on a node. With a few
 hundred tenant agents starting at once, typically when a projection is being rebuilt for every tenant, that can

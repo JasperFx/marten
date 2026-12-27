@@ -63,9 +63,9 @@ list of what you get.
 - A long list of LINQ correctness fixes around `Take()`/`Skip()`, `SelectMany()`, `OrderBy()`, computed `Select()`
   projections and array indexes. Several return different results than Marten 9 did; they are all listed below.
 - `store.Advanced.QueryAcrossAllDatabasesAsync()` runs one query against every database, and every tenant, of a
-  multi-database tenancy ([details](/configuration/multitenancy#querying-across-all-databases)).
+  multi-database tenancy ([details](/multi-tenancy/managing-databases#querying-across-all-databases)).
 - `opts.Storage.PartitionPerTenant(table)` partitions your own tables by tenant, the same way Marten-managed tenant
-  partitioning does for document tables ([details](/documents/multi-tenancy#partitioning-your-own-tables-by-tenant)).
+  partitioning does for document tables ([details](/multi-tenancy/partitioning#partitioning-your-own-tables-by-tenant)).
 - New Guid ids sort the way PostgreSQL compares a `uuid`, so inserts go to the end of the index.
 - `DescribeIndexUsageAsync()` reports [which of a document type's indexes are used](/documents/indexing/#which-indexes-are-used),
   with their size, scans and writes.
@@ -415,14 +415,14 @@ A custom `ISessionFactory` that returned `LightweightSession(IsolationLevel.Seri
 #### Sessions are still `IDisposable`, but prefer `await using`
 
 Sessions keep `Dispose()`, so `using var session = store.LightweightSession();` still compiles and works. With
-[row level security](/documents/multi-tenancy#row-level-security) on, a synchronous `Dispose()` makes one synchronous
+[row level security](/multi-tenancy/row-level-security#row-level-security) on, a synchronous `Dispose()` makes one synchronous
 database call: it resets the tenant setting on a connection the session opened, before releasing that connection to
 the pool. It is the only synchronous database call a session makes when it is disposed. It is there so a stale tenant
 cannot outlive the session on a pooled connection when the connection string sets `No Reset On Close=true`. If the
 reset fails, `Dispose()` does not throw. Marten logs the failure and makes sure the connection is not returned to the
 pool as healthy. HiLo id blocks and the first resolution of a tenant from a synchronous session factory also still use
 synchronous I/O; see [below](#hilo-blocks-are-reserved-one-block-ahead) and
-[synchronous sessions and tenants](/configuration/multitenancy#synchronous-sessions-and-tenants-that-are-not-cached-yet).
+[synchronous sessions and tenants](/multi-tenancy/managing-databases#synchronous-sessions-and-tenants-that-are-not-cached-yet).
 
 A connection you supplied (`SessionOptions.ForTransaction()`) is yours, so a synchronous `Dispose()` leaves its tenant
 setting alone. `DisposeAsync()` resets it. Either way, `await using` is still the recommended way to dispose a
@@ -1096,7 +1096,7 @@ the store's command timeout, which is usually tuned for queries
 ([#6060](https://github.com/JasperFx/marten/issues/6060)). It only ever lengthens the timeout. Set it on the
 single-server tenancy (`ProvisioningCommandTimeout`), on `CreateDatabasesForTenants()`
 (`ProvisioningCommandTimeout(TimeSpan)`), and for extension installs on `opts.Advanced.Migrator`. See
-[provisioning timeouts](/configuration/multitenancy#provisioning-command-timeout).
+[provisioning timeouts](/multi-tenancy/database-per-tenant#provisioning-command-timeout).
 
 ### `MultiTenantedWithSingleServer()` has no default tenant <Badge type="warning" text="behavior change" /> {#single-server-has-no-default-tenant}
 
@@ -1125,7 +1125,7 @@ The read-only tenant lookups changed too ([#6245](https://github.com/JasperFx/ma
   find a tenant mapped with `InDatabaseNamed()` before that tenant has been used. They still never create a database:
   one this process hasn't built yet is found only if it already exists.
 - Each database's `TenantIds` lists its tenants, and the new `ISingleServerMultiTenancy.TenantsByDatabase()` lists them
-  without creating any database ([details](/configuration/multitenancy#single-server-tenants-by-database)).
+  without creating any database ([details](/multi-tenancy/database-per-tenant#single-server-tenants-by-database)).
 - `IsTenantStoredInCurrentDatabase()` and `session.ForTenant()` no longer create a database for a tenant id that isn't
   in the session's database.
 
@@ -1654,7 +1654,7 @@ The first schema apply under Marten 10 also releases `mt_events_sequence` from i
 the sequence along with it. Marten 10 creates the sequence without an owner.
 
 Archived-stream partitioning still cannot be combined with
-[per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning) (`UseTenantPartitionedEvents`),
+[per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning) (`UseTenantPartitionedEvents`),
 which partitions the same tables by tenant, and strict stream identity stays off under it unless you set it.
 
 ### Document metadata stays opt-in {#document-metadata-stays-opt-in}
@@ -1695,7 +1695,7 @@ set to; if that's a person's name or login and you have data-retention rules, de
 
 <!-- Jeremy to review -->
 `StartIndexesByTenantId` is off by default, as in Marten 9
-([details](/documents/multi-tenancy#make-all-documents-start-their-index-by-tenant-id)). The 10.0 alphas from alpha.2,
+([details](/multi-tenancy/documents#make-all-documents-start-their-index-by-tenant-id)). The 10.0 alphas from alpha.2,
 and 10.0.0-rc.1, turned it on for every conjoined (multi-tenanted) document. That was reverted in rc.2, because as a default it dropped and recreated
 every computed index on every conjoined table during the upgrade, blocking writes while each index was rebuilt
 ([#6144](https://github.com/JasperFx/marten/issues/6144)).
@@ -2710,7 +2710,7 @@ The scope of breaking changes is limited, but we highly encourage migrating from
 ### Other notable new features:
 
 - **[Added support for reusing Documents in the same async projection batch](/events/projections/event-projections.md#reusing-documents-in-the-same-batch).** By default, Marten does batch to handle multiple events for the projection in one update. When using `EventProjection` and updating data manually using `IDocumentOperations`, this may cause changes made for previous batch items not to be visible. Now you can opt-in for tracking documents by an identity within a batch using the `EnableDocumentTrackingByIdentity` async projection option. Read more in [related docs](/events/projections/event-projections.md#reusing-documents-in-the-same-batch).
-- **Enabled the possibility of applying projections with different Conjoined Tenancy scopes for projections.** Enabled global projection for events with a conjoined tenancy style. Read more in [multi-tenancy documentation](/documents/multi-tenancy.md)
+- **Enabled the possibility of applying projections with different Conjoined Tenancy scopes for projections.** Enabled global projection for events with a conjoined tenancy style. Read more in [multi-tenancy documentation](/multi-tenancy/documents)
 - **Added automatic retries when schema updates are running in parallel.** Marten locks the schema update using advisory locks. Previously when acquiring lock failed, then schema update also failed. Now it will be retried, which enables easier parallel automated tests and running schema migration during the startup for the containerized environment.
 
 ## Key Changes in 5.0.0
@@ -2724,7 +2724,7 @@ V5 was a much smaller release for Marten than V4, and should require much less e
 - Ability to [register multiple Marten document stores in one .Net IHost](/configuration/hostbuilder.html#ancillary-marten-stores)
 - The "pre-built code generation" feature had a new, easier to use option in V5 (retired in 9.0 — see [Runtime code generation removed](#runtime-code-generation-removed))
 - New ["Optimized Artifact Workflow"](/configuration/optimized_artifact_workflow) option
-- Some administrative or diagnostic methods that were previously on `IDocumentStore.Advanced` migrated to database specific access [as shown here](/configuration/multitenancy.html#administering-multiple-databases).
+- Some administrative or diagnostic methods that were previously on `IDocumentStore.Advanced` migrated to database specific access [as shown here](/multi-tenancy/managing-databases#administering-multiple-databases).
 
 ## Key Changes in 4.0.0
 

@@ -106,7 +106,7 @@ There are three ways to run the daemon:
    is that there is never more than one running system node for your application.
 1. *HotCold* -- the daemon uses a built in [leader election](https://en.wikipedia.org/wiki/Leader_election) function, an advisory lock,
    to **ensure that each projection is running on exactly one running process**. With a single database there is one lock per
-   projection shard. With [separate databases for multi-tenancy](/configuration/multitenancy) there is one lock per database,
+   projection shard. With [separate databases for multi-tenancy](/multi-tenancy/database-per-tenant) there is one lock per database,
    so whichever node holds it runs all of that database's projections (see [Projection Distribution](#projection-distribution)).
    HotCold is failover only. HotCold can do *some* load distribution through intentionally random assignment polling, but you cannot count on a "fair" distribution.
 1. *Wolverine-managed distribution* -- if you have more than one node, this is what we recommend. Wolverine spreads
@@ -200,7 +200,7 @@ holds no transaction to be seen.
 ## Projection Distribution
 
 With HotCold, Marten takes one leadership lock per projection (or, with
-[separate databases for multi-tenancy](/configuration/multitenancy), one per database, so that a node holds all of a
+[separate databases for multi-tenancy](/multi-tenancy/database-per-tenant), one per database, so that a node holds all of a
 database's projections and fewer connections). Whichever node grabs a lock first runs that work. Since every node
 races for every lock, the first node to start up usually ends up with all of it, and the others sit idle until it
 goes away. That is failover, not load distribution.

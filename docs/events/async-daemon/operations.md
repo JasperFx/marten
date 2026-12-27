@@ -275,7 +275,7 @@ the timeout when pages legitimately take longer than five seconds — a large `B
 code, heavy rebuild load, or a slow or contended database. A shard whose pages never finish inside the bound
 makes no forward progress across a restart loop: every attempt is cancelled and rolled back, and the next one
 starts from the same place. This is most visible shutting down a host with a large agent universe: a
-[database-per-tenant](/configuration/multitenancy) deployment with thousands of (projection × tenant) shards all
+[database-per-tenant](/multi-tenancy/database-per-tenant) deployment with thousands of (projection × tenant) shards all
 draining inside a Kubernetes termination grace window.
 
 ::: tip

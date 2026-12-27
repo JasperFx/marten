@@ -145,7 +145,6 @@ const config: UserConfig<DefaultTheme.Config> = {
             { text: 'JasperFx Commands in the Aspire Dashboard', link: '/configuration/aspire-commands' },
             { text: 'Optimized Development Workflow', link: '/configuration/optimized_artifact_workflow' },
             { text: 'Publishing with Native AOT', link: '/configuration/aot-publishing' },
-            { text: 'Multi-Tenancy with Database per Tenant', link: '/configuration/multitenancy' },
             { text: 'Environment Checks', link: '/configuration/environment-checks' },
             { text: 'Custom IoC Integration', link: '/configuration/ioc' },
           ]
@@ -202,7 +201,6 @@ const config: UserConfig<DefaultTheme.Config> = {
 
             { text: 'Execute custom SQL in session', link: '/documents/execute-custom-sql' },
             { text: 'Document Type Hierarchies', link: '/documents/hierarchies' },
-            { text: 'Multi-Tenanted Documents', link: '/documents/multi-tenancy' },
             { text: 'Initial Baseline Data', link: '/documents/initial-data' },
             { text: 'Optimistic Concurrency', link: '/documents/concurrency' },
             { text: 'Full Text Searching', link: '/documents/full-text' },
@@ -283,10 +281,6 @@ const config: UserConfig<DefaultTheme.Config> = {
               text: 'Event Versioning',
               link: '/events/versioning'
             },
-            {
-              text: 'Multi-Tenancy',
-              link: '/events/multitenancy'
-            },
             { text: 'Stream Compacting', link: '/events/compacting' },
             { text: 'Rewriting Stored Events', link: '/events/rewriting' },
             {
@@ -298,6 +292,21 @@ const config: UserConfig<DefaultTheme.Config> = {
               text: 'Aggregates, events and repositories',
               link: '/scenarios/aggregates-events-repositories'
             },
+          ]
+        },
+        {
+          text: 'Multi-Tenancy',
+          collapsed: true,
+          items: [
+            { text: 'Choosing a Strategy', link: '/multi-tenancy/' },
+            { text: 'Multi-Tenanted Documents', link: '/multi-tenancy/documents' },
+            { text: 'Partitioning Document Tables', link: '/multi-tenancy/partitioning' },
+            { text: 'Row Level Security', link: '/multi-tenancy/row-level-security' },
+            { text: 'Multi-Tenanted Events', link: '/multi-tenancy/events' },
+            { text: 'Per-Tenant Event Partitioning', link: '/multi-tenancy/event-partitioning' },
+            { text: 'Database per Tenant', link: '/multi-tenancy/database-per-tenant' },
+            { text: 'Sharded Database Pool', link: '/multi-tenancy/sharded' },
+            { text: 'Working with Many Databases', link: '/multi-tenancy/managing-databases' },
           ]
         },
         {

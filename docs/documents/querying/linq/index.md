@@ -58,7 +58,7 @@ projection: a `Select()` into an object that SQL can't build is completed on the
 | Raw SQL with `MatchesSql()` and `MatchesJsonPath()` | [Mixing Raw SQL with Linq](/documents/querying/linq/sql) |
 | Full-text search: `Search()`, `PlainTextSearch()`, `PhraseSearch()`, `WebStyleSearch()`, `NgramSearch()` | [Text Search](/documents/full-text#text-search) |
 | Soft-deleted documents: `MaybeDeleted()` and the other soft-delete filters | [Querying a Soft Deleted Document Type](/documents/deletes#querying-a-soft-deleted-document-type) |
-| Tenancy: `AnyTenant()` and `TenantIsOneOf()` | [Querying Multi-Tenanted Documents](/documents/multi-tenancy#querying-multi-tenanted-documents) |
+| Tenancy: `AnyTenant()` and `TenantIsOneOf()` | [Querying Multi-Tenanted Documents](/multi-tenancy/documents#querying-multi-tenanted-documents) |
 | C# 15 union members on .NET 11: `x.Payment.Value is Card`, `((Card)x.Payment.Value).Last4` | [Querying C# Union Members](/documents/querying/linq/unions) |
 
 ### Strings {#supported-strings}

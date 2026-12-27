@@ -48,11 +48,64 @@ const movedAnchors = {
       'testing-async-projections',
       'accessing-the-daemon-from-ihost'
     ]
+  },
+  '/multi-tenancy/database-per-tenant': {
+    '/multi-tenancy/': [
+      'tenant-id-case-sensitivity'
+    ],
+    '/multi-tenancy/sharded': [
+      'sharded-multi-tenancy-with-database-pooling',
+      'configuration',
+      'tenant-assignment-strategies',
+      'hash-assignment-default',
+      'smallest-database-assignment',
+      'explicit-assignment',
+      'custom-strategy',
+      'database-registry-tables',
+      'admin-api',
+      'adding-tenants',
+      'managing-the-database-pool',
+      'implicit-assignment',
+      'assigned-shard-not-found',
+      'async-daemon-support'
+    ],
+    '/multi-tenancy/managing-databases': [
+      'synchronous-sessions-and-tenants-that-are-not-cached-yet',
+      'dynamically-applying-changes-to-tenants-databases',
+      'administering-multiple-databases',
+      'querying-across-all-databases'
+    ]
+  },
+  '/multi-tenancy/documents': {
+    '/multi-tenancy/partitioning': [
+      'partitioning-by-tenant',
+      'marten-managed-table-partitioning-by-tenant',
+      'partitioning-your-own-tables-by-tenant'
+    ],
+    '/multi-tenancy/row-level-security': [
+      'row-level-security',
+      'enable-for-the-whole-store',
+      'per-document-overrides',
+      'reconfiguring-and-rolling-back',
+      'limitations'
+    ]
+  },
+  '/multi-tenancy/events': {
+    '/multi-tenancy/event-partitioning': [
+      'per-tenant-event-partitioning',
+      'what-you-get-automatically',
+      'constraints',
+      'registering-tenants',
+      'global-projections',
+      'dropping-tenants',
+      'removing-tenants-at-runtime',
+      'migrating-an-existing-conjoined-store'
+    ]
   }
 }
 
 export function followMovedAnchor(location) {
-  const pages = movedAnchors[location.pathname.replace(/index\.html$/, '')]
+  const pages = movedAnchors[location.pathname.replace(/(index)?\.html$/, '')]
   const anchor = decodeURIComponent(location.hash.slice(1))
   if (!pages || !anchor) return
 

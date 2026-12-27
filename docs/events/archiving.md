@@ -187,7 +187,7 @@ growing with your whole history, which is the point of archiving those streams. 
 archives a stream, leave it off. You would pay its cost on every write and get nothing back.
 :::
 
-It cannot be combined with [per-tenant event partitioning](/events/multitenancy.html#per-tenant-event-partitioning),
+It cannot be combined with [per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning),
 which partitions the same tables by tenant instead. To turn it on:
 
 <!-- snippet: sample_turn_on_stream_archival_partitioning -->
