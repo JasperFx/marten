@@ -7,6 +7,16 @@ Marten can track causation, correlation, user names, and key/value headers on ev
 you turn on the ones you want. The columns are always created, so turning one on later needs no new column, though
 under the `Quick` append modes it does replace the `mt_quick_append_events` function.
 
+::: warning Stores that share an event schema <Badge type="tip" text="10.8" />
+`mt_quick_append_events` is built from these settings and from `Events.AppendMode` (and the stream identity, tenancy and
+DCB tag types). Two stores that share an event schema with different settings replace each other's form of the function
+on every migration, and the store whose form was replaced fails every append until it migrates again. Stores that share
+an event schema must use the same metadata settings and append mode. Since 10.8 a store logs a warning when it is built
+if another store in the same process already uses its database and event schema with settings that build a different
+function, and an append that finds the function in another form fails with a message that says so. Give each store its
+own schema if they need different settings.
+:::
+
 ::: tip Why turn them on
 The correlation and causation ids are what tie an event back to the message or request that caused it. With them on,
 [CritterWatch](https://critterwatch.jasperfx.net) can filter events by correlation id, causation id and user name in its
@@ -105,6 +115,8 @@ events.ShouldAllBe(e => e.CausationId == "The Cause");
  To utilize metadata within Projections, see [Using Event Metadata in Aggregates](/events/projections/aggregate-projections#using-event-metadata).
 :::
 
+To follow the same correlation, causation and user metadata from a Wolverine message through to the events it writes, see [Metadata All the Way Down: Correlation, Causation, and Headers Across Wolverine, Marten, and Polecat](https://jasperfx.net/news/event-and-message-metadata-in-the-critter-stack).
+
 ## Overriding Metadata <Badge type="tip" text="8.4" />
 
 It's now possible to override some of the metadata on individual events at the point
@@ -118,8 +130,8 @@ where you append new events. At this point you can override:
    to pull them from any active Open Telemetry span.
 4. Header data, but any header value set on the session with the same key overwrites the individual header (for now)
 
-Do note that if you want to potentially overwrite the timestamp of events _and_ you want to use the "QuickAppend" option
-for faster appending, you'll need this configuration:
+Overwriting the timestamp of events works with the default append mode, `QuickWithServerTimestamps`, and with `Rich`. It
+does not work with plain `Quick`. If your store sets `Quick`, change it to:
 
 <!-- snippet: sample_setting_quick_with_server_timestamps -->
 <a id='snippet-sample_setting_quick_with_server_timestamps'></a>
@@ -136,7 +148,7 @@ builder.Services.AddMarten(opts =>
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/MetadataExamples.cs#L79-L90' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_setting_quick_with_server_timestamps' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-The setting above is important because the `QuickAppend` normally takes the timestamp from the
+The setting above is important because plain `Quick` takes the timestamp from the
 database server time at the point of inserting database rows. The `QuickWithServerTimestamps` option changes Marten's
 event appending process to take the timestamp data from the application server's `TimeProvider` registered with Marten
 by default, or explicitly overridden data on `IEvent` wrappers.

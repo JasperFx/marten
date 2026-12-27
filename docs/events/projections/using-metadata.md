@@ -141,7 +141,7 @@ As of Marten 7.33, this mechanism executes for every single event in the current
 At any point in an `Apply()` or `Create()` or `ShouldDelete()` method, you can take in either the generic `IEvent` wrapper
 or the specific `IEvent<T>` wrapper type for the specific event. _Sometimes_ though, you may want to automatically tag your
 aggregated document with metadata from applied events. _If_ you are using
-either `SingleStreamProjection<T>` or `MultiStreamProjection<TDoc, TId>` as the base class for a projection, you can
+either `SingleStreamProjection<TDoc, TId>` or `MultiStreamProjection<TDoc, TId>` as the base class for a projection, you can
 override the `ApplyMetadata(T aggregate, IEvent lastEvent)` method in your projection to manually map event metadata to
 your aggregate in any way you wish.
 
@@ -200,7 +200,7 @@ public partial class ItemProjection: SingleStreamProjection<Item, Guid>
     }
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Aggregation/using_apply_metadata.cs#L188-L240' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_applymetadata' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Aggregation/using_apply_metadata.cs#L185-L237' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_applymetadata' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 And the same projection in usage in a unit test to see how it's all put together:
@@ -217,9 +217,6 @@ public async Task apply_metadata()
 
         // THIS IS NECESSARY FOR THIS SAMPLE!
         opts.Events.MetadataConfig.HeadersEnabled = true;
-
-        // Inline projection + auto Version tracking requires Rich mode.
-        opts.Events.AppendMode = EventAppendMode.Rich;
     });
 
     // Setting a header value on the session, which will get tagged on each
@@ -239,5 +236,5 @@ public async Task apply_metadata()
     item.Version.ShouldBe(4);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Aggregation/using_apply_metadata.cs#L18-L49' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_apply_metadata' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Aggregation/using_apply_metadata.cs#L18-L46' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_apply_metadata' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->

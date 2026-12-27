@@ -93,7 +93,9 @@ public class RoomLog
 /// <summary>
 ///     jasperfx#1420: Marten's <see cref="SingleTagProjection{TDoc,TTag,TId}" />, <c>[AggregateByTag]</c> documents and
 ///     <c>Advanced.RebuildSingleTagAsync&lt;T&gt;</c>, beyond the shared <c>SingleTagProjectionCompliance</c> suite: a
-///     projection subclass, the struct-tag identity, the asynchronous paths and the refusals.
+///     projection subclass, the struct-tag identity, the documentation samples and the refusals. Since jasperfx#1527 an
+///     <c>[AggregateByTag]</c> document as a composite member and the rebuild of an async projection with no daemon are
+///     facts of the shared suite.
 /// </summary>
 public class single_tag_projections: OneOffConfigurationsContext
 {
@@ -222,24 +224,6 @@ public class single_tag_projections: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task an_aggregate_by_tag_document_in_a_composite()
-    {
-        StoreOptions(opts =>
-        {
-            registerTags(opts);
-            opts.Projections.CompositeProjectionFor("rooms", composite => composite.Snapshot<Housekeeping>());
-        });
-
-        await seedAsync();
-
-        using var daemon = await theStore.BuildProjectionDaemonAsync();
-        await daemon.StartAllAsync();
-        await theStore.WaitForNonStaleProjectionDataAsync(Generous);
-
-        (await loadAsync<Housekeeping>(101)).ShouldNotBeNull().Cleanings.ShouldBe(2);
-    }
-
-    [Fact]
     public async Task a_single_tag_projection_and_an_aggregate_by_tag_document_in_one_composite()
     {
         StoreOptions(opts =>
@@ -316,45 +300,6 @@ public class single_tag_projections: OneOffConfigurationsContext
 
         await theStore.Advanced.RebuildSingleTagAsync<Room>(102);
         (await loadAsync<Room>(102)).ShouldNotBeNull().Nights.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task rebuilding_an_async_projection_with_no_daemon_folds_up_to_the_committed_position()
-    {
-        StoreOptions(opts =>
-        {
-            registerTags(opts);
-            opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Async);
-        });
-
-        await seedAsync();
-
-        using (var daemon = await theStore.BuildProjectionDaemonAsync())
-        {
-            await daemon.StartAllAsync();
-            await theStore.WaitForNonStaleProjectionDataAsync(Generous);
-            await daemon.StopAllAsync();
-        }
-
-        // After the shard's committed position: the daemon applies this when it next runs
-        await appendAsync(new RoomBooked(10), 101);
-        await corruptAsync(new Room { Id = 101, Nights = 99, Cleanings = 99 });
-
-        await theStore.Advanced.RebuildSingleTagAsync<Room>(new RoomNumber(101));
-
-        var room = (await loadAsync<Room>(101)).ShouldNotBeNull();
-        room.Nights.ShouldBe(3);
-        room.Cleanings.ShouldBe(2);
-
-        // And the daemon picks up from there without applying anything twice
-        using (var daemon = await theStore.BuildProjectionDaemonAsync())
-        {
-            await daemon.StartAllAsync();
-            await theStore.WaitForNonStaleProjectionDataAsync(Generous);
-            await daemon.StopAllAsync();
-        }
-
-        (await loadAsync<Room>(101)).ShouldNotBeNull().Nights.ShouldBe(13);
     }
 
     [Fact]

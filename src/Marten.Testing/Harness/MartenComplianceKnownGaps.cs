@@ -11,6 +11,44 @@ namespace Marten.Testing.Harness;
 /// </summary>
 public static class MartenComplianceKnownGaps
 {
+    private const string ProjectLatestFoldsInPlace =
+        "found adopting JasperFx 3.39 (marten#6477): ProjectLatest folds the pending events onto the instance FetchForReading returned, which for a mutable aggregate is the write handle's aggregate or the identity map's tracked document";
+
+    private const string ReadsFeedEachOther =
+        "found adopting JasperFx 3.39 (marten#6477): on a Live or Async aggregate FetchLatest answers differently after a ProjectLatest in the same session";
+
+    private const string InlineCommitTraceVersion =
+        "found adopting JasperFx 3.39 (marten#6477): on an Inline aggregate, ProjectLatestForCommit called again after another writer's commit hands back that writer's event with version 0";
+
+    /// <summary>
+    ///     jasperfx#1525 / jasperfx#1524 facts of the Inline FetchLatest cells that Marten fails.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> InlineFetchLatest = new Dictionary<string, string>
+    {
+        ["project_latest_applies_the_appended_event_once"] = ProjectLatestFoldsInPlace,
+        ["project_latest_in_an_identity_session_does_not_fold_onto_the_tracked_document"] = ProjectLatestFoldsInPlace,
+        ["project_latest_for_commit_called_again_after_the_expected_version_changed_lets_the_commit_through"] =
+            InlineCommitTraceVersion
+    };
+
+    /// <summary>
+    ///     jasperfx#1525 facts of the Live and Async FetchLatest cells that Marten fails.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> LiveAndAsyncFetchLatest = new Dictionary<string, string>
+    {
+        ["project_latest_applies_the_appended_event_once"] = ProjectLatestFoldsInPlace,
+        ["project_latest_after_fetch_latest_applies_the_appended_event_once"] = ReadsFeedEachOther
+    };
+
+    /// <summary>
+    ///     jasperfx#1502 facts of DocumentConjoinedTenancyCompliance that Marten fails.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> DocumentTenantViews = new Dictionary<string, string>
+    {
+        ["each_tenant_view_keeps_its_own_identity_map"] =
+            "found adopting JasperFx 3.39 (marten#6477): the fact stores a second instance of a document a tenant view's identity map already holds, which Marten's identity map refuses on purpose (Store the instance the session handed you, or Eject)"
+    };
+
     /// <summary>
     ///     Skips the running fact if its method name is a key of <paramref name="gaps" />; the value names the issue.
     /// </summary>

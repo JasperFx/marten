@@ -7,6 +7,8 @@ command line parser (which you are if you're using Marten's [command line toolin
 any registered `IHealthCheck`. There is nothing to add for Marten: each store registers itself as a JasperFx system part,
 and its databases are the resources that `check-env` checks.
 
+To register checks of your own, see [Environment Checks](https://shared-libs.jasperfx.net/cli/environment-checks) in the shared JasperFx documentation.
+
 ## Asserting the database on startup
 
 Separately from `check-env`, `AddMarten().AssertDatabaseMatchesConfigurationOnStartup()` asserts that every database of

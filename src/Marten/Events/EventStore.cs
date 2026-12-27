@@ -65,6 +65,10 @@ internal partial class EventStore: QueryEventStore, IEventStoreOperations
 
         var isConjoined = _store.Events.TenancyStyle == TenancyStyle.Conjoined;
 
+        // #6497: the tenant of this event store, which is the scope's under ForTenant(), taken now. The session that
+        // saves is the parent's, so its tenant is the wrong one for a scope's events and tag versions.
+        var tenantId = _tenant.TenantId;
+
         if (_store.Events.DcbStorageMode == DcbStorageMode.HStore)
         {
             var stringValue = value?.ToString()
@@ -72,11 +76,11 @@ internal partial class EventStore: QueryEventStore, IEventStoreOperations
                                   $"Tag value for '{tagType.Name}' is null after extraction.");
             _session.QueueOperation(new AssignTagWhereHstoreOperation(
                 _store.Events, registration.TableSuffix, stringValue, TagValueStringifier.Stringify(value!),
-                whereFragment, isConjoined));
+                whereFragment, isConjoined, tenantId));
             return;
         }
 
-        var op = new AssignTagWhereOperation(_store.Events, registration, value, whereFragment, isConjoined);
+        var op = new AssignTagWhereOperation(_store.Events, registration, value, whereFragment, isConjoined, tenantId);
         _session.QueueOperation(op);
     }
 

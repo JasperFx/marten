@@ -60,6 +60,11 @@ internal partial class FetchInlinedPlan<TDoc, TId>: IAggregateFetchPlan<TDoc, TI
         if (((IMartenSession)session).Options.Events.UseIdentityMapForAggregates)
         {
             storage = ((IMartenSession)session).Options.ResolveCorrectedDocumentStorage<TDoc, TId>(DocumentTracking.IdentityOnly);
+
+            // #6473: this storage did not come through the session's selectStorage, so a ForTenant() session has to
+            // be pointed at its root's entry for a tenancy-neutral aggregate here, before the load fills its own
+            session.ShareTenantNeutralStateFor(storage);
+
             // Opt into the identity map mechanics for this aggregate type just in case
             // you're using a lightweight session
             session.UseIdentityMapFor<TDoc>();

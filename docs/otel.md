@@ -1,3 +1,7 @@
+---
+description: "Export Open Telemetry traces and metrics from Marten."
+---
+
 # Open Telemetry and Metrics <Badge type="tip" text="7.10" />
 
 Marten has built in support for emitting [Open Telemetry](https://opentelemetry.io/) spans and events, as well as for exporting metrics
@@ -203,7 +207,7 @@ allocates nothing on the heap either.
 
 ## Async Daemon Metrics and Spans
 
-See [Open Telemetry and Metrics within the Async Daemon documentation](/events/projections/async-daemon.html#open-telemetry-and-metrics).
+See [Open Telemetry and Metrics within the Async Daemon documentation](/events/async-daemon/monitoring#open-telemetry-and-metrics).
 
 The daemon also has a counter named `marten.daemon.late_events`, with one count for each event that committed inside a
 sequence range the high water mark had already skipped. It is tagged with:
@@ -214,4 +218,4 @@ sequence range the high water mark had already skipped. It is tagged with:
 
 A healthy store never records one, so the counter is only created when the first late event is found. It needs
 `opts.Events.EnableAdvancedAsyncTracking`, which is on by default, and `RestoreV9Defaults()` does not turn it off. See
-[Events that commit late](/events/projections/async-daemon#events-that-commit-late).
+[Events that commit late](/events/async-daemon/high-water-mark#events-that-commit-late).

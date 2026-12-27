@@ -1,3 +1,7 @@
+---
+description: "Store, insert, update and bulk insert documents with Marten, and control how changes are saved in a unit of work."
+---
+
 # Storing Documents
 
 The primary function of Marten is to store and retrieve documents to a Postgresql database, so here's
@@ -88,7 +92,7 @@ using (var session = theStore.LightweightSession())
     await session.SaveChangesAsync();
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Writing/document_inserts.cs#L79-L87' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_sample-document-insertonly' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Writing/document_inserts.cs#L65-L73' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_sample-document-insertonly' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Marten's sessions also implement the single-document `Insert<T>(T)` and `Update<T>(T)` of JasperFx's store-agnostic
@@ -177,7 +181,7 @@ A few rules for an operation of your own:
 
 ## Bulk Loading
 
-Marten supports [Postgresql's COPY](http://www.postgresql.org/docs/9.4/static/sql-copy.html) functionality for very efficient insertion of documents like you might need for test data set up or data migrations. Marten calls this feature "Bulk Insert," and it's exposed off the `IDocumentStore` interface as shown below:
+Marten supports [Postgresql's COPY](https://www.postgresql.org/docs/current/sql-copy.html) functionality for very efficient insertion of documents like you might need for test data set up or data migrations. Marten calls this feature "Bulk Insert," and it's exposed off the `IDocumentStore` interface as shown below:
 
 <!-- snippet: sample_using_bulk_insert -->
 <a id='snippet-sample_using_bulk_insert'></a>
@@ -255,6 +259,12 @@ await store.BulkInsertDocumentsAsync(data, BulkInsertMode.OverwriteIfVersionMatc
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Writing/bulk_loading.cs#L331-L353' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_bulkinsertmode_usages' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+In `BulkInsertMode.InsertsOnly`, a document whose id is already stored fails the whole bulk insert with the same
+`DocumentAlreadyExistsException` that `Insert()` in a session raises <Badge type="tip" text="10.8" />, with
+Npgsql's `PostgresException` as its `InnerException`. Before 10.8 the raw `PostgresException` (SQLSTATE 23505) came
+out instead. The copy does not say which row failed, so the exception's `Id` is PostgreSQL's error detail when the
+connection includes it (`Include Error Detail=true`), and otherwise names the constraint.
+
 The bulk insert feature can also be used with multi-tenanted documents, but in that
 case you are limited to only loading documents to a single tenant at a time as
 shown below:
@@ -291,3 +301,9 @@ await store.BulkInsertDocumentsAsync(data, BulkInsertMode.OverwriteIfVersionMatc
 <!-- endSnippet -->
 
 See [the documentation on optimistic concurrency and document versioning](/documents/concurrency) for more information.
+
+For a numerically revisioned document, a bulk-written row that is new starts at revision 1, and a row that
+`OverwriteExisting` or `OverwriteIfVersionMatches` overwrites moves to its stored revision plus one, as a `Store()`
+without a revision does, so a revision never goes backwards. Earlier versions put every bulk-written row at
+revision 1 ([#6440](https://github.com/JasperFx/marten/issues/6440)). The revision member of the documents you
+passed in is not updated with the stored revision; load the documents again to read it.

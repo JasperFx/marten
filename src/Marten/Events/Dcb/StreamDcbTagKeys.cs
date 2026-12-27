@@ -69,10 +69,10 @@ internal static class StreamDcbTagKeys
 
         sql.Append("select distinct x.k, x.v, x.raw, x.type from (");
         sql.Append($"select '{suffix}' as k, {valueText} as v, t.value as raw, null::varchar as type ");
-        sql.Append($"from {schema}.mt_event_tag_{suffix} t join {schema}.mt_events e on {join} where ");
+        sql.Append($"from {EventTagTable.QualifiedNameFor(schema, suffix)} t join {schema}.mt_events e on {join} where ");
         streamEvents();
         sql.Append($" union all select '{suffix}:' || e.type, {valueText}, t.value, e.type ");
-        sql.Append($"from {schema}.mt_event_tag_{suffix} t join {schema}.mt_events e on {join} where ");
+        sql.Append($"from {EventTagTable.QualifiedNameFor(schema, suffix)} t join {schema}.mt_events e on {join} where ");
         streamEvents();
         sql.Append(") x");
     }

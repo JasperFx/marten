@@ -194,7 +194,7 @@ internal class FetchForWritingByTagsHandler<T>: IQueryHandler<IEventBoundary<T>>
 
         var lastSeenSequence = events.Count > 0 ? events.Max(e => e.Sequence) : 0;
 
-        var capturedVersions = buildEntries(capturedByKey, lastSeenSequence);
+        var capturedVersions = buildEntries(capturedByKey, lastSeenSequence, session.TenantId);
 
         T? aggregate = default;
         if (events.Count > 0)
@@ -248,7 +248,7 @@ internal class FetchForWritingByTagsHandler<T>: IQueryHandler<IEventBoundary<T>>
     }
 
     private IReadOnlyList<DcbTagVersionEntry> buildEntries(
-        Dictionary<(string, string), long> byKey, long lastSeenSequence)
+        Dictionary<(string, string), long> byKey, long lastSeenSequence, string tenantId)
     {
         var targets = _versionTargets!;
         var entries = new DcbTagVersionEntry[targets.Count];
@@ -259,8 +259,10 @@ internal class FetchForWritingByTagsHandler<T>: IQueryHandler<IEventBoundary<T>>
 
             // #5280: each row carries the query that captured it, so a merged assertion covering
             // several boundaries still reports the one that actually lost.
+            //
+            // #6484: and the tenant it was read for -- the version capture selected that tenant's rows
             entries[i] = new DcbTagVersionEntry(targets[i].TagTable, targets[i].TagValue, version,
-                _query, lastSeenSequence);
+                _query, lastSeenSequence, tenantId);
         }
 
         return entries;

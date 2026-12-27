@@ -39,7 +39,7 @@ public class QuestPatchTestProjection: IProjection
     }
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L1437-L1464' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_questpatchtestprojection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L1020-L1047' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_questpatchtestprojection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 And the custom projection can be registered in your Marten `DocumentStore` like this:
@@ -58,7 +58,7 @@ var store = DocumentStore.For(opts =>
     opts.Projections.Add(new QuestPatchTestProjection(), ProjectionLifecycle.Async);
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L1389-L1402' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_registering_custom_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L972-L985' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_registering_custom_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Naming the documents a custom projection writes
@@ -77,6 +77,19 @@ Name the documents at registration, as teardown targets:
 ```cs
 opts.Projections.Add(new CleaningScheduleProjection(), ProjectionLifecycle.Async, "CleaningSchedule",
     asyncConfiguration: x => x.DeleteViewTypeOnTeardown<CleaningSchedule>());
+```
+
+The projection can also name them itself, by implementing `IPublishesTypes` from `JasperFx.Events.Projections`. Marten
+reads it wherever the projection is registered, including as a member of a
+[composite projection](/events/projections/composite):
+
+```cs
+public class CleaningScheduleProjection : IProjection, IPublishesTypes
+{
+    public IEnumerable<Type> PublishedTypes() => [typeof(CleaningSchedule)];
+
+    // ApplyAsync() as before
+}
 ```
 
 A rebuild of the projection now deletes every `CleaningSchedule` first, and the store derives a `CleaningSchedule` View

@@ -37,7 +37,7 @@ namespace Marten.Testing.Harness;
 /// onto a Marten type, it would not compile.
 /// </para>
 /// </remarks>
-public class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
+public partial class MartenDocumentComplianceFixture: DocumentStorageComplianceFixture
 {
     private DocumentStore _store = null!;
 

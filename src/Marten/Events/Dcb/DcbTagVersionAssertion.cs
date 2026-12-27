@@ -28,12 +28,17 @@ namespace Marten.Events.Dcb;
 /// <param name="CapturedVersion">The version observed at fetch time. The save's <c>where version = $captured</c> is the optimistic check.</param>
 /// <param name="Query">The boundary query this row was captured for — carried per row rather than per assertion so a merged assertion can still name the boundary that failed. See #5280.</param>
 /// <param name="LastSeenSequence">The event sequence <paramref name="Query"/> had read up to, for the exception message.</param>
+/// <param name="TenantId">
+/// #6484: the tenant the boundary was read for. A boundary fetched through <c>ForTenant(...)</c> is checked by the
+/// parent session when it saves, so the row's tenant is carried rather than taken from the session.
+/// </param>
 internal readonly record struct DcbTagVersionEntry(
     string TagTable,
     string TagValue,
     long CapturedVersion,
     EventTagQuery Query,
-    long LastSeenSequence);
+    long LastSeenSequence,
+    string TenantId);
 
 /// <summary>
 /// #6035: what a boundary read when at least one of its tags had no <c>mt_dcb_tag_version</c> row (or a row
@@ -127,25 +132,28 @@ internal class DcbTagVersionAssertion: IStorageOperation
     private readonly IReadOnlyList<Row> _orderedRows;
     private readonly IReadOnlyList<DcbBoundaryRead> _reads;
 
-    private readonly record struct Row(string TagTable, string TagValue, DcbTagVersionEntry? Captured, bool Bump);
+    // #6484: a row is (tag_table, tag_value, tenant_id), the key of mt_dcb_tag_version. The tenant is the one the
+    // boundary was read for, or the one the appended events are stored under, never the saving session's.
+    private readonly record struct Row(string TagTable, string TagValue, string TenantId, DcbTagVersionEntry? Captured,
+        bool Bump);
 
     public DcbTagVersionAssertion(
         EventGraph events,
         IReadOnlyList<DcbTagVersionEntry> capturedEntries,
-        IReadOnlyList<(string TagTable, string TagValue)> bumps,
+        IReadOnlyList<DcbTagVersionBump> bumps,
         IReadOnlyList<DcbBoundaryRead>? reads = null)
     {
         _events = events;
         _reads = reads ?? [];
 
-        var rows = new Dictionary<(string, string), Row>(capturedEntries.Count + bumps.Count);
+        var rows = new Dictionary<(string, string, string), Row>(capturedEntries.Count + bumps.Count);
         for (var i = 0; i < capturedEntries.Count; i++)
         {
             var entry = capturedEntries[i];
-            var key = (entry.TagTable, entry.TagValue);
+            var key = (entry.TagTable, entry.TagValue, entry.TenantId);
             if (!rows.TryGetValue(key, out var existing))
             {
-                rows[key] = new Row(entry.TagTable, entry.TagValue, entry, false);
+                rows[key] = new Row(entry.TagTable, entry.TagValue, entry.TenantId, entry, false);
                 continue;
             }
 
@@ -162,12 +170,12 @@ internal class DcbTagVersionAssertion: IStorageOperation
             }
         }
 
-        foreach (var (tagTable, tagValue) in bumps)
+        foreach (var (tagTable, tagValue, tenantId) in bumps)
         {
-            var key = (tagTable, tagValue);
+            var key = (tagTable, tagValue, tenantId);
             rows[key] = rows.TryGetValue(key, out var existing)
                 ? existing with { Bump = true }
-                : new Row(tagTable, tagValue, null, true);
+                : new Row(tagTable, tagValue, tenantId, null, true);
         }
 
         // One deterministic order over everything the save locks -- this is what keeps two
@@ -175,21 +183,29 @@ internal class DcbTagVersionAssertion: IStorageOperation
         // PostprocessAsync both iterate it.
         var ordered = new Row[rows.Count];
         rows.Values.CopyTo(ordered, 0);
-        Array.Sort(ordered, static (a, b) => compareKeys(a.TagTable, a.TagValue, b.TagTable, b.TagValue));
+        Array.Sort(ordered,
+            static (a, b) => CompareKeys(a.TagTable, a.TagValue, a.TenantId, b.TagTable, b.TagValue, b.TenantId));
         _orderedRows = ordered;
     }
 
-    private static int compareKeys(string tableA, string valueA, string tableB, string valueB)
+    /// <summary>
+    /// The one order every save locks <c>mt_dcb_tag_version</c> rows in, shared with
+    /// <see cref="DcbTagVersionBumpOperation" /> so concurrent saves cannot lock overlapping rows in crossed orders.
+    /// </summary>
+    internal static int CompareKeys(string tableA, string valueA, string tenantA, string tableB, string valueB,
+        string tenantB)
     {
         var byTable = string.CompareOrdinal(tableA, tableB);
-        return byTable != 0 ? byTable : string.CompareOrdinal(valueA, valueB);
+        if (byTable != 0) return byTable;
+
+        var byValue = string.CompareOrdinal(valueA, valueB);
+        return byValue != 0 ? byValue : string.CompareOrdinal(tenantA, tenantB);
     }
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
         var table = $"{_events.DatabaseSchemaName}.{DcbTagVersionTable.TableName}";
         var nextVersion = DcbTagVersionTable.NextVersionSql(_events);
-        var tenantId = session.TenantId;
 
         for (var i = 0; i < _orderedRows.Count; i++)
         {
@@ -216,7 +232,7 @@ internal class DcbTagVersionAssertion: IStorageOperation
                 builder.Append(" and tag_value = ");
                 builder.AppendParameter(row.TagValue);
                 builder.Append(" and tenant_id = ");
-                builder.AppendParameter(tenantId);
+                builder.AppendParameter(row.TenantId);
                 builder.Append(" and version = ");
                 builder.AppendParameter(version);
                 builder.Append(" returning 1");
@@ -240,7 +256,7 @@ internal class DcbTagVersionAssertion: IStorageOperation
             builder.Append(", ");
             builder.AppendParameter(row.TagValue);
             builder.Append(", ");
-            builder.AppendParameter(tenantId);
+            builder.AppendParameter(row.TenantId);
             builder.Append(row.Bump ? $", {nextVersion}" : ", 0");
 
             // ON CONFLICT DO UPDATE references the existing row via the
@@ -276,7 +292,7 @@ internal class DcbTagVersionAssertion: IStorageOperation
     {
         if (Conflict is not { } conflict) return [];
 
-        var moved = new HashSet<(string, string)>(_movedRows);
+        var moved = new HashSet<(string, string, string)>(_movedRows);
         var scopeByEventType = _events.DcbConflictScope == DcbConflictScope.TagValueAndEventType;
         var conditions = new List<EventTagQueryCondition>();
 
@@ -294,7 +310,7 @@ internal class DcbTagVersionAssertion: IStorageOperation
                     _events.EventMappingFor(condition.EventType!).EventTypeName)
                 : registration.TableSuffix;
 
-            if (!moved.Contains((tagTable, tagValue))) continue;
+            if (!moved.Contains((tagTable, tagValue, conflict.TenantId))) continue;
 
             // Under the default DcbConflictScope.TagValue, an event of ANY type carrying the value moves its row,
             // so the event that broke the boundary is looked for without the condition's event type
@@ -312,10 +328,14 @@ internal class DcbTagVersionAssertion: IStorageOperation
     /// its event is visible. Returns null when there is nothing to add, and never throws: a failure here must not
     /// hide the conflict.
     /// </summary>
-    internal async Task<DcbConcurrencyException?> DescribeConflictAsync(IMartenDatabase database, string tenantId,
+    internal async Task<DcbConcurrencyException?> DescribeConflictAsync(IMartenDatabase database,
         CancellationToken token)
     {
         if (Conflict is not { } conflict) return null;
+
+        // #6484: the tenant the lost boundary was read for, which is not the saving session's when it was fetched
+        // through ForTenant(...)
+        var tenantId = conflict.TenantId;
 
         try
         {
@@ -375,7 +395,7 @@ internal class DcbTagVersionAssertion: IStorageOperation
     /// </summary>
     internal DcbTagVersionEntry? Conflict { get; private set; }
 
-    private readonly List<(string TagTable, string TagValue)> _movedRows = new();
+    private readonly List<(string TagTable, string TagValue, string TenantId)> _movedRows = new();
 
     public async Task PostprocessAsync(DbDataReader reader, IList<Exception> exceptions, CancellationToken token)
     {
@@ -406,7 +426,7 @@ internal class DcbTagVersionAssertion: IStorageOperation
 
                 // jasperfx#1316: every row that moved, not only the first, so the exception can name each tag of
                 // the boundary that moved ("the course moved, the student did not")
-                _movedRows.Add((_orderedRows[i].TagTable, _orderedRows[i].TagValue));
+                _movedRows.Add((_orderedRows[i].TagTable, _orderedRows[i].TagValue, _orderedRows[i].TenantId));
             }
         }
 

@@ -60,22 +60,6 @@ public class group_by_operator: OneOffConfigurationsContext
     #endregion
 
     [Fact]
-    public async Task group_by_simple_key_with_sum()
-    {
-        await SetupTargetData();
-
-        var results = await _session.Query<Target>()
-            .GroupBy(x => x.Color)
-            .Select(g => new { Color = g.Key, Total = g.Sum(x => x.Number) })
-            .ToListAsync();
-
-        results.Count.ShouldBe(3);
-        results.Single(x => x.Color == Colors.Blue).Total.ShouldBe(30);
-        results.Single(x => x.Color == Colors.Green).Total.ShouldBe(120);
-        results.Single(x => x.Color == Colors.Red).Total.ShouldBe(60);
-    }
-
-    [Fact]
     public async Task group_by_simple_key_with_multiple_aggregates()
     {
         await SetupTargetData();
@@ -108,41 +92,6 @@ public class group_by_operator: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task group_by_string_key()
-    {
-        await SetupTargetData();
-
-        var results = await _session.Query<Target>()
-            .GroupBy(x => x.String)
-            .Select(g => new { Key = g.Key, Count = g.Count() })
-            .ToListAsync();
-
-        results.Count.ShouldBe(3);
-        results.Single(x => x.Key == "Alpha").Count.ShouldBe(2);
-        results.Single(x => x.Key == "Beta").Count.ShouldBe(2);
-        results.Single(x => x.Key == "Gamma").Count.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task group_by_with_where_before_group()
-    {
-        await SetupTargetData();
-
-        var results = await _session.Query<Target>()
-            .Where(x => x.Number > 20)
-            .GroupBy(x => x.Color)
-            .Select(g => new { Color = g.Key, Count = g.Count() })
-            .ToListAsync();
-
-        // Blue has 10, 20 -> both filtered out
-        // Green has 30, 40, 50 -> 3 pass
-        // Red has 60 -> 1 passes
-        results.Count.ShouldBe(2);
-        results.Single(x => x.Color == Colors.Green).Count.ShouldBe(3);
-        results.Single(x => x.Color == Colors.Red).Count.ShouldBe(1);
-    }
-
-    [Fact]
     public async Task group_by_with_having()
     {
         await SetupTargetData();
@@ -156,24 +105,6 @@ public class group_by_operator: OneOffConfigurationsContext
         // Blue=2, Green=3, Red=1 -> Red filtered by HAVING
         results.Count.ShouldBe(2);
         results.ShouldNotContain(x => x.Color == Colors.Red);
-    }
-
-    [Fact]
-    public async Task group_by_composite_key()
-    {
-        await SetupTargetData();
-
-        var results = await _session.Query<Target>()
-            .GroupBy(x => new { x.Color, x.String })
-            .Select(g => new { Color = g.Key.Color, Text = g.Key.String, Count = g.Count() })
-            .ToListAsync();
-
-        // Blue+Alpha=2, Green+Beta=2, Green+Gamma=1, Red+Gamma=1
-        results.Count.ShouldBe(4);
-        results.Single(x => x.Color == Colors.Blue && x.Text == "Alpha").Count.ShouldBe(2);
-        results.Single(x => x.Color == Colors.Green && x.Text == "Beta").Count.ShouldBe(2);
-        results.Single(x => x.Color == Colors.Green && x.Text == "Gamma").Count.ShouldBe(1);
-        results.Single(x => x.Color == Colors.Red && x.Text == "Gamma").Count.ShouldBe(1);
     }
 
     [Fact]

@@ -1,9 +1,11 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using Marten.Events.Aggregation;
+using Marten.Events.Dcb;
 using Marten.Internal.Storage;
 using Marten.Storage;
 
@@ -16,10 +18,13 @@ internal class NestedTenantSession: DocumentSessionBase, ITenantOperations
     private readonly DocumentSessionBase _parent;
 
     internal NestedTenantSession(DocumentSessionBase parent, Tenant tenant): base((DocumentStore)parent.DocumentStore,
-        parent.SessionOptions, parent._connection, parent._workTracker, tenant)
+        parent.SessionOptions, parent.ConnectionLifetime, parent._workTracker, tenant)
     {
         Listeners.AddRange(parent.Listeners);
         _parent = parent;
+
+        // #6469: one connection, and one transaction, for the root session and every ForTenant() view of it
+        UseConnectionLifetimeOf(parent);
 
         // #4801 — Under conjoined tenancy the same id maps to a different document per
         // tenant, so tenant-blind identity/version state keyed only by id would return or
@@ -42,6 +47,20 @@ internal class NestedTenantSession: DocumentSessionBase, ITenantOperations
         _parent.AggregateWriteCache;
 
     internal override void OnAggregateCommitted(Action<IChangeSet> advance) => _parent.OnAggregateCommitted(advance);
+
+    // #6472: the root session owns the save, so it is the one that takes these out again when the commit fails
+    internal override void OnAggregateProjectedIntoIdentityMap(Action eject) =>
+        _parent.OnAggregateProjectedIntoIdentityMap(eject);
+
+    // #6473: under single-tenanted events the tenant id names nothing, so one stream's aggregate is the root's
+    internal override DocumentSessionBase AggregateIdentityMapSession =>
+        Options.Events.TenancyStyle == TenancyStyle.Single && ReferenceEquals(Database, _parent.Database)
+            ? _parent.AggregateIdentityMapSession
+            : this;
+
+    // #6484: the parent saves, so the parent queues the boundary check. The rows carry this session's tenant.
+    internal override void CaptureDcbBoundary(IReadOnlyList<DcbTagVersionEntry> rows, DcbBoundaryRead? read = null)
+        => _parent.CaptureDcbBoundary(rows, read);
 
     // #4801 — Eject from THIS nested session's own identity map (and any dirty tracker),
     // not the parent's. The map is no longer shared with the parent, so delegating the
@@ -90,6 +109,9 @@ internal class NestedTenantSession: DocumentSessionBase, ITenantOperations
         this.ShareTenantNeutralStateWith(_parent, storage);
         return storage;
     }
+
+    internal override void ShareTenantNeutralStateFor<T>(IDocumentStorage<T> storage) =>
+        this.ShareTenantNeutralStateWith(_parent, storage);
 
     public override void Dispose()
     {

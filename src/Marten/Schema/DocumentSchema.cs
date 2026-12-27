@@ -47,6 +47,13 @@ internal class DocumentSchema: IFeatureSchema
         // SystemFunctions is broader than just that family.
         yield return typeof(SystemFunctions);
         foreach (var referencedType in _mapping.ReferencedTypes()) yield return referencedType;
+
+        // #6454: a snapshot that takes its version from the matching stream reads mt_streams in its insert
+        // and upsert, so ensuring its storage has to ensure the event store's tables as well
+        if (_mapping.UseVersionFromMatchingStream)
+        {
+            yield return typeof(JasperFx.Events.IEvent);
+        }
     }
 
     public ISchemaObject[] Objects => toSchemaObjects().ToArray();

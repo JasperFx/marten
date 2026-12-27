@@ -27,7 +27,7 @@ with concurrency issues that may result from multiple transactions trying to sim
 ## "Rich" vs "Quick" Appends <Badge type="tip" text="7.25" />
 
 ::: tip
-Long story short, the new "Quick" model appears to provide much better performance and scalability.
+The default is `QuickWithServerTimestamps`. The "Quick" modes provide much better performance and scalability than "Rich".
 :::
 
 Before diving into starting new event streams or appending events to existing streams, just know that there are two different
@@ -65,7 +65,7 @@ a single stream projection document built `Inline`, but that's done on the serve
 The same caveat applies to pre-commit `IDocumentSessionListener.BeforeSaveChangesAsync` / `IChangeListener.BeforeCommitAsync` hooks: under `Quick` / `QuickWithServerTimestamps`, events surfaced via `session.PendingChanges.GetEvents()` from those hooks carry `Sequence = 0` and `Version = 0` because assignment happens server-side during the INSERT that runs _after_ the hook returns. Listeners that forward events to downstream consumers keyed on those values (e.g. Wolverine's `UseFastEventForwarding = true` path) need `EventAppendMode.Rich` on the relevant store. See the listener docs at [Diagnostics — Listening for Document Store Events](../diagnostics.md#listening-for-document-store-events) for the matching note.
 :::
 
-The newer `Quick` mode eschews version and sequence metadata in favor of performing the event append and stream creation
+The `Quick` mode eschews version and sequence metadata in favor of performing the event append and stream creation
 operations with minimal overhead. The improved performance comes at the cost of not having the `IEvent.Version` and `IEvent.Sequence`
 information available at the time that inline projections are executed.
 
@@ -139,7 +139,7 @@ The remedy is in the exception message: `StartStream` needs a _new_ id, so to ad
 `Append()` (which starts the stream when it is missing) or `FetchForWriting()`, and make create commands idempotent on the stream id.
 
 ::: warning
-Under [per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning) (`opts.Events.UseTenantPartitionedEvents = true`), a duplicate `StartStream`
+Under [per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning) (`opts.Events.UseTenantPartitionedEvents = true`), a duplicate `StartStream`
 also throws `ExistingStreamIdCollisionException` <Badge type="tip" text="10.6" /> <Badge type="warning" text="behavior change" />.
 Before 10.6 it threw `EventStreamUnexpectedMaxEventIdException` there, because that path routes `StartStream` through the bulk
 `mt_quick_append_events` function with an expected version of 0, so an id that already exists failed the version assertion
@@ -169,8 +169,23 @@ session.Events.Append(id, joined, departed);
 
 await session.SaveChangesAsync();
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/end_to_end_event_capture_and_fetching_the_stream.cs#L471-L480' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_append-events' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/end_to_end_event_capture_and_fetching_the_stream.cs#L510-L519' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_append-events' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+### A collection is one event <Badge type="tip" text="10.8" />
+
+`Append()` and `StartStream()` take their events as `params object[]`, so a collection passed among them, as in
+`Append(id, first, theRest)` with `theRest` a `List<object>`, is stored as **one** event of type `List<object>` that no
+projection ever applies. Marten logs a warning the first time it sees event data of a collection type. To refuse such
+event data with an `ArgumentException` instead:
+
+```csharp
+opts.Events.RefuseCollectionsAsEventData = true;
+```
+
+A collection type you mean to store as an event is allowed either way once you register it with
+`opts.Events.AddEventType<T>()`. To append several events from a collection, pass them one by one, or pass the
+collection as an `IEnumerable<object>` to the overloads that take one.
 
 ## Mandatory Stream Types <Badge type="tip" text="7.30" /> {#mandatory-stream-types}
 
@@ -203,7 +218,7 @@ builder.Services.AddMarten(opts =>
     opts.Events.UseMandatoryStreamTypeDeclaration = true;
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/mandatory_stream_type_behavior.cs#L279-L292' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_usemandatorystreamtypedeclaration' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/mandatory_stream_type_behavior.cs#L285-L298' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_usemandatorystreamtypedeclaration' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 This causes a couple side effects that **force stricter usage of Marten**:
@@ -268,7 +283,7 @@ This may not be very effective as it only helps you detect changes between calli
 and `SaveChangesAsync()`.
 :::
 
-You can also use the new `AppendOptimistic()` method to do optimistic concurrency with the event
+You can also use the `AppendOptimistic()` method to do optimistic concurrency with the event
 stream version with an automatic stream version lookup like this:
 
 <!-- snippet: sample_append_optimistic_event -->
@@ -351,11 +366,23 @@ If another session holds the stream's lock and the command times out waiting for
 `JasperFx.Events.StreamLockedException`. In Marten 10 that type derives from `JasperFx.ConcurrencyException`, so a
 `catch (ConcurrencyException)` handles a lock timeout along with the other concurrency failures.
 
+## Saving Again After a Failed SaveChangesAsync
+
+When `SaveChangesAsync()` throws, the session keeps its pending streams and the operations you queued yourself, so you
+can call `SaveChangesAsync()` again on the same session. The failed save takes back everything it derived from the
+pending streams (the event inserts, the tag rows, the DCB consistency check and the inline projection writes), and the
+next save derives them again. Each event is stored once, in every append mode.
+
+The second save checks the same things the first one did. An append with an expected version fails again unless you
+fetch the stream for writing again first, and a DCB boundary that moved fails again with `DcbConcurrencyException`.
+The surest retry is still a new session that reads, decides and saves again, which is what a Wolverine message retry
+does.
+
 ## Tombstone Events
 
 It's an imperfect world, and sometimes transactions involving Marten events will fail in process. That historically caused issues with Marten's asynchronous projection support when there were "gaps"
-in the event store sequence due to failed transactions. Marten V4 introduced support for "tombstone" events where Marten tries to insert placeholder rows in the events table with the
-event sequence numbers that failed in a Marten transaction. This is done strictly to improve the functioning of the [async daemon](/events/projections/async-daemon) that looks for gaps in the event sequence to "know" how
+in the event store sequence due to failed transactions. To avoid that, Marten writes "tombstone" events: it tries to insert placeholder rows in the events table with the
+event sequence numbers that failed in a Marten transaction. This is done strictly to improve the functioning of the [async daemon](/events/async-daemon/) that looks for gaps in the event sequence to "know" how
 far it's safe to process asynchronous projections. If you see event rows in your database of type "tombstone", it's representative of failed transactions (maybe from optimistic concurrency violations,
 transient network issues, timeouts, etc.).
 

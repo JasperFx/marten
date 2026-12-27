@@ -1,4 +1,3 @@
-using FreightShipping.EventSourcedAggregate;
 using JasperFx;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
@@ -7,7 +6,11 @@ using Microsoft.Extensions.Hosting;
 using Wolverine;
 using Wolverine.Marten;
 
-namespace FreightShipping;
+namespace FreightShipping.DistributedShipping;
+
+// Inside the namespace, so that FreightShipment below is the event-sourced aggregate
+// and not the plain document of the same name from Part 1
+using FreightShipping.EventSourcedAggregate;
 
 public static class WolverineIntegration
 {
@@ -64,4 +67,7 @@ public static class ShipmentHandler
 }
 
 public record NotifyDispatchCenter(Guid ShipmentId, string Pickedup);
-public record PickupShipment(DateTime Timestamp);
+#region pickup-command
+// Wolverine finds the event stream through the FreightShipmentId member
+public record PickupShipment(Guid FreightShipmentId, DateTime Timestamp);
+#endregion pickup-command

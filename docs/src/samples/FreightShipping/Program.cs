@@ -2,6 +2,7 @@
 
 using System.Collections.Specialized;
 using FreightShipping;
+using FreightShipping.DistributedShipping;
 using FreightShipping.EventSourcedAggregate;
 
 using var cts = new CancellationTokenSource();

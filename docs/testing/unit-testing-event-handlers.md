@@ -257,7 +257,7 @@ stream.Events.Single().EventTypeName.ShouldBe("seats_taken");
 ```
 
 Reach for `JasperFx.Events.StubEventStream<T>` otherwise. It is the one that reads the same in every
-Critter Stack store, and Marten's subclass is expected to be marked obsolete on the next major.
+Critter Stack store.
 
 ::: tip
 The two types have the same name in different namespaces, so a test file with both

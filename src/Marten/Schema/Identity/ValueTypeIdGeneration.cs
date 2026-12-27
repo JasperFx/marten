@@ -81,7 +81,11 @@ public class ValueTypeIdGeneration: ValueTypeInfo, IIdGeneration, IStrongTypedId
             generation.OuterType, generation.SimpleType);
     }
 
-    public bool IsNumeric => false;
+    /// <summary>
+    ///     A strong-typed id around an int or a long is assigned from the HiLo sequence, so the store's
+    ///     schema needs mt_hilo and mt_get_next_hi for it (#6436).
+    /// </summary>
+    public bool IsNumeric => SimpleType == typeof(int) || SimpleType == typeof(long);
 
     public ISelectClause BuildSelectClause(string tableName)
     {
