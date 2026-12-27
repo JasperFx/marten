@@ -1593,6 +1593,12 @@ select count(*) from {Options.Events.DatabaseSchemaName}.mt_streams;
     public Uri DatabaseUri => Describe().DatabaseUri();
 
     /// <summary>
+    ///     #6420: with the port, unlike the <see cref="DatabaseUri" />, so that two servers on one host each have their own
+    ///     limit on building new projection versions
+    /// </summary>
+    public string ServerKey => Describe().ServerKey;
+
+    /// <summary>
     ///     *If* a projection daemon has been started for this database, this
     ///     is the ShardStateTracker for the running daemon. This is useful in testing
     ///     scenarios
