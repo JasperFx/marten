@@ -72,6 +72,7 @@ internal class UnitOfWork: ISessionWorkTracker
         _queuedDocuments?.Clear();
         Streams.Clear();
         _versionsPinnedForCommit.Clear();
+        ForgetSaveOperations();
     }
 
     public void PinVersionForCommit(StreamAction stream, long version)
@@ -100,8 +101,60 @@ internal class UnitOfWork: ISessionWorkTracker
         }
     }
 
+    /// <summary>
+    ///     #6491: the operations <c>SaveChangesAsync</c> queued for itself while it processed the pending streams, so
+    ///     a failed save can take them back out
+    /// </summary>
+    private List<Weasel.Storage.IStorageOperation>? _queuedBySave;
+
+    private bool _trackingSaveOperations;
+
+    /// <summary>
+    ///     #6491: from here until <see cref="StopTrackingSaveOperations" />, every queued operation is one the save
+    ///     derives from the pending streams: event appends, tag writes, the DCB check and inline projection writes.
+    /// </summary>
+    public void StartTrackingSaveOperations()
+    {
+        _queuedBySave = new List<Weasel.Storage.IStorageOperation>();
+        _trackingSaveOperations = true;
+    }
+
+    public void StopTrackingSaveOperations()
+    {
+        _trackingSaveOperations = false;
+    }
+
+    /// <summary>
+    ///     #6491: a save that failed takes out the operations it queued for itself, and keeps the streams and whatever
+    ///     the application queued. The next <c>SaveChangesAsync</c> on the session derives them from the streams
+    ///     again, so each is sent once. They used to go out next to the ones the failed save had left behind, which
+    ///     stored a plain append twice and made a started stream collide with itself.
+    /// </summary>
+    public void DiscardSaveOperations()
+    {
+        var queued = _queuedBySave;
+        ForgetSaveOperations();
+        if (queued == null || queued.Count == 0) return;
+
+        var discarded = new HashSet<Weasel.Storage.IStorageOperation>(queued, ReferenceEqualityComparer.Instance);
+        _eventOperations.RemoveAll(discarded.Contains);
+        _streamDeletions.RemoveAll(discarded.Contains);
+        _operations.RemoveAll(discarded.Contains);
+    }
+
+    /// <summary>
+    ///     #6491: a save that committed has nothing to take back
+    /// </summary>
+    public void ForgetSaveOperations()
+    {
+        _queuedBySave = null;
+        _trackingSaveOperations = false;
+    }
+
     public void Add(Weasel.Storage.IStorageOperation operation)
     {
+        if (_trackingSaveOperations) _queuedBySave?.Add(operation);
+
         if (operation is IDocumentStorageOperation o)
         {
             _queuedDocuments ??= new HashSet<object?>(ReferenceEqualityComparer.Instance);
@@ -342,6 +395,7 @@ internal class UnitOfWork: ISessionWorkTracker
         _queuedDocuments?.Clear();
         Streams.Clear();
         _versionsPinnedForCommit.Clear();
+        ForgetSaveOperations();
     }
 
     public void PurgeOperations<T, TId>(TId id) where T : notnull where TId : notnull

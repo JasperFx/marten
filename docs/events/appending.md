@@ -366,6 +366,18 @@ If another session holds the stream's lock and the command times out waiting for
 `JasperFx.Events.StreamLockedException`. In Marten 10 that type derives from `JasperFx.ConcurrencyException`, so a
 `catch (ConcurrencyException)` handles a lock timeout along with the other concurrency failures.
 
+## Saving Again After a Failed SaveChangesAsync
+
+When `SaveChangesAsync()` throws, the session keeps its pending streams and the operations you queued yourself, so you
+can call `SaveChangesAsync()` again on the same session. The failed save takes back everything it derived from the
+pending streams (the event inserts, the tag rows, the DCB consistency check and the inline projection writes), and the
+next save derives them again. Each event is stored once, in every append mode.
+
+The second save checks the same things the first one did. An append with an expected version fails again unless you
+fetch the stream for writing again first, and a DCB boundary that moved fails again with `DcbConcurrencyException`.
+The surest retry is still a new session that reads, decides and saves again, which is what a Wolverine message retry
+does.
+
 ## Tombstone Events
 
 It's an imperfect world, and sometimes transactions involving Marten events will fail in process. That historically caused issues with Marten's asynchronous projection support when there were "gaps"

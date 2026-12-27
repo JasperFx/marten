@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events;
 using JasperFx.Events.Tags;
+using Marten.Events.Dcb;
 using Marten.Internal;
 using Marten.Internal.Operations;
 using Weasel.Postgresql;
@@ -50,7 +51,7 @@ internal class InsertEventTagOperation: IStorageOperation, NoDataReturnedCall
         if (_isConjoined && _useArchivedPartitioning)
         {
             builder.Append(" (value, tenant_id, seq_id, is_archived) values (");
-            builder.AppendParameter(_value);
+            DcbTagValueSql.AppendValue(builder, _value);
             builder.Append(", ");
             builder.AppendParameter(tenantId);
             builder.Append(", ");
@@ -60,7 +61,7 @@ internal class InsertEventTagOperation: IStorageOperation, NoDataReturnedCall
         else if (_isConjoined)
         {
             builder.Append(" (value, tenant_id, seq_id) values (");
-            builder.AppendParameter(_value);
+            DcbTagValueSql.AppendValue(builder, _value);
             builder.Append(", ");
             builder.AppendParameter(tenantId);
             builder.Append(", ");
@@ -69,7 +70,7 @@ internal class InsertEventTagOperation: IStorageOperation, NoDataReturnedCall
         else if (_useArchivedPartitioning)
         {
             builder.Append(" (value, seq_id, is_archived) values (");
-            builder.AppendParameter(_value);
+            DcbTagValueSql.AppendValue(builder, _value);
             builder.Append(", ");
             builder.AppendParameter(_seqId);
             builder.Append(", false");
@@ -77,7 +78,7 @@ internal class InsertEventTagOperation: IStorageOperation, NoDataReturnedCall
         else
         {
             builder.Append(" (value, seq_id) values (");
-            builder.AppendParameter(_value);
+            DcbTagValueSql.AppendValue(builder, _value);
             builder.Append(", ");
             builder.AppendParameter(_seqId);
         }
