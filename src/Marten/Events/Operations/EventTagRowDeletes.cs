@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using JasperFx.Events.Tags;
 using Marten.Storage;
+using Marten.Events.Schema;
 
 namespace Marten.Events.Operations;
 
@@ -57,7 +58,7 @@ internal static class EventTagRowDeletes
         {
             if (i > 0) text(", ");
 
-            text($"tag{i} as (delete from {events.DatabaseSchemaName}.mt_event_tag_{tables[i].TableSuffix} {Alias} where ");
+            text($"tag{i} as (delete from {EventTagTable.QualifiedNameFor(events.DatabaseSchemaName, tables[i])} {Alias} where ");
             seqIdPredicate($"{Alias}.seq_id");
 
             if (conjoined)

@@ -148,6 +148,10 @@ used to be accepted and would put every tag type registered that way into one sh
 suffix, or `null` for the tag type's own name.
 :::
 
+A suffix keeps its case. `RegisterTagType<CourseId>("Course")` creates the table `"mt_event_tag_Course"`, and Marten
+quotes that name everywhere it uses the table. Before the fix for #6489, every tagged append and tag query against such a
+table failed with `42P01: relation "mt_event_tag_course" does not exist`.
+
 ### Tag Type Requirements
 
 Tag types should be simple wrapper records around a primitive value:
@@ -855,6 +859,13 @@ Marten 9.4 added a new schema object — `mt_dcb_tag_version` — to fix [#4591]
 
 Internally, `FetchForWritingByTags` records the captured version of every tag value referenced by the query in a side table (`mt_dcb_tag_version`, one row per `(tag_table, tag_value, tenant_id)`). A version moves when an event carrying that tag value is appended, or deleted by `TombstoneStream`: every save that appends a tagged event — boundary or otherwise — moves the row of each tag value its events carry, and a tombstone moves the rows of the tag values its deleted events carried, so a boundary that read them conflicts. Archiving or un-archiving a stream moves the rows of its tag values too, because a tag read leaves archived events out, and so does `AssignTagWhere` for the tag it assigns. Those three create a row for a tag that has none. `DeleteSingleEventStreamAsync` does what a tombstone does. That's what keeps a plain `session.Events.Append(streamId, taggedEvent)` from silently committing past an in-flight boundary fetch held by another session.
 
+Under conjoined tenancy, a row belongs to the tenant of the events. An append made through `session.ForTenant("red")`
+moves `red`'s rows, the same rows a session opened for `red` moves. A boundary fetched through
+`session.ForTenant("red").Events.FetchForWritingByTags(...)` reads `red`'s rows, and they are checked when the parent
+session saves. Before the fix for #6484, both used the tenant of the session that saved, so a conflicting append made or
+fetched through `ForTenant` could commit. The tags themselves had the same problem (#6486): they were written under the
+saving session's tenant, and an event's second tag of one type could be lost.
+
 Every new version comes from one sequence per schema, `mt_dcb_tag_version_sequence`, so a value never repeats, even on a row that was deleted and created again. That is what lets a tombstone delete rows (see [what a tombstone erases](#what-a-tombstone-erases)). The version is not a count of commits. The sequence starts above anything a Marten 9 row could have counted up to, and rows written before keep their values until the next append moves them.
 
 At `SaveChangesAsync` time a boundary save emits one statement per captured row that locks the row and checks it still holds the captured version (`… WHERE version = $captured RETURNING 1`). A boundary that saw no row may create it; one that saw a row and finds it gone has lost. For a row the save's own events do not carry, the update leaves the version as it is: the statement exists to **lock** the row and **compare** it. The row-level lock plus the captured-version predicate is the serialization point. Two concurrent boundary saves over the same tag value take turns; the second waits for the first to commit and then compares against the committed row, so it fails with `DcbConcurrencyException` only if the first appended an event carrying that tag value. This works at PostgreSQL's default `READ COMMITTED` isolation; no `SERIALIZABLE`, no advisory locks.
@@ -1045,6 +1056,10 @@ public async Task events_exist_returns_true_when_matching_events_found()
 This is useful for guard clauses and validation logic in DCB workflows where you need to check preconditions before appending new events.
 
 `EventsExistAsync` is also available in batch queries via `batch.Events.EventsExist(query)`.
+
+`EventsExistAsync` matches the same events as `QueryByTagsAsync` for the same query. The conditions are combined with
+`Or`, so an event that matches any one condition counts, whichever tag types the query names. Before the fix for #6487, a
+query naming two tag types in `TagTables` mode only found events that carried a tag of both types.
 
 ## How It Works
 

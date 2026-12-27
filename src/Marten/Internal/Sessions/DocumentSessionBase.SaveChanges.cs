@@ -389,7 +389,7 @@ public abstract partial class DocumentSessionBase
             {
                 // jasperfx#1316: say where the boundary moved. Only a lost boundary pays for the read, and only
                 // after the save's transaction is gone.
-                var described = await assertion.DescribeConflictAsync(Database, TenantId, token).ConfigureAwait(false);
+                var described = await assertion.DescribeConflictAsync(Database, token).ConfigureAwait(false);
                 if (described != null) throw described;
 
                 ExceptionDispatchInfo.Throw(e);
