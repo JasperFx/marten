@@ -1029,8 +1029,8 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
             flatTable.EnsureCompiled(this);
         }
 
-        // #6459: refused here, with the settings that differ, rather than by a 42883 on some later append
-        SharedEventSchemaGuard.Register(this, store);
+        // #6459: said here, with the settings that differ, rather than only by a 42883 on some later append
+        SharedEventSchemaGuard.Register(this, store, logger);
     }
 
     internal bool IsDisposed => _isDisposed;

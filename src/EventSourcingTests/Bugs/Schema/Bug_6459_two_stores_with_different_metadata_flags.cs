@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Concurrent;
 using System.Threading.Tasks;
 using EventSourcingTests.Aggregation;
 using JasperFx;
 using JasperFx.Events;
 using Marten;
 using Marten.Testing.Harness;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Xunit;
 
@@ -14,8 +16,8 @@ namespace EventSourcingTests.Bugs;
 ///     #6459. Two stores on one schema with different <c>Events.MetadataConfig</c> flags build different
 ///     <c>mt_quick_append_events</c> functions, so each store's migration replaces the other's and the replaced store
 ///     fails its next append with 42883. Stores that share a schema must agree on the settings the function is built
-///     from: a store that would build a different function from another live store on the same schema is refused when
-///     it is built, and an append that finds the function in another form says why.
+///     from: a store that would build a different function from another live store on the same schema is warned about
+///     when it is built, and an append that finds the function in another form fails with a message that says why.
 /// </summary>
 public partial class event_schema_regressions
 {
@@ -28,20 +30,26 @@ public partial class event_schema_regressions
         opts.Events.MetadataConfig.UserNameEnabled = true;
     }
 
-    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_6459_two_stores_with_different_metadata_flags.a_second_store_on_the_schema_with_other_metadata_flags_is_refused")]
-    public void a_second_store_on_the_schema_with_other_metadata_flags_is_refused()
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_6459_two_stores_with_different_metadata_flags.a_second_store_on_the_schema_with_other_metadata_flags_is_warned_about")]
+    public void a_second_store_on_the_schema_with_other_metadata_flags_is_warned_about()
     {
         StoreOptions(allMetadata);
 
-        var ex = Should.Throw<InvalidOperationException>(() => SeparateStore(opts => opts.Events.AddEventType<AEvent>()));
+        var logger = new RecordingLogger6459();
+        SeparateStore(opts =>
+        {
+            opts.Events.AddEventType<AEvent>();
+            opts.Logger(new DefaultMartenLogger(logger));
+        });
 
-        ex.Message.ShouldContain("mt_quick_append_events");
-        ex.Message.ShouldContain(SchemaName);
-        ex.Message.ShouldContain("MetadataConfig");
+        var warning = logger.Warnings.ShouldHaveSingleItem();
+        warning.ShouldContain("mt_quick_append_events");
+        warning.ShouldContain(SchemaName);
+        warning.ShouldContain("MetadataConfig");
     }
 
-    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_6459_two_stores_with_different_metadata_flags.a_second_store_on_the_schema_with_another_append_mode_is_refused")]
-    public void a_second_store_on_the_schema_with_another_append_mode_is_refused()
+    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_6459_two_stores_with_different_metadata_flags.a_second_store_on_the_schema_with_another_append_mode_is_warned_about")]
+    public void a_second_store_on_the_schema_with_another_append_mode_is_warned_about()
     {
         StoreOptions(opts =>
         {
@@ -49,13 +57,15 @@ public partial class event_schema_regressions
             opts.Events.AppendMode = EventAppendMode.Quick;
         });
 
-        var ex = Should.Throw<InvalidOperationException>(() => SeparateStore(opts =>
+        var logger = new RecordingLogger6459();
+        SeparateStore(opts =>
         {
             opts.Events.AddEventType<AEvent>();
             opts.Events.AppendMode = EventAppendMode.QuickWithServerTimestamps;
-        }));
+            opts.Logger(new DefaultMartenLogger(logger));
+        });
 
-        ex.Message.ShouldContain("AppendMode");
+        logger.Warnings.ShouldHaveSingleItem().ShouldContain("AppendMode = QuickWithServerTimestamps");
     }
 
     [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_6459_two_stores_with_different_metadata_flags.stores_with_the_same_settings_share_a_schema")]
@@ -64,7 +74,13 @@ public partial class event_schema_regressions
         StoreOptions(allMetadata);
         await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
 
-        var other = SeparateStore(allMetadata);
+        var logger = new RecordingLogger6459();
+        var other = SeparateStore(opts =>
+        {
+            allMetadata(opts);
+            opts.Logger(new DefaultMartenLogger(logger));
+        });
+        logger.Warnings.ShouldBeEmpty();
         await other.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
 
         await theStore.Storage.Database.AssertDatabaseMatchesConfigurationAsync();
@@ -96,5 +112,22 @@ public partial class event_schema_regressions
         var ex = await Should.ThrowAsync<Exception>(() => session.SaveChangesAsync());
         ex.Message.ShouldContain("mt_quick_append_events");
         ex.Message.ShouldContain("MetadataConfig");
+    }
+
+    private class RecordingLogger6459: ILogger
+    {
+        private readonly ConcurrentQueue<string> _warnings = new();
+
+        public string[] Warnings => _warnings.ToArray();
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => null!;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Warning) _warnings.Enqueue(formatter(state, exception));
+        }
     }
 }

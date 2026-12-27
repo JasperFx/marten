@@ -11,10 +11,10 @@ under the `Quick` append modes it does replace the `mt_quick_append_events` func
 `mt_quick_append_events` is built from these settings and from `Events.AppendMode` (and the stream identity, tenancy and
 DCB tag types). Two stores that share an event schema with different settings replace each other's form of the function
 on every migration, and the store whose form was replaced fails every append until it migrates again. Stores that share
-an event schema must use the same metadata settings and append mode. Since 10.8 a store is refused when it is built if
-another store in the same process already uses its database and event schema with settings that build a different
-function, and an append that finds the function in another form says so. Give each store its own schema if they need
-different settings.
+an event schema must use the same metadata settings and append mode. Since 10.8 a store logs a warning when it is built
+if another store in the same process already uses its database and event schema with settings that build a different
+function, and an append that finds the function in another form fails with a message that says so. Give each store its
+own schema if they need different settings.
 :::
 
 ::: tip Why turn them on
