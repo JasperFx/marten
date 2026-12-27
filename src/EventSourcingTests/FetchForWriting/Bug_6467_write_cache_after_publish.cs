@@ -65,16 +65,20 @@ public class Bug_6467_write_cache_after_publish: OneOffConfigurationsContext
         var latest = await session.Events.FetchLatest<Bug6467Counter>(id);
         latest.ShouldNotBeNull().Count.ShouldBe(3);
 
-        Bug6467Counter? given = null;
+        // Read what the handler is given inside the handler: under Inline the commit's projection applies the new
+        // event to that very instance, so after the save it is at version 4 by design
+        int? givenVersion = null;
+        int? givenCount = null;
         await session.Events.WriteToAggregate<Bug6467Counter>(id, stream =>
         {
-            given = stream.Aggregate;
+            var given = stream.Aggregate.ShouldNotBeNull();
+            givenVersion = given.Version;
+            givenCount = given.Count;
             stream.AppendOne(new Bug6467Bumped());
         });
 
-        given.ShouldNotBeNull();
-        given.Version.ShouldBe(3);
-        given.Count.ShouldBe(3);
+        givenVersion.ShouldBe(3);
+        givenCount.ShouldBe(3);
 
         // and a later session sees the stored state
         await using var next = theStore.LightweightSession();
