@@ -35,6 +35,9 @@ internal static class EventTagOperations
         // one a query condition naming event types checks under DcbConflictScope.TagValueAndEventType.
         var recordEventTypes = eventGraph.DcbConflictScope != DcbConflictScope.TagValue;
 
+        // #6484: the version rows of the tags are the stream's tenant's, the tenant its events are stored under
+        var tenantId = TenantOf(session, stream);
+
         foreach (var @event in stream.Events)
         {
             var tags = @event.Tags;
@@ -49,12 +52,13 @@ internal static class EventTagOperations
                 if (raw == null) continue;
 
                 var tagValue = TagValueStringifier.Stringify(raw);
-                session.CollectDcbVersionBump(registration.TableSuffix, tagValue);
+                session.CollectDcbVersionBump(registration.TableSuffix, tagValue, tenantId);
 
                 if (recordEventTypes)
                 {
                     session.CollectDcbVersionBump(
-                        DcbTagVersionKeys.ForEventType(registration.TableSuffix, @event.EventTypeName), tagValue);
+                        DcbTagVersionKeys.ForEventType(registration.TableSuffix, @event.EventTypeName), tagValue,
+                        tenantId);
                 }
             }
         }
