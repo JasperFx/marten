@@ -194,7 +194,7 @@ combination with no further configuration:
   flat instead of every node holding connections to every database.
 * **Daemon connection governors.** The running daemon caps concurrent event loads and concurrent batch writes at 4
   per database by default, so the connection footprint stays _O(databases)_ rather than growing with
-  (projections × tenants). See [Daemon Connection Governors](/events/projections/async-daemon#daemon-connection-governors).
+  (projections × tenants). See [Daemon Connection Governors](/events/async-daemon/tuning#daemon-connection-governors).
 * **A pool-derived rebuild cap.** Projection rebuilds fan out one cell per (projection × tenant), capped by default
   at `max(1, MaxPoolSize / 8)` concurrent cells per database. See
   [Capping Rebuild Concurrency](/events/projections/rebuilding#capping-rebuild-concurrency).
@@ -206,7 +206,7 @@ combination with no further configuration:
 ::: tip
 One agent per (projection × tenant) also means the memory the daemon holds grows with the number of tenant agents
 running on a node. If a node runs short of memory while many tenants are rebuilding or catching up at once, see
-[Bounding Daemon Memory with Per-Tenant Agents](/events/projections/async-daemon#bounding-daemon-memory-with-per-tenant-agents)
+[Bounding Daemon Memory with Per-Tenant Agents](/events/async-daemon/tuning#bounding-daemon-memory-with-per-tenant-agents)
 for the opt-in `TenantLoadBudget` setting.
 :::
 

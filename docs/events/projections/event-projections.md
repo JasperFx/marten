@@ -178,9 +178,9 @@ upserts), but the INSERT-only [binary `COPY` rebuild](/events/projections/rebuil
 requires an empty target table and will fail with a duplicate-key error.
 
 ::: info Errors in the async daemon
-By default in Marten 10, an async aggregation projection [parks a failing identity](/events/projections/async-daemon#parking-a-failing-identity)
+By default in Marten 10, an async aggregation projection [parks a failing identity](/events/async-daemon/errors#parking-a-failing-identity)
 and keeps going. An `EventProjection` has no single identity to park, so when it throws while applying an event, the whole projection
-**pauses** instead. See [error handling](/events/projections/async-daemon#error-handling) for the choices you have.
+**pauses** instead. See [error handling](/events/async-daemon/errors#error-handling) for the choices you have.
 :::
 
 ## Identifying the Event Parameter

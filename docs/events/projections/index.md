@@ -94,7 +94,7 @@ For more information, see:
 
 1. [Inline Projections](/events/projections/inline) (`ProjectionLifecycle.Inline`) are executed at the time of event capture and in the same unit of work to persist the projected documents
 1. [Live Aggregations](/events/projections/live-aggregates) (`ProjectionLifecycle.Live`) are executed on demand by loading event data and creating the projected view in memory without persisting the projected documents
-1. [Asynchronous Projections](/events/projections/async-daemon) (`ProjectionLifecycle.Async`) are executed by a background process (eventual consistency)
+1. [Asynchronous Projections](/events/async-daemon/) (`ProjectionLifecycle.Async`) are executed by a background process (eventual consistency)
 
 For other descriptions of the *Projections* pattern inside of Event Sourcing architectures, see:
 

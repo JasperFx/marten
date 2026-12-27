@@ -93,7 +93,7 @@ public async Task Apply(UserAssigned assigned, IQuerySession session, UserTask s
 
 The ability to just pull in `IQuerySession` and go look up whatever data you need as you need it is certainly powerful, but hold on a bit, because what if:
 
-1. You’re running the projection for `UserTask` asynchronously using Marten’s [async daemon](/events/projections/async-daemon) where it updates potentially hundreds of `UserTask` documents a the same time?
+1. You’re running the projection for `UserTask` asynchronously using Marten’s [async daemon](/events/async-daemon/) where it updates potentially hundreds of `UserTask` documents a the same time?
 2. You expect the `UserAssigned` events to be quite common, so there’s a lot of potential `User` lookups to process the projection
 3. You are quite aware that the code above could easily turn into an [N+1 Query Problem](https://medium.com/databases-in-simple-words/the-n-1-database-query-problem-a-simple-explanation-and-solutions-ef11751aef8a) that won’t be helpful at all for your system’s performance. And if you weren’t aware of that before, please be so now!
 

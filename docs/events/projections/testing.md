@@ -297,6 +297,82 @@ In the version above, we can just be using a shared `IHost` and the async daemon
 new events, then force the test harness to "wait" for the underlying async daemon to be completely caught up before proceeding
 to test the expected documents persisted in the database by the projection. 
 
+### Waiting for the Daemon to Catch Up <Badge type="tip" text="7.0" /> {#testing-async-projections}
+
+::: tip
+This method works by polling the progress tables in the database, so it's usable regardless of where or how you've started
+up the async daemon in your code.
+:::
+
+Asynchronous projections can be a little rough to test because of the timing issues (is the daemon finished with my new events yet?).
+To that end, Marten introduced an extension method called `IDocumentStore.WaitForNonStaleProjectionDataAsync()` to help your tests "wait" until any asynchronous
+projections are caught up to the latest events posted at the time of the call.
+
+You can see the usage below from one of the Marten tests where we use that method to just wait until the running projection
+daemon has caught up:
+
+<!-- snippet: sample_using_waitfornonstaleprojectiondataasync -->
+<a id='snippet-sample_using_waitfornonstaleprojectiondataasync'></a>
+```cs
+[Fact]
+public async Task run_simultaneously()
+{
+    StoreOptions(x => x.Projections.Add(new DistanceProjection(), ProjectionLifecycle.Async));
+
+    NumberOfStreams = 10;
+
+    var agent = await StartDaemon();
+
+    // This method publishes a random number of events
+    await PublishSingleThreaded();
+
+    // Wait for all projections to reach the highest event sequence point
+    // as of the time this method is called
+    await theStore.WaitForNonStaleProjectionDataAsync(15.Seconds());
+
+    await CheckExpectedResults();
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/EventProjections/event_projections_end_to_end.cs#L27-L48' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_waitfornonstaleprojectiondataasync' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The basic idea in your tests is to:
+
+1. Start the async daemon running continuously
+1. Set up your desired system state by appending events as the test input
+1. Call the `WaitForNonStaleProjectionDataAsync()` method **before** checking the expected outcomes of the test
+
+There is also another overload to wait for just one tenant database in the case of using a database per tenant. The default
+overload **will wait for the daemon of all known databases to catch up to the latest sequence.**
+
+#### Accessing the daemon from IHost:
+
+If you're integration testing with the `IHost` (e.g. using Alba) object, you can access the daemon and wait for non stale data like this:
+
+<!-- snippet: sample_accessing_daemon_from_ihost -->
+<a id='snippet-sample_accessing_daemon_from_ihost'></a>
+```cs
+[Fact]
+public async Task run_simultaneously()
+{
+    var host = await StartDaemonInHotColdMode(x =>
+        x.Projections.Add(new DistanceProjection(), ProjectionLifecycle.Async));
+
+    NumberOfStreams = 10;
+
+    // This method publishes a random number of events
+    await PublishSingleThreaded();
+
+    // Wait for all projections to reach the highest event sequence point
+    // as of the time this method is called
+    await host.WaitForNonStaleProjectionDataAsync(15.Seconds());
+
+    await CheckExpectedResults();
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/EventProjections/event_projections_end_to_end_ihost.cs#L25-L45' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_accessing_daemon_from_ihost' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
 ## Scripted Scenarios with EventProjectionScenario
 
 For a more declarative way to test a projection end to end, Marten has a built-in scenario runner on

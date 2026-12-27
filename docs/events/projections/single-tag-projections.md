@@ -165,7 +165,7 @@ opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Async);
 
 Because the grouping is a tag, the async projection shows up as `Tag` in `describe` and in the daemon's startup log, and
 when your code throws on one room's event, the daemon
-[parks that one room](/events/projections/async-daemon#parking-a-failing-identity) and keeps building the others.
+[parks that one room](/events/async-daemon/errors#parking-a-failing-identity) and keeps building the others.
 A full `RebuildProjectionAsync()` works as it does for any projection.
 
 ## `[AggregateByTag]` Documents {#aggregate-by-tag}

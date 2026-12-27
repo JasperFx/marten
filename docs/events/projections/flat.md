@@ -116,9 +116,9 @@ A couple notes on this version of the code:
 The `FlatTableProjection` in its first incarnation is not yet able to use event metadata.
 
 ::: info Errors in the async daemon
-By default in Marten 10, an async aggregation projection [parks a failing identity](/events/projections/async-daemon#parking-a-failing-identity)
+By default in Marten 10, an async aggregation projection [parks a failing identity](/events/async-daemon/errors#parking-a-failing-identity)
 and keeps going. A flat table projection has no single identity to park, so when it throws while applying an event, the whole projection
-**pauses** instead. See [error handling](/events/projections/async-daemon#error-handling) for the choices you have.
+**pauses** instead. See [error handling](/events/async-daemon/errors#error-handling) for the choices you have.
 :::
 
 ### Decrementing Columns {#decrementing-columns}

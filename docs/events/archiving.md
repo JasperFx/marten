@@ -30,7 +30,7 @@ The impact of archiving an event stream is:
   moved to the archived partition tables for streams and events
 * Without partitioning (the default, and under per-tenant event partitioning), the relevant stream and event rows are
   marked with an `is_archived = TRUE`
-* The [async daemon](/events/projections/async-daemon) subsystem process that processes projections and subscriptions in a background process automatically ignores
+* The [async daemon](/events/async-daemon/) subsystem process that processes projections and subscriptions in a background process automatically ignores
   archived events -- but that can be modified on a per projection/subscription basis
 * Archived events are excluded by default from any event data queries through the LINQ support in Marten
 

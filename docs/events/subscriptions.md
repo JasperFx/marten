@@ -18,7 +18,7 @@ are captured? For example, maybe you need to:
 * Build a view representation of the events in something outside of the current PostgreSQL database, like maybe an Elastic
   Search view for better searching
 
-For that, use Marten's `ISubscription` model, which runs within Marten's [async daemon subsystem](/events/projections/async-daemon)
+For that, use Marten's `ISubscription` model, which runs within Marten's [async daemon subsystem](/events/async-daemon/)
 to "push" events into your subscriptions as events flow into your system. **Note that this is a background process
 within your application, and happen in a completely different thread than the initial work of appending and saving
 events to the Marten event storage.**
@@ -563,7 +563,7 @@ If your pages are legitimately slow, raise the timeout rather than discover this
 opts.Projections.StopAndDrainTimeout = 30.Seconds();
 ```
 
-See [Graceful Shutdown and the Drain Timeout](/events/projections/async-daemon#graceful-shutdown-and-the-drain-timeout)
+See [Graceful Shutdown and the Drain Timeout](/events/async-daemon/operations#graceful-shutdown-and-the-drain-timeout)
 for the full picture, including why this bound is what stops a node that has lost a shard's lock from fighting
 the new owner over progression.
 

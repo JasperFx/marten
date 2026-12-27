@@ -56,7 +56,7 @@ each one, so that two applications sharing an event store schema never disagree 
 | `mt_event_progression` | The durable progress of each async projection and subscription through the event store |
 | `mt_event_projection_floors` | Persisted projection start floors, which survive a rebuild's teardown |
 | `mt_event_range_marks` | The ceilings and cursors of stored-event rewrites and backfills, so they can resume |
-| `mt_parked_identities` | The identities an async projection has [parked](/events/projections/async-daemon#parking-a-failing-identity) after an apply error |
+| `mt_parked_identities` | The identities an async projection has [parked](/events/async-daemon/errors#parking-a-failing-identity) after an apply error |
 | `mt_rebuild_plan`, `mt_rebuild_queue` | The state of [per-identity projection rebuilds](/migration-guide#new-rebuild-plan-and-queue-tables) |
 | `mt_high_water_skips` | The sequence ranges the high water mark skipped over |
 | `mt_high_water_late_events` | Events that committed late, inside a range the high water mark had already skipped |

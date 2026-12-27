@@ -10,7 +10,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace EventSourcingTests.Examples;
 
-// Samples for docs/events/projections/async-daemon.md. These compile, but are not tests.
+// Samples for docs/events/async-daemon/. These compile, but are not tests.
 public static class DaemonDocsSamples
 {
     public static void ConfigureDaemonSettings(StoreOptions opts)
