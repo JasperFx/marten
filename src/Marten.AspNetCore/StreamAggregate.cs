@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using System.Threading.Tasks;
+using JasperFx.Events.AspNetCore;
 using Marten.Events;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -117,24 +118,12 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
             ? await _session.Events.FetchStreamStateAsync(_guidId, httpContext.RequestAborted).ConfigureAwait(false)
             : await _session.Events.FetchStreamStateAsync(_stringId!, httpContext.RequestAborted).ConfigureAwait(false);
 
-        if (state == null)
+        // marten#6478: the 404 / 304 / ETag decision Marten shares with Polecat and Fisher
+        var etag = state == null ? null : ETagHelpers.Format(state.Version);
+        if (ConditionalResponses.Apply(httpContext, state != null, etag) != ConditionalOutcome.WriteBody)
         {
-            httpContext.Response.StatusCode = 404;
-            httpContext.Response.ContentLength = 0;
             return;
         }
-
-        var etag = ETagHelpers.Format(state.Version);
-
-        if (ETagHelpers.IfNoneMatchMatches(httpContext, etag))
-        {
-            httpContext.Response.StatusCode = StatusCodes.Status304NotModified;
-            httpContext.Response.Headers["ETag"] = etag;
-            httpContext.Response.ContentLength = 0;
-            return;
-        }
-
-        httpContext.Response.Headers["ETag"] = etag;
 
         await writeLatest(httpContext).ConfigureAwait(false);
     }

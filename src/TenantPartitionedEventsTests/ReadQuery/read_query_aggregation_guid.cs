@@ -20,10 +20,8 @@ namespace TenantPartitionedEventsTests.ReadQuery;
 /// FetchStreamStateAsync, AggregateStreamAsync, AggregateStreamToLastKnownAsync,
 /// QueryAllRawEvents, QueryRawEventDataOnly, FetchLatest), (b) the
 /// version-vs-sequence distinction (per-tenant seq_ids overlap across tenants
-/// but per-stream versions are independent), and (c) the surprising current
-/// behavior of <c>LoadAsync(Guid id)</c> that does NOT scope by tenant —
-/// pinned as a "current state" assertion so a future tenant-aware change gets
-/// intentional review rather than accidental drift.
+/// but per-stream versions are independent), and (c) <c>LoadAsync(Guid id)</c>
+/// scopes by tenant too.
 /// </summary>
 [Collection("guid-partitioned")]
 public class read_query_aggregation_guid
@@ -189,15 +187,11 @@ public class read_query_aggregation_guid
             "tenant filter must scope by tenant_id — beta's TripLeg(3) cannot leak into alpha's session");
     }
 
-    // ----- LoadAsync — pin the surprising cross-tenant behavior ---------------
+    // ----- LoadAsync — tenant-scoped -----------------------------------------
 
     [Fact]
-    public async Task LoadAsync_does_NOT_scope_by_tenant_pinning_current_behavior()
+    public async Task LoadAsync_scopes_by_tenant()
     {
-        // SingleEventQueryHandler emits `where id = ?` only — no tenant predicate.
-        // This means an event written under tenant B is loadable from tenant A's
-        // session if you have the event id. Pin the current behavior so a future
-        // tenant-aware change to LoadAsync is reviewed intentionally.
         var alpha = PartitionedFixtureBase.NewTenant();
         var beta = PartitionedFixtureBase.NewTenant();
         await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, alpha, beta);
@@ -213,14 +207,12 @@ public class read_query_aggregation_guid
             betaEventId = events.Last().Id;
         }
 
-        // Alpha's session loads by id — current behavior returns beta's event.
-        // This is "structural cross-tenant read" — surfaced as a known
-        // limitation in the #4617 spec, not yet considered a bug.
+        await using var qb = _fixture.Store.QuerySession(beta);
+        (await qb.Events.LoadAsync(betaEventId, TestContext.Current.CancellationToken)).ShouldNotBeNull();
+
         await using var qa = _fixture.Store.QuerySession(alpha);
         var loaded = await qa.Events.LoadAsync(betaEventId, TestContext.Current.CancellationToken);
-        loaded.ShouldNotBeNull(
-            "LoadAsync currently has no tenant predicate — structural cross-tenant read. " +
-            "If this changes (tenant-scoped LoadAsync), revisit the SingleEventQueryHandler comment");
+        loaded.ShouldBeNull("LoadAsync scopes by tenant — another tenant's event is not reachable by id");
     }
 
     // ----- FetchLatest — success-path oracle ----------------------------------

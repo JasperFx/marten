@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using System.Threading.Tasks;
+using JasperFx.Events.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -75,27 +76,15 @@ public sealed class StreamAggregate<T, TKey> : IResult, IEndpointMetadataProvide
         var stream = await _session.Events.AsMartenEventStore()
             .ResolveStreamAsync<T, TKey>(_key, httpContext.RequestAborted).ConfigureAwait(false);
 
-        if (stream == null)
+        // marten#6478: the 404 / 304 / ETag decision Marten shares with Polecat and Fisher
+        var etag = stream == null ? null : ETagHelpers.Format(stream.Value.Version);
+        if (ConditionalResponses.Apply(httpContext, stream != null, etag) != ConditionalOutcome.WriteBody)
         {
-            httpContext.Response.StatusCode = 404;
-            httpContext.Response.ContentLength = 0;
             return;
         }
-
-        var etag = ETagHelpers.Format(stream.Value.Version);
-
-        if (ETagHelpers.IfNoneMatchMatches(httpContext, etag))
-        {
-            httpContext.Response.StatusCode = StatusCodes.Status304NotModified;
-            httpContext.Response.Headers["ETag"] = etag;
-            httpContext.Response.ContentLength = 0;
-            return;
-        }
-
-        httpContext.Response.Headers["ETag"] = etag;
 
         // The stream the ETag describes, by its id, rather than resolving the key a second time
-        await (stream.Value.StreamId is Guid id
+        await (stream!.Value.StreamId is Guid id
             ? _session.Events.WriteLatest<T>(id, httpContext, ContentType, OnFoundStatus)
             : _session.Events.WriteLatest<T>((string)stream.Value.StreamId, httpContext, ContentType, OnFoundStatus))
             .ConfigureAwait(false);

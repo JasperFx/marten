@@ -87,7 +87,7 @@ CREATE OR REPLACE FUNCTION {Identifier.QualifiedName}({argList}) RETURNS void LA
 AS $function$
 BEGIN
 INSERT INTO {_table.Identifier.QualifiedName} ({inserts}) VALUES ({insertExpressions})
-  ON CONFLICT ON CONSTRAINT {_table.PrimaryKeyName}
+  ON CONFLICT ON CONSTRAINT {FlatTableSql.Identifier(_table.PrimaryKeyName)}
   DO UPDATE SET {allUpdates};
 END;
 $function$;

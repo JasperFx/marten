@@ -17,29 +17,8 @@ namespace EventSourcingTests.FetchForWriting;
 /// </summary>
 public class natural_key_stream_identity_clash: OneOffConfigurationsContext
 {
-    [Fact]
-    public void a_string_key_on_a_string_identity_store_is_refused()
-    {
-        var ex = Should.Throw<InvalidProjectionException>(() => DocumentStore.For(opts =>
-        {
-            opts.Connection(ConnectionSource.ConnectionString);
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-            opts.Projections.Snapshot<ClashLabel>(SnapshotLifecycle.Inline);
-        }));
-
-        ex.Message.ShouldContain("ClashLabel.Label has type string, the same type as this store's stream identity");
-        ex.Message.ShouldContain("Wrap it in a strong-typed identifier");
-    }
-
-    [Fact]
-    public void a_string_key_on_a_guid_identity_store_is_fine()
-    {
-        using var store = DocumentStore.For(opts =>
-        {
-            opts.Connection(ConnectionSource.ConnectionString);
-            opts.Projections.Snapshot<ClashLabelByGuid>(SnapshotLifecycle.Inline);
-        });
-    }
+    // The refusal of a bare string key on a string-identity store, and its acceptance on a Guid-identity store, are
+    // NaturalKeyRegistrationCompliance facts since jasperfx#1533, where the check itself now lives.
 
     [Fact]
     public async Task a_wrapped_string_key_on_a_string_identity_store_is_fetched_by_key()
@@ -58,30 +37,6 @@ public class natural_key_stream_identity_clash: OneOffConfigurationsContext
         (await theSession.Events.FetchLatest<ClashWrappedLabel, ClashLabelValue>(label))!.Id.ShouldBe(streamKey);
         (await theSession.Events.FetchForWriting<ClashWrappedLabel, ClashLabelValue>(label)).Key.ShouldBe(streamKey);
     }
-}
-
-public record ClashLabelCreated(string Label);
-
-public class ClashLabel
-{
-    public string Id { get; set; } = string.Empty;
-
-    [NaturalKey]
-    public string Label { get; set; } = string.Empty;
-
-    [NaturalKeySource]
-    public void Apply(ClashLabelCreated e) => Label = e.Label;
-}
-
-public class ClashLabelByGuid
-{
-    public Guid Id { get; set; }
-
-    [NaturalKey]
-    public string Label { get; set; } = string.Empty;
-
-    [NaturalKeySource]
-    public void Apply(ClashLabelCreated e) => Label = e.Label;
 }
 
 public readonly record struct ClashLabelValue(string Value);

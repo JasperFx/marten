@@ -1,3 +1,7 @@
+---
+description: "Stream JSON documents and event-sourced aggregates straight to HTTP responses in ASP.NET Core with Marten.AspNetCore."
+---
+
 # Marten.AspNetCore
 
 ::: tip
@@ -16,6 +20,8 @@ Install it through the [Nuget package](https://www.nuget.org/packages/Marten.Asp
 ```powershell
 PM> Install-Package Marten.AspNetCore
 ```
+
+[The Fastest Possible HTTP Queries with Marten](https://jasperfx.net/news/fastest-possible-http-queries-with-marten) explains why streaming the stored JSON is so much cheaper than deserializing it first.
 
 ## Single Document
 
@@ -264,8 +270,8 @@ await session.Events.WriteLatest<Order>(orderId, HttpContext,
 ```
 
 ::: warning
-`WriteLatest<T>()` requires `IDocumentSession` (not `IQuerySession`) because
-`FetchLatest<T>()` is only available on `IDocumentSession`.
+`WriteLatest<T>()` works on the `Events` of an `IQuerySession` or an `IDocumentSession`. A query session has no pending
+events, so it writes the aggregate as the committed events leave it.
 :::
 
 There is also a lower-level `StreamLatestJson<T>()` method on `IEventStoreOperations` that
@@ -341,7 +347,7 @@ Both type arguments are needed, since `T` can't be inferred from the key.
 ## Typed Streaming Result Types <Badge type="tip" text="8.x" /> {#typed-streaming-result-types}
 
 For Minimal API endpoints (and for frameworks like [Wolverine.Http](https://wolverinefx.net/guide/http/)
-that dispatch any `IResult` return value), `Marten.AspNetCore` ships seven typed
+that dispatch any `IResult` return value), `Marten.AspNetCore` ships eight typed
 result wrappers that carry the streaming behavior above as endpoint return values
 while also contributing correct OpenAPI metadata:
 
@@ -663,6 +669,15 @@ HTTP/1.1 304 Not Modified
 ETag: "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
 ```
 
+How an `If-None-Match` header is matched is shared with Polecat and Fisher, through the `JasperFx.Events.AspNetCore`
+package Marten.AspNetCore depends on <Badge type="tip" text="10.7" />, so the three stores answer a conditional request
+the same way:
+
+- A list of tags, separated by commas, matches when any one of them does, and `*` matches any document that exists.
+- A weak validator matches on its opaque tag, whether it is written `W/` or `w/`.
+- An empty tag never matches, so a request with `If-None-Match: ""` always gets the document.
+- A missing document answers `404` whatever the request sent.
+
 Set `EmitETag = false` to opt out and restore the pre-ETag behavior (no
 `ETag` header, no conditional-request handling):
 
@@ -767,14 +782,16 @@ The response body is a small JSON envelope:
 
 The same value is also written to a `Marten-Continuation` response header, so
 callers that would rather keep the body a plain array can read the cursor from
-there instead of parsing the envelope.
+there instead of parsing the envelope. The envelope and the header are written by `CursorPageEnvelope` from
+`JasperFx.Events.AspNetCore` <Badge type="tip" text="10.7" />, the same envelope Polecat and Fisher write, with Marten's
+header name unchanged.
 
 ### The `OrderBy`/`ThenBy` requirement
 
 The queryable passed to `StreamPagedByCursor<T>` **must** have at least one
 `OrderBy`/`OrderByDescending` clause, and the **last** ordering in the chain
-must be on a member that is guaranteed unique across the result set — normally
-the document's `Id`. This guarantees the cursor is deterministic: without a
+must be on the document's identity member, normally `Id`. Any other member is
+refused with an `InvalidOperationException`, even one with a unique index. This guarantees the cursor is deterministic: without a
 unique tie-breaker, rows that share the same leading sort key(s) could be
 skipped or repeated across pages.
 

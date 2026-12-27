@@ -1,4 +1,10 @@
+---
+description: "Breaking changes and upgrade steps for each major version of Marten."
+---
+
 # Migration Guide
+
+Moving from Marten 9? [Upgrading to Marten 10](https://jasperfx.net/news/upgrading-to-marten-10) gives a recommended order for the steps below. If you would like help with an upgrade, see the [JasperFx support plans](https://jasperfx.net/support-plans/).
 
 ## What's new in Marten 10 {#whats-new-in-marten-10}
 
@@ -15,15 +21,15 @@ list of what you get.
 
 ### Event store and projections
 
-- An async projection [parks a failing identity](/events/projections/async-daemon#parking-a-failing-identity) and
+- An async projection [parks a failing identity](/events/async-daemon/errors#parking-a-failing-identity) and
   keeps going for everything else, instead of skipping the event. Parked identities show up in a
-  [health check](/events/projections/healthchecks#parked-identities-healthcheck) and in `projections parked`, which can
+  [health check](/events/async-daemon/healthchecks#parked-identities-healthcheck) and in `projections parked`, which can
   replay or discard them.
 - [Multi-stream projections grouped by DCB tags](/events/projections/grouping-by-tags) with `IdentityFromTag<TTag>()`,
   and one identity of a multi-stream projection can be rebuilt on its own.
-- [Read your own writes](/events/projections/async-daemon#reading-your-own-writes):
+- [Read your own writes](/events/async-daemon/reading-async-data#reading-your-own-writes):
   `session.LastAppendedPosition` and `store.WaitForProjectionsAsync()`.
-- [Events that commit late](/events/projections/async-daemon#events-that-commit-late), behind a high water mark the
+- [Events that commit late](/events/async-daemon/high-water-mark#events-that-commit-late), behind a high water mark the
   daemon already passed, are found and their streams rebuilt.
 - The async daemon builds a batch again after a transient failure, through a pipeline you can replace with
   `ConfigureDaemonPolly()`.
@@ -57,9 +63,9 @@ list of what you get.
 - A long list of LINQ correctness fixes around `Take()`/`Skip()`, `SelectMany()`, `OrderBy()`, computed `Select()`
   projections and array indexes. Several return different results than Marten 9 did; they are all listed below.
 - `store.Advanced.QueryAcrossAllDatabasesAsync()` runs one query against every database, and every tenant, of a
-  multi-database tenancy ([details](/configuration/multitenancy#querying-across-all-databases)).
+  multi-database tenancy ([details](/multi-tenancy/managing-databases#querying-across-all-databases)).
 - `opts.Storage.PartitionPerTenant(table)` partitions your own tables by tenant, the same way Marten-managed tenant
-  partitioning does for document tables ([details](/documents/multi-tenancy#partitioning-your-own-tables-by-tenant)).
+  partitioning does for document tables ([details](/multi-tenancy/partitioning#partitioning-your-own-tables-by-tenant)).
 - New Guid ids sort the way PostgreSQL compares a `uuid`, so inserts go to the end of the index.
 - `DescribeIndexUsageAsync()` reports [which of a document type's indexes are used](/documents/indexing/#which-indexes-are-used),
   with their size, scans and writes.
@@ -67,13 +73,13 @@ list of what you get.
 ### Operations
 
 - `opts.Projections.IgnoreAdvisoryLockHoldersForGapDetection(lockKey)` keeps another process's advisory lock from
-  holding up the high water mark ([details](/events/projections/async-daemon#sequence-gaps-and-the-high-water-mark)).
+  holding up the high water mark ([details](/events/async-daemon/high-water-mark#sequence-gaps-and-the-high-water-mark)).
 - Creating and dropping tenant databases runs under its own, longer command timeout.
 <!-- Jeremy to review -->
 - `opts.RestoreV9Defaults()` puts every changed `StoreOptions` default back in one call, except the daemon's
   transient retries and the per-projection `MaximumHopperSize` ([details](#restoring-v9-defaults)).
 
-## Key Changes in 10.8.0 {#key-changes-in-10-8-0}
+## Next Release {#next-release}
 
 `mt_event_progression` gets three nullable columns, `side_effect_epoch`, `side_effects_after` and `side_effect_position`, and
 the check `ck_mt_event_progression_side_effects`. They stay empty until a projection uses
@@ -105,6 +111,8 @@ the first Marten 10 node starts.
 
 **.NET 9 is no longer supported.** Marten 10 targets `net10.0` and `net11.0`. Stay on Marten 9 if you need
 `net9.0`.
+
+**PostgreSQL 15 is the minimum version.** See the [support policy](/support-policy#postgres-version-compatibility).
 
 **The shared Critter Stack packages moved up a major version together:**
 
@@ -257,13 +265,13 @@ makes it the default for async projections. `opts.Projections.Errors.ApplyErrors
 The schema gains `mt_parked_identities` (always created), a nullable `parked_count` column on `mt_event_progression`
 (written with the extended progression heartbeat), and one `mt_slice_index_*` table for each projection version that
 calls `UseSliceIndex()`. Under `AutoCreate.None`, apply the migration before deploying. `opts.RestoreV9Defaults()`
-puts skipping back, but doesn't remove the table. See [parking a failing identity](/events/projections/async-daemon#parking-a-failing-identity).
+puts skipping back, but doesn't remove the table. See [parking a failing identity](/events/async-daemon/errors#parking-a-failing-identity).
 
 Three things to know when you run with parking:
 
 - **Watch for parked identities.** `AddMartenParkedIdentitiesHealthCheck()` (in `Marten.AspNetCore`) reports Degraded
   while anything is parked, with the first parked identities of each projection, and Unhealthy while a shard is paused
-  because it hit the parking cap. See the [Parked Identities HealthCheck](/events/projections/healthchecks#parked-identities-healthcheck).
+  because it hit the parking cap. See the [Parked Identities HealthCheck](/events/async-daemon/healthchecks#parked-identities-healthcheck).
 - **The command line.** `dotnet run -- projections parked` lists, replays and discards parked identities. When the
   aggregate has a natural key, the list shows it in a "Natural Key" column, and the health check shows it next to the
   stream id. `--identity` still takes the stream id.
@@ -415,14 +423,14 @@ A custom `ISessionFactory` that returned `LightweightSession(IsolationLevel.Seri
 #### Sessions are still `IDisposable`, but prefer `await using`
 
 Sessions keep `Dispose()`, so `using var session = store.LightweightSession();` still compiles and works. With
-[row level security](/documents/multi-tenancy#row-level-security) on, a synchronous `Dispose()` makes one synchronous
+[row level security](/multi-tenancy/row-level-security#row-level-security) on, a synchronous `Dispose()` makes one synchronous
 database call: it resets the tenant setting on a connection the session opened, before releasing that connection to
 the pool. It is the only synchronous database call a session makes when it is disposed. It is there so a stale tenant
 cannot outlive the session on a pooled connection when the connection string sets `No Reset On Close=true`. If the
 reset fails, `Dispose()` does not throw. Marten logs the failure and makes sure the connection is not returned to the
 pool as healthy. HiLo id blocks and the first resolution of a tenant from a synchronous session factory also still use
 synchronous I/O; see [below](#hilo-blocks-are-reserved-one-block-ahead) and
-[synchronous sessions and tenants](/configuration/multitenancy#synchronous-sessions-and-tenants-that-are-not-cached-yet).
+[synchronous sessions and tenants](/multi-tenancy/managing-databases#synchronous-sessions-and-tenants-that-are-not-cached-yet).
 
 A connection you supplied (`SessionOptions.ForTransaction()`) is yours, so a synchronous `Dispose()` leaves its tenant
 setting alone. `DisposeAsync()` resets it. Either way, `await using` is still the recommended way to dispose a
@@ -656,7 +664,7 @@ events become live again and accept appends, including under `UseArchivedStreamP
 their DCB tag and natural key rows) move back out of the archived partitions. This is the operation the
 `ArchivedStreamException` message points to. Both overloads are declared on the shared
 `JasperFx.Events.IEventStoreOperations` (JasperFx 3.3.0), which Marten's `IEventStoreOperations` inherits. See
-[Un-archiving a Stream](/events/archiving.html#un-archiving-a-stream).
+[Un-archiving a Stream](/events/archiving#un-archiving-a-stream).
 
 The schema gains one function, `mt_unarchive_stream`. With `UseArchivedStreamPartitioning` and natural keys,
 `mt_archive_stream` also changes: it now copies the natural key rows into the archived partition instead of letting
@@ -1087,7 +1095,7 @@ projections to get that far. It returns a `ProjectionWaitResult` instead of thro
 `QueryForNonStaleData` when you only need to read back your own write. The two `WaitForProjectionsAsync()` overloads
 (projection types or projection names) are default members on `IDocumentStore` that throw `NotSupportedException`,
 so a custom `IDocumentStore` still compiles. `LastAppendedSequence` is an obsolete alias of `LastAppendedPosition`. See
-[reading your own writes](/events/projections/async-daemon#reading-your-own-writes).
+[reading your own writes](/events/async-daemon/reading-async-data#reading-your-own-writes).
 
 ### Database provisioning has its own command timeout <Badge type="tip" text="new" />
 
@@ -1096,7 +1104,7 @@ the store's command timeout, which is usually tuned for queries
 ([#6060](https://github.com/JasperFx/marten/issues/6060)). It only ever lengthens the timeout. Set it on the
 single-server tenancy (`ProvisioningCommandTimeout`), on `CreateDatabasesForTenants()`
 (`ProvisioningCommandTimeout(TimeSpan)`), and for extension installs on `opts.Advanced.Migrator`. See
-[provisioning timeouts](/configuration/multitenancy#provisioning-command-timeout).
+[provisioning timeouts](/multi-tenancy/database-per-tenant#provisioning-command-timeout).
 
 ### `MultiTenantedWithSingleServer()` has no default tenant <Badge type="warning" text="behavior change" /> {#single-server-has-no-default-tenant}
 
@@ -1125,7 +1133,7 @@ The read-only tenant lookups changed too ([#6245](https://github.com/JasperFx/ma
   find a tenant mapped with `InDatabaseNamed()` before that tenant has been used. They still never create a database:
   one this process hasn't built yet is found only if it already exists.
 - Each database's `TenantIds` lists its tenants, and the new `ISingleServerMultiTenancy.TenantsByDatabase()` lists them
-  without creating any database ([details](/configuration/multitenancy#single-server-tenants-by-database)).
+  without creating any database ([details](/multi-tenancy/database-per-tenant#single-server-tenants-by-database)).
 - `IsTenantStoredInCurrentDatabase()` and `session.ForTenant()` no longer create a database for a tenant id that isn't
   in the session's database.
 
@@ -1172,7 +1180,7 @@ When the high water mark is above the highest assigned event sequence, `store.Ad
 (and `marten --correct`) pulls the mark back to that sequence, and now only pulls back the projections and
 subscriptions that are also above it. Before, it set every progression to that sequence, so a shard that was behind it
 moved forward and never processed the events in between
-([#6185](https://github.com/JasperFx/marten/issues/6185)). Also fixed in 9.64.0. See [diagnostics](/events/projections/async-daemon#diagnostics).
+([#6185](https://github.com/JasperFx/marten/issues/6185)). Also fixed in 9.64.0. See [diagnostics](/events/async-daemon/monitoring#diagnostics).
 
 ### `MartenDaemonModeIsSolo()` keeps the daemon `AddAsyncDaemon()` registered <Badge type="warning" text="behavior change" />
 
@@ -1197,7 +1205,7 @@ helper still registers the explicit coordinator, and nothing runs until the test
   Unhealthy.
 
 There is also a new `AddMartenAsyncDaemonHealthCheck<TStore>()` for a store added with `AddMartenStore<TStore>()`. See
-[Async Daemon HealthChecks](/events/projections/healthchecks).
+[Async Daemon HealthChecks](/events/async-daemon/healthchecks).
 
 <!-- Jeremy to review -->
 The check itself is now JasperFx's shared `ProjectionLagHealthCheck` (JasperFx 3.22,
@@ -1240,7 +1248,7 @@ transient retries and the per-projection `MaximumHopperSize` in the table above 
 
 Defaults that already turned on during 9.x minors, for readers coming from an older 9.x: the daemon's connection
 governors (`MaxConcurrentEventLoadsPerDatabase` and `MaxConcurrentBatchWritesPerDatabase`, both 4, since 9.13;
-[details](/events/projections/async-daemon#daemon-connection-governors)) and `StreamOne<T>` emitting an `ETag`
+[details](/events/async-daemon/tuning#daemon-connection-governors)) and `StreamOne<T>` emitting an `ETag`
 (opt out with `EmitETag = false`; [details](/documents/aspnetcore)).
 
 #### Restoring V9 defaults {#restoring-v9-defaults}
@@ -1251,15 +1259,15 @@ Marten 9 had [`RestoreV8Defaults()`](#restoring-v8-defaults). It does not call `
 
 | Setting | Marten 9 value | Docs |
 | --- | --- | --- |
-| `Events.EnableExtendedProgressionTracking` | `false` | [Async Projection Daemon](/events/projections/async-daemon) |
+| `Events.EnableExtendedProgressionTracking` | `false` | [Async Projection Daemon](/events/async-daemon/) |
 | `Events.DcbConflictScope` | `TagValue` | [Dynamic Consistency Boundaries](/events/dcb#scoping-conflicts-by-event-type) |
 | `GateSideEffectsBehindPriorVersion` on every registered projection | `false` | [Rebuilding](/events/projections/rebuilding) |
 | `Events.EnableSideEffectsOnInlineProjections` | `false` | [Side Effects](/events/projections/side-effects#side-effects-in-inline-projections) |
-| `Events.EnableStrictStreamIdentityEnforcement` | `false`, even with `UseArchivedStreamPartitioning` on | [Archiving](/events/archiving#strict-stream-identity-after-archive) |
+| `Events.EnableStrictStreamIdentityEnforcement` | `false`, even with `UseArchivedStreamPartitioning` on | [Archiving](/events/archive-partitioning#strict-stream-identity-after-archive) |
 | `Events.EnableEventSkippingInProjectionsOrSubscriptions` | `false` | [Marking Events as Skipped](/events/skipping) |
 | `OpenTelemetry.EnableEventCounters` and `OpenTelemetry.EnableFetchForWritingMetrics` | `false` | [Open Telemetry](/otel) |
 | System.Text.Json `AllowOutOfOrderMetadataProperties` | `false` | [JSON Serialization](/configuration/json) |
-| `Projections.Errors.ApplyErrors` and `Projections.Errors.SerializationErrors` | `Skip` | [Async Projection Daemon](/events/projections/async-daemon#parking-a-failing-identity) |
+| `Projections.Errors.ApplyErrors` and `Projections.Errors.SerializationErrors` | `Skip` | [Async Projection Daemon](/events/async-daemon/errors#parking-a-failing-identity) |
 
 <!-- Jeremy to review -->
 The side-effect gate is a per-projection setting in JasperFx, so `RestoreV9Defaults()` turns it off for every
@@ -1419,7 +1427,7 @@ the events already in the store.
 to match the new key. The first schema apply after upgrading makes these changes and keeps the existing rows.
 
 The daemon now checks skipped sequence ranges for events that commit late, records them, and rebuilds their streams
-in async single-stream projections ([details](/events/projections/async-daemon#events-that-commit-late)).
+in async single-stream projections ([details](/events/async-daemon/high-water-mark#events-that-commit-late)).
 `opts.Events.EnableAdvancedAsyncTracking = false` turns that off. The schema change stays either way.
 
 ### `MetadataConfig.EnableAll()` also enables the user name <Badge type="warning" text="behavior change" /> {#metadataconfig-enableall-also-enables-the-user-name}
@@ -1590,7 +1598,7 @@ opts.Events.EnableSideEffectsOnInlineProjections = false;
 
 <!-- Jeremy to review -->
 `opts.Events.UseArchivedStreamPartitioning` is off by default, as it was in Marten 9
-([Hot/Cold Storage Partitioning](/events/archiving#hot-cold-storage-partitioning)).
+([Hot/Cold Storage Partitioning](/events/archive-partitioning#hot-cold-storage-partitioning)).
 The 10.0 alphas from alpha.2 turned it on by
 default. That was reversed before 10.0.0-rc.1 because partitioning costs something on every write, which only pays off
 for a system that archives streams.
@@ -1622,7 +1630,7 @@ that rig, not guarantees:
   against 4,542, starting a stream 4,705 against 4,957.
 - Appends with the async daemon running, about 9% slower: 4,470 against 4,903 ops/s.
 
-[What it costs](/events/archiving#what-it-costs) has the same numbers as a table.
+[What it costs](/events/archive-partitioning#what-it-costs) has the same numbers as a table.
 
 **Strict stream identity now follows partitioning.** `opts.Events.EnableStrictStreamIdentityEnforcement` is on
 whenever `UseArchivedStreamPartitioning` is, unless you set it yourself. In Marten 9 it stayed off until you turned it
@@ -1654,7 +1662,7 @@ The first schema apply under Marten 10 also releases `mt_events_sequence` from i
 the sequence along with it. Marten 10 creates the sequence without an owner.
 
 Archived-stream partitioning still cannot be combined with
-[per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning) (`UseTenantPartitionedEvents`),
+[per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning) (`UseTenantPartitionedEvents`),
 which partitions the same tables by tenant, and strict stream identity stays off under it unless you set it.
 
 ### Document metadata stays opt-in {#document-metadata-stays-opt-in}
@@ -1695,7 +1703,7 @@ set to; if that's a person's name or login and you have data-retention rules, de
 
 <!-- Jeremy to review -->
 `StartIndexesByTenantId` is off by default, as in Marten 9
-([details](/documents/multi-tenancy#make-all-documents-start-their-index-by-tenant-id)). The 10.0 alphas from alpha.2,
+([details](/multi-tenancy/documents#make-all-documents-start-their-index-by-tenant-id)). The 10.0 alphas from alpha.2,
 and 10.0.0-rc.1, turned it on for every conjoined (multi-tenanted) document. That was reverted in rc.2, because as a default it dropped and recreated
 every computed index on every conjoined table during the upgrade, blocking writes while each index was rebuilt
 ([#6144](https://github.com/JasperFx/marten/issues/6144)).
@@ -1859,7 +1867,7 @@ while the locks were released, silently
 cannot upgrade, either `UseAdvisoryLockTransaction = true` or `UseMonitoredAdvisoryLock = false`
 avoids it — prefer the first, since the second gives up fail-over detection.
 
-See [Solo vs. HotCold](/events/projections/async-daemon#solo-vs-hotcold) for details.
+See [Solo vs. HotCold](/events/async-daemon/#solo-vs-hotcold) for details.
 
 ## Key Changes in 9.21.0
 
@@ -1998,7 +2006,7 @@ recommends.
 | Setting | Marten 8 value | Docs |
 | --- | --- | --- |
 | `Events.AppendMode` | `EventAppendMode.Rich` | [Event Appending](events/appending.md) |
-| `Events.EnableAdvancedAsyncTracking` | `false` | [Async Projection Daemon](events/projections/async-daemon.md) |
+| `Events.EnableAdvancedAsyncTracking` | `false` | [Async Projection Daemon](/events/async-daemon/) |
 | `Events.UseIdentityMapForAggregates` | `false` | [Aggregate Projections](events/projections/aggregate-projections.md) |
 | `Events.EnableBigIntEvents` | `false` | [Event Store](events/index.md) |
 | `DisableNpgsqlLogging` | `false` | [StoreOptions](configuration/storeoptions.md) |
@@ -2215,8 +2223,9 @@ public async Task<bool> ShouldDelete(Breakdown e, Trip trip, IQuerySession sessi
 }
 ```
 
-`partial` is needed on projection classes (subclasses of `SingleStreamProjection`,
-`MultiStreamProjection` or `EventProjection`) so the generator can add the dispatcher to them.
+An `EventProjection` subclass must be `partial`, because its dispatcher is generated into the class. A
+`SingleStreamProjection` or `MultiStreamProjection` subclass only needs `partial` when it is generic or nested inside
+a `private` or `protected` type, and then so does every containing type.
 Self-aggregating types, used through `Projections.Snapshot<T>()`, `LiveStreamAggregation<T>()`,
 `AggregateStreamAsync<T>()` or `FetchLatest<T>()`, do not need to be `partial`.
 
@@ -2632,7 +2641,7 @@ services.AddMarten(opts =>
     .BuildSessionsWith<CustomSessionFactory>();
 
 // In a "Production" environment, we're turning off the
-// automatic database migrations and dynamic code generation
+// automatic database migrations
 services.CritterStackDefaults(x =>
 {
     x.Production.ResourceAutoCreate = AutoCreate.None;
@@ -2709,21 +2718,21 @@ The scope of breaking changes is limited, but we highly encourage migrating from
 ### Other notable new features:
 
 - **[Added support for reusing Documents in the same async projection batch](/events/projections/event-projections.md#reusing-documents-in-the-same-batch).** By default, Marten does batch to handle multiple events for the projection in one update. When using `EventProjection` and updating data manually using `IDocumentOperations`, this may cause changes made for previous batch items not to be visible. Now you can opt-in for tracking documents by an identity within a batch using the `EnableDocumentTrackingByIdentity` async projection option. Read more in [related docs](/events/projections/event-projections.md#reusing-documents-in-the-same-batch).
-- **Enabled the possibility of applying projections with different Conjoined Tenancy scopes for projections.** Enabled global projection for events with a conjoined tenancy style. Read more in [multi-tenancy documentation](/documents/multi-tenancy.md)
+- **Enabled the possibility of applying projections with different Conjoined Tenancy scopes for projections.** Enabled global projection for events with a conjoined tenancy style. Read more in [multi-tenancy documentation](/multi-tenancy/documents)
 - **Added automatic retries when schema updates are running in parallel.** Marten locks the schema update using advisory locks. Previously when acquiring lock failed, then schema update also failed. Now it will be retried, which enables easier parallel automated tests and running schema migration during the startup for the containerized environment.
 
 ## Key Changes in 5.0.0
 
 V5 was a much smaller release for Marten than V4, and should require much less effort to move from V4 to V5 as it did from V2/3 to V4.
 
-- The [async daemon](/events/projections/async-daemon) has to be explicitly added with a chained call to `AddAsyncDaemon(mode)`
+- The [async daemon](/events/async-daemon/) has to be explicitly added with a chained call to `AddAsyncDaemon(mode)`
 - The [Marten integration with .Net bootstrapping](/getting-started) now has the ability to split the Marten configuration for testing overrides or modular configuration
 - `IInitialData` services are executed within IHost bootstrapping. See [Initial Baseline Data](/documents/initial-data).
 - New facility to [apply all detected database changes on application startup](/schema/migrations.html#apply-all-outstanding-changes-upfront).
 - Ability to [register multiple Marten document stores in one .Net IHost](/configuration/hostbuilder.html#ancillary-marten-stores)
 - The "pre-built code generation" feature had a new, easier to use option in V5 (retired in 9.0 — see [Runtime code generation removed](#runtime-code-generation-removed))
 - New ["Optimized Artifact Workflow"](/configuration/optimized_artifact_workflow) option
-- Some administrative or diagnostic methods that were previously on `IDocumentStore.Advanced` migrated to database specific access [as shown here](/configuration/multitenancy.html#administering-multiple-databases).
+- Some administrative or diagnostic methods that were previously on `IDocumentStore.Advanced` migrated to database specific access [as shown here](/multi-tenancy/managing-databases#administering-multiple-databases).
 
 ## Key Changes in 4.0.0
 
@@ -2736,7 +2745,7 @@ Other key, breaking changes:
 - The [compiled query](/documents/querying/compiled-queries) syntax changed
 - The [event store](/events/) support has quite a few additions
 - [Projections](/events/projections/) in Marten have moved to an all new programming model. Some of it is at least similar, but read the documentation on projection types before moving a Marten application over
-- The [async daemon](/events/projections/async-daemon) was completely rewritten, and is now about to run in application clusters and handle multi-tenancy
+- The [async daemon](/events/async-daemon/) was completely rewritten, and is now about to run in application clusters and handle multi-tenancy
 - A few diagnostic methods moved within the API
 - Document types need to be public now, and Marten will alert you if document types are not public
 - The dynamic code in Marten moved to a runtime code generation model. (Marten 9.0 retired that path entirely — see [Runtime code generation removed](#runtime-code-generation-removed).)

@@ -1,6 +1,6 @@
 # Stream Compacting <Badge type="tip" text="8.0" />
 
-One of the earliest lessons I learned designing software systems is that reigning in unchecked growth of databases through judicious pruning and archiving can do wonders for system performance over time. As yet another tool in the toolbox for scaling Marten and in collaboration with a JasperFx Software customer, we’re adding an important feature in Marten 8.0 called “Stream Compacting” that can be used to judiciously shrink Marten’s event storage to keep the database a little more limber as old data is no longer relevant.
+One of the earliest lessons I learned designing software systems is that reigning in unchecked growth of databases through judicious pruning and archiving can do wonders for system performance over time. As yet another tool in the toolbox for scaling Marten and in collaboration with a JasperFx Software customer, Marten has a feature called “Stream Compacting” that can be used to judiciously shrink Marten’s event storage to keep the database a little more limber as old data is no longer relevant.
 
 Let’s say that you failed to be omniscient in your event stream modeling and ended up with a longer stream of events than you’d ideally like and that is bloating your database size and maybe impacting performance. Maybe you’re going to be in a spot where you don’t really care about all the old events, but really just want to maintain the current projected state and more recent events. And maybe you’d like to throw the old events in some kind of “cold” storage like an S3 bucket or [something to be determined later].
 
@@ -127,7 +127,7 @@ included) that was behind never saw the compacted events at all ([#6050](https:/
 
 Being past an event isn't always proof of having seen it. When the async daemon's high water mark skips a sequence range, an
 event can still commit late inside that range, after every projection moved past it. With
-[late event detection](/events/projections/async-daemon#events-that-commit-late) on, the daemon checks a skipped range for such
+[late event detection](/events/async-daemon/high-water-mark#events-that-commit-late) on, the daemon checks a skipped range for such
 events for `LateEventDetectionWindow` (one hour by default) after the skip. Until it's done, Marten also refuses
 to compact a stream whose events sit in the gaps of that range, and the exception names the skip, its range, and when recovery
 will close it ([#6114](https://github.com/JasperFx/marten/issues/6114)). This needs `opts.Projections.EnableLateEventDetection`,

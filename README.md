@@ -45,9 +45,9 @@ While Marten is open source, [JasperFx Software offers paid support and consulti
 
 ### Prerequisites
 
-- [.NET SDK](https://dotnet.microsoft.com/download) 9.0 **and** 10.0 — the libraries and test projects
-  multi-target `net9.0;net10.0`
-- [Docker](https://www.docker.com/) (recommended) or your own PostgreSQL 13+ server
+- [.NET SDK](https://dotnet.microsoft.com/download) 10.0 **and** 11.0 — the libraries and test projects
+  multi-target `net10.0;net11.0`
+- [Docker](https://www.docker.com/) (recommended) or your own PostgreSQL 15+ server
 - [Node.js](https://nodejs.org/en/) 22+ — only needed to work on the documentation website
 
 The build is driven by [Nuke](https://nuke.build/) (`build/build.cs`). `build.sh`, `build.ps1` and
@@ -60,8 +60,7 @@ The build is driven by [Nuke](https://nuke.build/) (`build/build.cs`). `build.sh
 
 ### PostgreSQL
 
-Marten supports **PostgreSQL 13 or later**; the async daemon relies on `pg_current_snapshot()`,
-which first shipped in 13.
+Marten supports **PostgreSQL 15 or later**.
 
 The quickest way to get a test database is the Docker Compose file at the repository root:
 

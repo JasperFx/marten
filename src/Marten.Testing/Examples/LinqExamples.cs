@@ -108,7 +108,7 @@ public class LinqExamples
         session.Query<Target>().OrderBy(x => x.Date).ThenBy(x => x.Number);
 
         // If you're brave, you can even use raw SQL literals as of Marten v7!
-        session.Query<Target>().OrderBySql("substring(d.data -> 'String', 1, 2)");
+        session.Query<Target>().OrderBySql("substring(d.data ->> 'String', 1, 2)");
     }
 
     #endregion

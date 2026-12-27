@@ -1,3 +1,7 @@
+---
+description: "Store embeddings and run vector similarity searches in Marten with pgvector."
+---
+
 # pgvector Support
 
 `Marten.PgVector` is an optional companion package that adds vector similarity search and hybrid (keyword plus vector) search to Marten on top of the [pgvector](https://github.com/pgvector/pgvector) PostgreSQL extension. It is published from the Marten repo under the MIT license and ships as the `Marten.PgVector` NuGet package.
@@ -15,6 +19,8 @@ What it gives you:
 ::: tip
 This page describes Marten.PgVector 9.37.0 and later. Code written against earlier versions still compiles, with obsolete warnings. See [Upgrading from the pre-9.36 API](#upgrading-from-the-pre-9-36-api) and [What changed in 9.37](#what-changed-in-9-37).
 :::
+
+[Full-Text, Vector, and Hybrid Search in Polecat, Fisher, and Marten](https://jasperfx.net/news/full-text-vector-hybrid-search-across-the-critter-stack) compares this with the same search features in Polecat and Fisher.
 
 ## Installation
 

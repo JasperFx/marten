@@ -603,7 +603,7 @@ distinct type. When the `DocumentStore` is built, Marten checks that each mapped
 
 Any issues will result in Marten raising an `InvalidProjectionException` with details about what went wrong.
 
-The [parked identities](/events/projections/async-daemon#parking-a-failing-identity) list of an `Async` read model
+The [parked identities](/events/async-daemon/errors#parking-a-failing-identity) list of an `Async` read model
 shows its owned key, or, when it owns none, its first mapped key.
 
 ### Composite Projections

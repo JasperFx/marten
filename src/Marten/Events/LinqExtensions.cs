@@ -9,6 +9,7 @@ using Marten.Linq.Members;
 using Marten.Linq.Parsing;
 using Marten.Linq.Parsing.Methods;
 using Weasel.Postgresql.SqlGeneration;
+using Marten.Events.Schema;
 
 namespace Marten.Events;
 
@@ -71,21 +72,23 @@ internal class HasTagParser: IMethodCallParser
 
         // TagTables mode (default): correlate to the per-tag table via seq_id, mirroring the JOIN that
         // BuildTagQuerySql emits. The `d` alias is the mt_events table of the event query.
-        var extracted = registration.ExtractValue(value);
         var schema = events.DatabaseSchemaName;
         var suffix = registration.TableSuffix;
+
+        // #6488: a DateOnly is bound as the day, and its min/max also match the infinity a rich append stored
+        var (valueSql, extracted) = DcbTagValueSql.EqualsWithPlaceholder("value", registration.ExtractValue(value)!);
 
         // Under conjoined tenancy seq_id is not unique across tenants (per-tenant sequences), so the
         // correlated subquery must also match tenant_id; the outer event query is already tenant-scoped.
         if (events.TenancyStyle == TenancyStyle.Conjoined)
         {
             return new WhereFragment(
-                $"d.seq_id in (select seq_id from {schema}.mt_event_tag_{suffix} where value = ? and tenant_id = d.tenant_id)",
+                $"d.seq_id in (select seq_id from {EventTagTable.QualifiedNameFor(schema, suffix)} where {valueSql} and tenant_id = d.tenant_id)",
                 extracted);
         }
 
         return new WhereFragment(
-            $"d.seq_id in (select seq_id from {schema}.mt_event_tag_{suffix} where value = ?)",
+            $"d.seq_id in (select seq_id from {EventTagTable.QualifiedNameFor(schema, suffix)} where {valueSql})",
             extracted);
     }
 }
