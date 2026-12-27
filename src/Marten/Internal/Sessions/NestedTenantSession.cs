@@ -110,6 +110,9 @@ internal class NestedTenantSession: DocumentSessionBase, ITenantOperations
         return storage;
     }
 
+    internal override void ShareTenantNeutralStateFor<T>(IDocumentStorage<T> storage) =>
+        this.ShareTenantNeutralStateWith(_parent, storage);
+
     public override void Dispose()
     {
         // NOTHING

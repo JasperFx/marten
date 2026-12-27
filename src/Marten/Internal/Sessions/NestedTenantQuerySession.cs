@@ -35,4 +35,7 @@ internal class NestedTenantQuerySession: QuerySession, ITenantQueryOperations
         this.ShareTenantNeutralStateWith(_parent, storage);
         return storage;
     }
+
+    internal override void ShareTenantNeutralStateFor<T>(IDocumentStorage<T> storage) =>
+        this.ShareTenantNeutralStateWith(_parent, storage);
 }
