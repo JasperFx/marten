@@ -12,3 +12,5 @@
 /documents/multi-tenancy.html                 /multi-tenancy/documents    301!
 /events/multitenancy                          /multi-tenancy/events    301!
 /events/multitenancy.html                     /multi-tenancy/events    301!
+/scenarios/copy-and-transform-stream          /events/copy-and-transform-stream    301!
+/scenarios/copy-and-transform-stream.html     /events/copy-and-transform-stream    301!

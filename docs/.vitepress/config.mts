@@ -225,8 +225,6 @@ const config: UserConfig<DefaultTheme.Config> = {
             { text: 'Bulk Appending Events', link: '/events/bulk-appending' },
             { text: 'Querying Events', link: '/events/querying' },
             { text: 'Metadata', link: '/events/metadata' },
-            { text: 'Archiving Streams', link: '/events/archiving' },
-            { text: 'Shrinking mt_events', link: '/events/shrinking' },
             { text: 'Natural Keys', link: '/events/natural-keys' },
             { text: 'Dynamic Consistency Boundary', link: '/events/dcb' },
             { text: 'Optimizing Performance', link: '/events/optimizing' },
@@ -281,13 +279,18 @@ const config: UserConfig<DefaultTheme.Config> = {
               text: 'Event Versioning',
               link: '/events/versioning'
             },
-            { text: 'Stream Compacting', link: '/events/compacting' },
-            { text: 'Rewriting Stored Events', link: '/events/rewriting' },
             {
-              text: 'Removing Protected Information',
-              link: '/events/protection'
+              text: 'Managing Stored Events', link: '/events/managing-events', collapsed: true, items: [
+                { text: 'Archiving Streams', link: '/events/archiving' },
+                { text: 'Partitioning Archived Events', link: '/events/archive-partitioning' },
+                { text: 'Stream Compacting', link: '/events/compacting' },
+                { text: 'Shrinking mt_events', link: '/events/shrinking' },
+                { text: 'Deleting Streams', link: '/events/deleting-streams' },
+                { text: 'Marking Events as Skipped', link: '/events/skipping' },
+                { text: 'Rewriting Stored Events', link: '/events/rewriting' },
+                { text: 'Copying and Transforming a Stream', link: '/events/copy-and-transform-stream' },
+                { text: 'Removing Protected Information', link: '/events/protection' },]
             },
-            { text: 'Marking Events as Skipped', link: '/events/skipping' },
             {
               text: 'Aggregates, events and repositories',
               link: '/scenarios/aggregates-events-repositories'
@@ -392,10 +395,6 @@ const config: UserConfig<DefaultTheme.Config> = {
             {
               text: 'Aggregates, events and repositories',
               link: '/scenarios/aggregates-events-repositories'
-            },
-            {
-              text: 'Copy and transform stream',
-              link: '/scenarios/copy-and-transform-stream'
             },
             {
               text: 'Dynamic data',

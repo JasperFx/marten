@@ -32,7 +32,7 @@ builder.Services.AddMarten(opts =>
 <!-- endSnippet -->
 
 The archived stream option is off by default. It is further described, along with what it costs, in the section on
-[Hot/Cold Storage Partitioning](/events/archiving.html#hot-cold-storage-partitioning). Turn it on when your system
+[Hot/Cold Storage Partitioning](/events/archive-partitioning#hot-cold-storage-partitioning). Turn it on when your system
 archives whole streams.
 
 ::: tip

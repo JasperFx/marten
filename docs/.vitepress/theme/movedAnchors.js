@@ -101,6 +101,16 @@ const movedAnchors = {
       'removing-tenants-at-runtime',
       'migrating-an-existing-conjoined-store'
     ]
+  },
+  '/events/archiving': {
+    '/events/archive-partitioning': [
+      'hot-cold-storage-partitioning',
+      'what-it-costs',
+      'strict-stream-identity-after-archive'
+    ],
+    '/events/deleting-streams': [
+      'deleting-a-stream-permanently'
+    ]
   }
 }
 
