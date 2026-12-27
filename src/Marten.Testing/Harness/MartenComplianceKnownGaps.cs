@@ -41,6 +41,15 @@ public static class MartenComplianceKnownGaps
     };
 
     /// <summary>
+    ///     jasperfx#1502 facts of DocumentConjoinedTenancyCompliance that Marten fails.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> DocumentTenantViews = new Dictionary<string, string>
+    {
+        ["each_tenant_view_keeps_its_own_identity_map"] =
+            "found adopting JasperFx 3.39 (marten#6477): the fact stores a second instance of a document a tenant view's identity map already holds, which Marten's identity map refuses on purpose (Store the instance the session handed you, or Eject)"
+    };
+
+    /// <summary>
     ///     Skips the running fact if its method name is a key of <paramref name="gaps" />; the value names the issue.
     /// </summary>
     public static void SkipIfKnownGap(IReadOnlyDictionary<string, string> gaps)
