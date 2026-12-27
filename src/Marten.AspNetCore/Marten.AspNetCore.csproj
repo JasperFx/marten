@@ -24,6 +24,7 @@
 
     <ItemGroup>
         <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks"/>
+        <PackageReference Include="JasperFx.Events.AspNetCore"/>
     </ItemGroup>
 
     <Import Project="../../Analysis.Build.props"/>

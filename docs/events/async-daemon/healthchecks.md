@@ -109,6 +109,12 @@ app.MapHealthChecks("/health");
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.AspNetCore.Testing/health_check_documentation_samples.cs#L58-L67' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_high_water_health_check' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+Since 10.7 the decision, the memory between probes and the auto-restart are the `HighWaterMarkHealthCheck` Marten
+shares with Polecat and Fisher in JasperFx.Events <Badge type="tip" text="10.7" />. Marten still reads its own
+high-water rows, and its database filters and `ExternallyManaged` opt-in below feed the shared check. An Unhealthy
+description names the row as `database 'x'`, or `database 'x', shard 'HighWaterMark:tenant'` for a per-tenant mark.
+Every option, overload and settings type below is the same as before.
+
 The check is deliberately conservative to avoid false positives:
 
 - **Gating.** It reports Healthy (not applicable) unless the store actually runs the daemon —
@@ -248,7 +254,9 @@ services.AddHealthChecks().AddMartenParkedIdentitiesHealthCheck();
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.AspNetCore.Testing/parked_identities_health_check.cs#L109-L113' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_registering_the_parked_identities_health_check' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-Map it with `app.MapHealthChecks("/health")` like the others. It reports:
+Map it with `app.MapHealthChecks("/health")` like the others. Since 10.7 it is the `ParkedIdentityHealthCheck` Marten
+shares with Polecat and Fisher in JasperFx.Events <Badge type="tip" text="10.7" />, over every database of the store. It
+reports:
 
 - **Degraded** while any identity is parked in any of the store's databases, naming each projection and tenant with its
   count, then the first 10 parked identities of each projection. A parked document is stuck at its last good state until

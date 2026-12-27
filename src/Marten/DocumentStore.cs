@@ -89,9 +89,12 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
         // when test projects share compile references with incompatible stream identity types.
         Options.Projections.AssertValidity(Options);
         Options.Projections.AssertMappedNaturalKeysAgreeOnGlobalTenancy();
-        Options.Projections.AssertNaturalKeysAreNotStreamIdentities();
-        Options.Projections.AssertNoPriorVersionMarkOnVersionedAggregates();
         Options.Projections.AssertPriorVersionsCanBeKept();
+        // jasperfx#1533: the shared refusals. Marten's composite members always move with the composite until #5247,
+        // so every aggregate member of a version-bumped async composite is named.
+        Options.Projections.AssertNaturalKeysAreNotStreamIdentities(Options.EventGraph.StreamIdentity);
+        Options.Projections.AssertNoPriorVersionMarkOnVersionedAggregates("Marten",
+            "https://github.com/JasperFx/marten/issues/5632", compositeMembersKeepTheirOwnVersions: false);
 
         if (Options.LogFactory != null)
         {

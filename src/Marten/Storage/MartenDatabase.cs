@@ -254,7 +254,23 @@ public partial class MartenDatabase: PostgresqlDatabase, IMartenDatabase, IProje
 
     public override DatabaseDescriptor Describe()
     {
-        var descriptor = base.Describe();
+        var described = base.Describe();
+
+        // marten#6477: DatabaseDescriptor.ServerKey (JasperFx 3.39) is the host plus Port, so two databases on one host
+        // but on different ports count as different servers for build-slot limits and Wolverine's placement. Port is
+        // init-only and Weasel does not set it yet, so the descriptor Weasel built is copied with the port added.
+        var descriptor = new DatabaseDescriptor
+        {
+            Engine = described.Engine,
+            ServerName = described.ServerName,
+            Port = PortFor(DataSource.ConnectionString),
+            DatabaseName = described.DatabaseName,
+            Subject = described.Subject,
+            Identifier = described.Identifier,
+            SubjectUri = described.SubjectUri,
+            SchemaOrNamespace = described.SchemaOrNamespace
+        };
+        descriptor.TenantIds.AddRange(described.TenantIds);
 
         // #6297: an immutable snapshot (weasel#941), so a tenant resolved while this runs (#6245) can't tear the copy
         foreach (var tenantId in TenantIdsSnapshot)
@@ -269,6 +285,39 @@ public partial class MartenDatabase: PostgresqlDatabase, IMartenDatabase, IProje
         }
 
         return descriptor;
+    }
+
+    /// <summary>
+    ///     The port of the server a PostgreSQL connection string points at: the inline port of its first host
+    ///     (<c>Host=db1:5433,db2</c>), otherwise its <c>Port</c>, which Npgsql defaults to 5432.
+    /// </summary>
+    internal static int? PortFor(string? connectionString)
+    {
+        if (connectionString.IsEmpty()) return null;
+
+        try
+        {
+            var builder = new NpgsqlConnectionStringBuilder(connectionString);
+            var firstHost = (builder.Host ?? string.Empty).Split(',')[0].Trim();
+
+            // An inline port: "[::1]:5433" for an IPv6 literal, "db1:5433" otherwise. A bare IPv6 literal has
+            // several colons and no port.
+            var portText = firstHost.StartsWith('[')
+                ? firstHost.IndexOf("]:", StringComparison.Ordinal) is var close and > 0 ? firstHost[(close + 2)..] : null
+                : firstHost.Count(c => c == ':') == 1 ? firstHost[(firstHost.IndexOf(':') + 1)..] : null;
+
+            if (portText != null && int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out var inline))
+            {
+                return inline;
+            }
+
+            return builder.Port;
+        }
+        catch (Exception)
+        {
+            // Only feeds the descriptor, so a connection string Npgsql cannot parse leaves the port unknown
+            return null;
+        }
     }
 
     public override void ResetSchemaExistenceChecks()
