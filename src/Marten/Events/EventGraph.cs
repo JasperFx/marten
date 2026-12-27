@@ -279,40 +279,18 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
         return null;
     }
 
+    /// <summary>
+    ///     The shared <see cref="EventRegistry.BuildEvent" /> wraps the data, or hands back an envelope that is already
+    ///     built with its type names and tags (jasperfx#1533). Marten adds only its #6456 check that the event data is
+    ///     not a collection by mistake, made against the active case of a C# union.
+    /// </summary>
     public override IEvent BuildEvent(object eventData)
     {
         ArgumentNullException.ThrowIfNull(eventData);
 
-        if (eventData is IEvent e)
-        {
-            assertNotACollection(e.EventType);
+        assertNotACollection(eventData is IEvent e ? e.EventType : UnionTypes.Unwrap(eventData).GetType());
 
-            var mapping = EventMappingFor(e.EventType);
-            e.EventTypeName = mapping.EventTypeName;
-            e.DotNetTypeName = mapping.DotNetTypeName;
-
-            // #6225 / jasperfx#1343: every tag source -- explicit WithTag (refused when its type is not registered,
-            // #6226), [DcbTag] members, then the tag rules -- applied in the one shared place
-            ApplyEventTags(e);
-            return e;
-        }
-        else
-        {
-            // #5735 / jasperfx#1053: a C# union is stored as its active case, so each case gets its own
-            // event type name and the stored JSON (which STJ writes as the bare case anyway) reads back by
-            // that name. The base EventRegistry.BuildEvent does this too, but this override never reaches
-            // it. Before .NET 11 no type is a union and this hands back eventData unchanged.
-            eventData = UnionTypes.Unwrap(eventData);
-
-            assertNotACollection(eventData.GetType());
-
-            var mapping = EventMappingFor(eventData.GetType());
-            var wrapped = mapping.Wrap(eventData);
-            ApplyEventTags(wrapped);
-            return wrapped;
-        }
-
-
+        return base.BuildEvent(eventData);
     }
 
     // #6456: the collection types a warning has been written for, so it is written once per type
@@ -1057,36 +1035,9 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
     ///     <c>RaiseSideEffects()</c> itself.
     /// </summary>
     internal IReadOnlyList<string> InlineProjectionsThatRaiseSideEffects()
-    {
-        if (!EnableSideEffectsOnInlineProjections) return [];
-
-        return Options.Projections.All
-            .OfType<ProjectionBase>()
-            .Where(x => x.Lifecycle == ProjectionLifecycle.Inline && overridesRaiseSideEffects(x.GetType()))
-            .Select(x => x.Name)
-            .ToList();
-    }
-
-    [UnconditionalSuppressMessage("Trimming", "IL2070",
-        Justification = "Projection types are registered by the application and preserved per the AOT publishing guide. A trimmed RaiseSideEffects override only means the startup warning is not written.")]
-    private static bool overridesRaiseSideEffects(Type projectionType)
-    {
-        try
-        {
-            // An override declared by the application's own projection, not one inherited from JasperFx or Marten
-            return projectionType
-                .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
-                .Any(m => m.Name == "RaiseSideEffects"
-                          && m.DeclaringType != m.GetBaseDefinition().DeclaringType
-                          && m.DeclaringType!.Assembly != typeof(ProjectionBase).Assembly
-                          && m.DeclaringType.Assembly != typeof(EventGraph).Assembly);
-        }
-        catch (Exception)
-        {
-            // Only feeds a warning, so a reflection failure must never stop the store from building
-            return false;
-        }
-    }
+        => EnableSideEffectsOnInlineProjections
+            ? Options.Projections.InlineProjectionsThatRaiseSideEffects(typeof(EventGraph).Assembly)
+            : [];
 
     public List<Type> GlobalAggregates { get; } = new();
 

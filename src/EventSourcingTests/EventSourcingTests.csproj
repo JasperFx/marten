@@ -182,8 +182,9 @@
     <Import Project="../Tests.props" />
 
     <!-- #5735: C# 15 unions only exist on .NET 11, and the `union` keyword needs LangVersion preview (as
-         JasperFx's EventTests and Polecat.Tests). The union tests compile on net11.0 only; Marten itself
-         needs no #if, because UnionTypes.IsUnion is false for every type before .NET 11. -->
+         JasperFx's EventTests and Polecat.Tests). Union tests in Unions/ compile on net11.0 only; Marten itself
+         needs no #if, because UnionTypes.IsUnion is false for every type before .NET 11. Since jasperfx#1529 the
+         union event facts are EventAppendCompliance's, compiled from JasperFx.Events.ComplianceTests on net11.0. -->
     <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
         <LangVersion>preview</LangVersion>
     </PropertyGroup>
