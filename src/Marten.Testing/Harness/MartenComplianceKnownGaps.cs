@@ -50,6 +50,15 @@ public static class MartenComplianceKnownGaps
     };
 
     /// <summary>
+    ///     marten#6501 facts of SubscriptionCompliance that the tenant-partitioned enrolment cannot pass as written.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> PartitionedSubscriptions = new Dictionary<string, string>
+    {
+        ["a_timeout_inside_the_subscription_pauses_the_shard_as_a_transient_failure"] =
+            "found adopting JasperFx 3.40 (marten#6501): the fact waits for the store-wide shard identity (ComplianceSubscription:All), but under tenant-partitioned events the shard runs per tenant (ComplianceSubscription:All:<tenant>), so the wait cannot match. Not yet shown whether the per-tenant shard pauses"
+    };
+
+    /// <summary>
     ///     Skips the running fact if its method name is a key of <paramref name="gaps" />; the value names the issue.
     /// </summary>
     public static void SkipIfKnownGap(IReadOnlyDictionary<string, string> gaps)

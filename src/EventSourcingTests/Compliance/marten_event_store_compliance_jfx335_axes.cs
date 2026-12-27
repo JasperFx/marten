@@ -157,7 +157,15 @@ public class partitioned_fetch_latest_compliance
 }
 
 public class partitioned_subscription_compliance
-    : SubscriptionCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
+    : SubscriptionCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>
+{
+    // marten#6501: a fact that waits for the store-wide shard name, skipped by name, see MartenComplianceKnownGaps
+    public override async System.Threading.Tasks.ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.PartitionedSubscriptions);
+    }
+}
 
 public class partitioned_dcb_tag_query_and_consistency_compliance
     : DcbTagQueryAndConsistencyCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
