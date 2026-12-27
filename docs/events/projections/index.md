@@ -263,8 +263,7 @@ the correct `ILogger`.
 
 ## Rebuilding Projections
 
-Projections need to be rebuilt when the code that defines them changes in a way that requires events to be reapplied in order to maintain correct state. Using an `IDaemon` this is easy to execute on-demand:
-
+Projections need to be rebuilt when the code that defines them changes in a way that requires events to be reapplied in order to maintain correct state. You can rebuild on demand through the async daemon or the `projections` command.
 Refer to [Rebuilding Projections](/events/projections/rebuilding) for more details.
 
 ::: warning

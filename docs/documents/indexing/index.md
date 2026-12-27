@@ -11,14 +11,9 @@ which all come at the cost of slower inserts because it's an imperfect world. Ma
 
 * Indexes on the JSONB data field itself
 * Duplicate properties into separate database fields with a matching index for optimized querying
-* Choose how Postgresql will search within JSONB documents
-* DDL generation rules
-* How documents will be deleted
 
-My own personal bias is to avoid adding persistence concerns directly to the document types, but other developers
-will prefer to use either attributes or the new embedded configuration option with the thinking that it's
-better to keep the persistence configuration on the document type itself for easier traceability. Either way,
-Marten has you covered with the various configuration options shown here.
+You can configure indexes from `StoreOptions`, or with attributes on the document types if you prefer to keep the
+persistence configuration next to the document.
 
 For advice on picking an indexing strategy, see [Indexing JSON Documents in Marten and Polecat](https://jasperfx.net/news/indexing-json-documents-marten-polecat). The index definitions themselves are applied by Weasel, whose [PostgreSQL table and index support](https://weasel.jasperfx.net/postgresql/tables.html) is documented separately.
 

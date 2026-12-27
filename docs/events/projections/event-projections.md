@@ -197,7 +197,7 @@ If you find yourself wanting this feature, maybe look to use one of the aggregat
 
 If there is any need within your `EventProjection` to use and/or modify the exact same document within the same batch of events -- and remember that event batches in projection rebuilds are measured in the hundreds -- you may want to force Marten to use its identity map tracking to cache those documents in memory rather than reloading them. And also to make sure you are applying changes to the correct version of the document as well if you are doing some kind of aggregation within an `EventProjection`.
 
-To use identity map tracking for a particular projection, you should enable it in its async option by setting the `EnableDocumentTrackingByIdentity` property.
+To use identity map tracking for a particular projection, you should enable it in its async option by setting the `EnableDocumentTrackingByIdentity` property. Only the async daemon uses this option. For an `Inline` projection, the tracking is that of the session you append the events with.
 
 <!-- snippet: sample_using_enable_document_tracking_in_event_projection_registration -->
 <a id='snippet-sample_using_enable_document_tracking_in_event_projection_registration'></a>
@@ -215,7 +215,7 @@ var store = DocumentStore.For(opts =>
     );
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/TrackedEventProjection.cs#L13-L28' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_enable_document_tracking_in_event_projection_registration' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/TrackedEventProjection.cs#L15-L30' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_enable_document_tracking_in_event_projection_registration' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Usage of `EnableDocumentTrackingByIdentity` is shown below for an `EventProjection` that potentially makes several changes to the same document:
@@ -249,40 +249,39 @@ public record BaseballGame
 
 public partial class TrackedEventProjection: EventProjection
 {
-    public TrackedEventProjection()
+    public async Task Project(Run run, IDocumentOperations ops, CancellationToken token)
     {
-        throw new NotImplementedException("Redo");
-        // ProjectAsync<Run>(async (run, ops) =>
-        // {
-        //     var game = await ops.LoadAsync<BaseballGame>(run.GameId);
-        //
-        //     var updatedGame = run.Team switch
-        //     {
-        //         Team.HomeTeam => game with
-        //         {
-        //             HomeRuns = game.HomeRuns + 1,
-        //             PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
-        //         },
-        //         Team.VisitingTeam => game with
-        //         {
-        //             VisitorRuns = game.VisitorRuns + 1,
-        //             PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
-        //         },
-        //     };
-        //
-        //     ops.Store(updatedGame);
-        // });
+        // With document tracking on, a later run of the same game in this batch
+        // loads the document stored here instead of the one in the database
+        var game = await ops.LoadAsync<BaseballGame>(run.GameId, token)
+                   ?? new BaseballGame { Id = run.GameId, PlayersWithRuns = [] };
+
+        var updatedGame = run.Team switch
+        {
+            Team.HomeTeam => game with
+            {
+                HomeRuns = game.HomeRuns + 1,
+                PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
+            },
+            _ => game with
+            {
+                VisitorRuns = game.VisitorRuns + 1,
+                PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
+            }
+        };
+
+        ops.Store(updatedGame);
     }
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/TrackedEventProjection.cs#L32-L80' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_enable_document_tracking_in_event_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/TrackedEventProjection.cs#L34-L81' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_enable_document_tracking_in_event_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Event Enrichment <Badge type="tip" text="8.29" />
 
 ::: warning
-Event enrichment is designed for **read model / query model** projections processed by the async
-daemon or inline during `SaveChangesAsync`. It is **not** called during `FetchForWriting()` or
+For an `EventProjection`, enrichment runs in the async daemon and inline during `SaveChangesAsync`. For aggregation
+projections it [runs in the async daemon only](/events/projections/enrichment). It is **not** called during `FetchForWriting()` or
 `FetchLatest()`. Avoid depending on enriched data in write model aggregates used with those APIs.
 :::
 

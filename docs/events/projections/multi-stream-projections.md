@@ -230,7 +230,7 @@ public partial class UserGroupsAssignmentProjection: MultiStreamProjection<UserG
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/MultiStreamProjections/simple_multi_stream_projection.cs#L11-L30' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_view-projection-simple' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-Note that the primary difference between this and `SingleStreamProjection<T>` is the calls to `Identity<TEvent>()` to specify how the events are grouped
+Note that the primary difference between this and `SingleStreamProjection<TDoc, TId>` is the calls to `Identity<TEvent>()` to specify how the events are grouped
 into separate aggregates across streams. We can also do the equivalent of the code above by using a common interface `IUserEvent` on the event types
 we care about and use this:
 
@@ -285,7 +285,7 @@ public partial class CustomerInsightsProjection : MultiStreamProjection<Customer
         => current with { NewCustomers = current.NewCustomers - 1 };
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Bugs/Bug_2883_ievent_not_working_as_identity_source_in_multistream_projections.cs#L70-L90' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_ievent_for_document_identity_in_projections' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Bugs/MultiStream/Bug_2883_ievent_not_working_as_identity_source_in_multistream_projections.cs#L70-L90' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_ievent_for_document_identity_in_projections' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Simple Example of Events Updating Multiple Views
@@ -797,7 +797,7 @@ It is very common that follow up events do not carry the id of the document you 
 - the initial event in a single stream still contains enough information to determine the multi stream group key
 - later events in that same single stream no longer carry that information, even though they still need to update the same projected document
 
-Below are three practical patterns to group events into the right `MultiStreamProjection` document without falling back to a full custom `IProjection`.
+Below are four practical patterns to group events into the right `MultiStreamProjection` document without falling back to a full custom `IProjection`.
 
 ### Pattern 1, resolve the aggregate id through an inline lookup projection
 

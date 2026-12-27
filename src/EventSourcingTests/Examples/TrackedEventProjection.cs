@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Immutable;
+using System.Threading;
+using System.Threading.Tasks;
 using JasperFx.Events.Projections;
 using Marten;
 using Marten.Events.Projections;
@@ -51,29 +53,28 @@ public record BaseballGame
 
 public partial class TrackedEventProjection: EventProjection
 {
-    public TrackedEventProjection()
+    public async Task Project(Run run, IDocumentOperations ops, CancellationToken token)
     {
-        throw new NotImplementedException("Redo");
-        // ProjectAsync<Run>(async (run, ops) =>
-        // {
-        //     var game = await ops.LoadAsync<BaseballGame>(run.GameId);
-        //
-        //     var updatedGame = run.Team switch
-        //     {
-        //         Team.HomeTeam => game with
-        //         {
-        //             HomeRuns = game.HomeRuns + 1,
-        //             PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
-        //         },
-        //         Team.VisitingTeam => game with
-        //         {
-        //             VisitorRuns = game.VisitorRuns + 1,
-        //             PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
-        //         },
-        //     };
-        //
-        //     ops.Store(updatedGame);
-        // });
+        // With document tracking on, a later run of the same game in this batch
+        // loads the document stored here instead of the one in the database
+        var game = await ops.LoadAsync<BaseballGame>(run.GameId, token)
+                   ?? new BaseballGame { Id = run.GameId, PlayersWithRuns = [] };
+
+        var updatedGame = run.Team switch
+        {
+            Team.HomeTeam => game with
+            {
+                HomeRuns = game.HomeRuns + 1,
+                PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
+            },
+            _ => game with
+            {
+                VisitorRuns = game.VisitorRuns + 1,
+                PlayersWithRuns = game.PlayersWithRuns.Add(run.Player)
+            }
+        };
+
+        ops.Store(updatedGame);
     }
 }
 

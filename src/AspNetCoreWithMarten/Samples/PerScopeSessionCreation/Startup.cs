@@ -130,9 +130,6 @@ public class Startup
             {
                 opts.Connection(connectionString);
             })
-            // Using the "Optimized artifact workflow" for Marten >= V5
-            // sets up your Marten configuration based on your environment
-            // See https://martendb.io/configuration/optimized_artifact_workflow.html
             // Chained helper to replace the CustomSessionFactory
             .BuildSessionsWith<ScopedSessionFactory>(ServiceLifetime.Scoped);
 

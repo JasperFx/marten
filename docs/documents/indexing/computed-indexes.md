@@ -5,7 +5,7 @@ Calculated indexes are a great way to optimize the querying of a document type w
 potentially expensive schema changes and extra runtime insert costs.
 :::
 
-If you want to optimize a document type for searches on a certain field within the JSON body without incurring the potential cost of the duplicated field, you can take advantage of Postgresql's [computed index feature](https://www.postgresql.org/docs/9.5/static/indexes-expressional.html) within Marten with this syntax:
+If you want to optimize a document type for searches on a certain field within the JSON body without incurring the potential cost of the duplicated field, you can take advantage of Postgresql's [computed index feature](https://www.postgresql.org/docs/current/indexes-expressional.html) within Marten with this syntax:
 
 <!-- snippet: sample_using-a-simple-calculated-index -->
 <a id='snippet-sample_using-a-simple-calculated-index'></a>
@@ -112,7 +112,7 @@ var store = DocumentStore.For(opts =>
     opts.Schema.For<User>().Index(x => new { x.FirstName, x.LastName });
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Indexes/computed_indexes.cs#L154-L162' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_multi_column_index' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Indexes/computed_indexes.cs#L155-L163' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_multi_column_index' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Customizing a Calculated Index
@@ -129,10 +129,11 @@ var store = DocumentStore.For(_ =>
 
     // The second, optional argument to Index()
     // allows you to customize the calculated index
-    _.Schema.For<Target>().Index(x => x.Number, x =>
+    _.Schema.For<Target>().MultiTenanted().Index(x => x.String, x =>
     {
-        // Change the index method to "brin"
-        x.Method = IndexMethod.brin;
+        // Change the index method. "btree" is the default, and the
+        // only method that PostgreSQL supports for a unique index
+        x.Method = IndexMethod.btree;
 
         // Force the index to be generated with casing rules
         x.Casing = ComputedIndex.Casings.Lower;
@@ -166,7 +167,7 @@ var store = DocumentStore.For(_ =>
     });
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Indexes/computed_indexes.cs#L82-L125' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_customizing-calculated-index' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Indexes/computed_indexes.cs#L82-L126' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_customizing-calculated-index' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Each calculated index on a document type needs its own name. Declaring the same index twice, such as `Index()` on the

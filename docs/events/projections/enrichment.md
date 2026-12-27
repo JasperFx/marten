@@ -6,9 +6,11 @@ Please see the later examples in the page too.
 :::
 
 ::: warning
-Event enrichment via `EnrichEventsAsync` is designed for **read model / query model** projections
-processed by the async daemon or inline during `SaveChangesAsync`. It is **not** called during
-`FetchForWriting()` or `FetchLatest()` with Live aggregations. If your aggregate is used as a
+Register an aggregation projection that relies on `EnrichEventsAsync` as `Async`. The async daemon calls it for every
+batch of events, but an `Inline` aggregation does not call it when `SaveChangesAsync()` applies the events, so it would
+see them without the enriched data. An [`EventProjection`](/events/projections/event-projections) does call it inline.
+
+Enrichment is also **not** called during `FetchForWriting()` or `FetchLatest()` with Live aggregations. If your aggregate is used as a
 write model in CQRS command handlers, avoid depending on enriched event data in your
 `Create`/`Apply`/`Evolve` methods. Instead, resolve reference data directly in your command
 handler before appending events, or include the resolved data in the event payload itself.
@@ -245,7 +247,7 @@ public record EnhancedProviderJoined(Guid BoardId, Provider Provider);
 <!-- endSnippet -->
 
 Here's the enrichment code that looks up a `Provider` for each `ProviderJoined` event, and swaps in a fatter
-`ProviderJoinedEnhanced` event:
+`EnhancedProviderJoined` event:
 
 <!-- snippet: sample_providershift_enricheventsasync -->
 <a id='snippet-sample_providershift_enricheventsasync'></a>

@@ -1,10 +1,10 @@
 # Marten and the PostgreSQL Schema
 
-Marten works by adding tables and functions (yes, Virginia, we've let stored procedures creep back into our life) to a PostgreSQL schema. Marten will generate and add a table and matching `upsert` function for each unique document type as needed. It also adds some other tables and functions for the [event store functionality](/events/) and [HiLo id generation](/documents/identity)
+Marten works by adding tables and functions to a PostgreSQL schema. Marten will generate and add a table for each unique document type as needed. It also adds some other tables and functions for the [event store functionality](/events/) and [HiLo id generation](/documents/identity)
 
 In all cases, the Marten schema objects are all prefixed with `mt_.`
 
-As of Marten v0.8, you have much finer grained ability to control the automatic generation or updates of schema objects through the
+You can control the automatic generation or updates of schema objects through the
 `StoreOptions.AutoCreateSchemaObjects` like so:
 
 <!-- snippet: sample_autocreateschemaobjects -->

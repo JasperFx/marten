@@ -266,8 +266,8 @@ await session.Events.WriteLatest<Order>(orderId, HttpContext,
 ```
 
 ::: warning
-`WriteLatest<T>()` requires `IDocumentSession` (not `IQuerySession`) because
-`FetchLatest<T>()` is only available on `IDocumentSession`.
+`WriteLatest<T>()` works on the `Events` of an `IQuerySession` or an `IDocumentSession`. A query session has no pending
+events, so it writes the aggregate as the committed events leave it.
 :::
 
 There is also a lower-level `StreamLatestJson<T>()` method on `IEventStoreOperations` that
@@ -343,7 +343,7 @@ Both type arguments are needed, since `T` can't be inferred from the key.
 ## Typed Streaming Result Types <Badge type="tip" text="8.x" /> {#typed-streaming-result-types}
 
 For Minimal API endpoints (and for frameworks like [Wolverine.Http](https://wolverinefx.net/guide/http/)
-that dispatch any `IResult` return value), `Marten.AspNetCore` ships seven typed
+that dispatch any `IResult` return value), `Marten.AspNetCore` ships eight typed
 result wrappers that carry the streaming behavior above as endpoint return values
 while also contributing correct OpenAPI metadata:
 
@@ -775,8 +775,8 @@ there instead of parsing the envelope.
 
 The queryable passed to `StreamPagedByCursor<T>` **must** have at least one
 `OrderBy`/`OrderByDescending` clause, and the **last** ordering in the chain
-must be on a member that is guaranteed unique across the result set — normally
-the document's `Id`. This guarantees the cursor is deterministic: without a
+must be on the document's identity member, normally `Id`. Any other member is
+refused with an `InvalidOperationException`, even one with a unique index. This guarantees the cursor is deterministic: without a
 unique tie-breaker, rows that share the same leading sort key(s) could be
 skipped or repeated across pages.
 

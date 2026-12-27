@@ -24,13 +24,12 @@ builder.Services.AddMarten(options =>
 })
 
 // This is recommended in new development projects
-.UseLightweightSessions()
+.UseLightweightSessions();
 
-// If you're using Aspire, use this option *instead* of specifying a connection
-// string to Marten
-.UseNpgsqlDataSource();
+// If you're using Aspire, or register an NpgsqlDataSource yourself, remove the
+// options.Connection() call above and chain .UseNpgsqlDataSource() here instead
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/AspNetCoreWithMarten/Program.cs#L16-L37' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_startupconfigureservices' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/AspNetCoreWithMarten/Program.cs#L16-L36' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_startupconfigureservices' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The `AddMarten()` method will add these service registrations to your application:
@@ -86,7 +85,7 @@ The second option is to supply a [nested closure](https://martinfowler.com/dslCa
 
 ::: tip
 The samples below use `CritterStackDefaults(...)` to wire per-environment defaults for resource
-auto-create and code generation mode. `CritterStackDefaults` and the underlying `JasperFxOptions`
+auto-create. `CritterStackDefaults` and the underlying `JasperFxOptions`
 are part of the shared JasperFx infrastructure that Marten and Wolverine consume in common — see
 the [JasperFx shared libraries documentation](https://shared-libs.jasperfx.net/configuration/critter-stack-defaults) for the full set
 of options and how development / production defaults are resolved.
@@ -108,7 +107,7 @@ services.AddMarten(opts =>
 });
 
 // In a "Production" environment, we're turning off the
-// automatic database migrations and dynamic code generation
+// automatic database migrations
 services.CritterStackDefaults(x =>
 {
     x.Production.ResourceAutoCreate = AutoCreate.None;
@@ -131,7 +130,7 @@ options.Connection(connectionString);
 services.AddMarten(options);
 
 // In a "Production" environment, we're turning off the
-// automatic database migrations and dynamic code generation
+// automatic database migrations
 services.CritterStackDefaults(x =>
 {
     x.Production.ResourceAutoCreate = AutoCreate.None;
@@ -525,7 +524,7 @@ services.AddMarten(opts =>
     .BuildSessionsWith<CustomSessionFactory>();
 
 // In a "Production" environment, we're turning off the
-// automatic database migrations and dynamic code generation
+// automatic database migrations
 services.CritterStackDefaults(x =>
 {
     x.Production.ResourceAutoCreate = AutoCreate.None;
@@ -667,9 +666,6 @@ services.AddMarten(opts =>
     {
         opts.Connection(connectionString);
     })
-    // Using the "Optimized artifact workflow" for Marten >= V5
-    // sets up your Marten configuration based on your environment
-    // See https://martendb.io/configuration/optimized_artifact_workflow.html
     // Chained helper to replace the CustomSessionFactory
     .BuildSessionsWith<ScopedSessionFactory>(ServiceLifetime.Scoped);
 
@@ -678,7 +674,7 @@ services.CritterStackDefaults(x =>
     x.Production.ResourceAutoCreate = AutoCreate.None;
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/AspNetCoreWithMarten/Samples/PerScopeSessionCreation/Startup.cs#L126-L144' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_addmartenwithcustomsessioncreationbyscope' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/AspNetCoreWithMarten/Samples/PerScopeSessionCreation/Startup.cs#L126-L141' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_addmartenwithcustomsessioncreationbyscope' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ::: tip
@@ -687,8 +683,8 @@ This correlation tracking might be better with structural logging with something
 
 ## Eager Initialization of the DocumentStore
 
-Sorry, but as of Marten 7, it is no longer possible to force the `DocumentStore` to be initialized during `IHost` bootstrapping. 
-We had to make this change to avoid using any synchronous IO during bootstrapping.
+It is not possible to force the `DocumentStore` to be initialized during `IHost` bootstrapping, because that would need
+synchronous IO.
 
 ## Ancillary Marten Stores <Badge type="tip" text="5.0" />
 
