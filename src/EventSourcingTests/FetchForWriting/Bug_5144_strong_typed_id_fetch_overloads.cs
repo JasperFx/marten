@@ -89,26 +89,9 @@ public partial class fetch_for_writing_regressions: OneOffConfigurationsContext
         stream.Aggregate.Outstanding.ShouldBe(60m);
     }
 
-    [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_5144_strong_typed_id_fetch_overloads.fetch_latest_by_a_strong_typed_id")]
-    public async Task fetch_latest_by_a_strong_typed_id()
-    {
-        StoreOptions(opts =>
-        {
-            opts.RegisterValueType<Bug5144PaymentId>();
-            opts.Projections.Snapshot<Bug5144Payment>(SnapshotLifecycle.Inline);
-        });
-
-        var streamId = theSession.Events
-            .StartStream<Bug5144Payment>(new Bug5144PaymentRaised(100m), new Bug5144PaymentSettled(40m)).Id;
-        await theSession.SaveChangesAsync();
-
-        await using var session = theStore.LightweightSession();
-        var payment = await session.Events
-            .FetchLatest<Bug5144Payment, Bug5144PaymentId>(new Bug5144PaymentId(streamId));
-
-        payment.ShouldNotBeNull();
-        payment.Outstanding.ShouldBe(60m);
-    }
+    // fetch_latest_by_a_strong_typed_id was retired by #6412: the shared
+    // StrongTypedIdentityCompliance.fetch_latest_on_an_inline_strong_typed_id_aggregate calls the same
+    // FetchLatest<T, TId> overload on an inline snapshot with a registered value type.
 
     [Fact(DisplayName = "EventSourcingTests.Bugs.Bug_5144_strong_typed_id_fetch_overloads.fetch_for_writing_by_a_string_backed_strong_typed_id")]
     public async Task fetch_for_writing_by_a_string_backed_strong_typed_id()
