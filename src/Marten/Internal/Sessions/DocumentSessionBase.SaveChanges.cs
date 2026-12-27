@@ -48,32 +48,49 @@ public abstract partial class DocumentSessionBase
             throw;
         }
 
+        // #6491: what the save queues from here on is derived from the pending streams, and a failed save takes it
+        // back out, so that a second SaveChangesAsync on this session sends each of those operations once
+        _workTracker.StartTrackingSaveOperations();
         try
         {
             await Options.EventGraph.ProcessEventsAsync(this, token).ConfigureAwait(false);
         }
         catch (Exception)
         {
+            _workTracker.DiscardSaveOperations();
+
             // An inline projection may already have applied this unit of work to a registered instance
             discardAggregateWrites();
             await tryApplyTombstoneEventsAsync(token).ConfigureAwait(false);
 
             throw;
         }
-
-        _workTracker.Sort(Options);
-
-        if (Options.AutoCreateSchemaObjects != AutoCreate.None)
+        finally
         {
-            foreach (var operationType in operationDocumentTypes())
-            {
-                await Database.EnsureStorageExistsAsync(operationType, token).ConfigureAwait(false);
-            }
+            _workTracker.StopTrackingSaveOperations();
         }
 
-        foreach (var listener in Listeners)
+        try
         {
-            await listener.BeforeSaveChangesAsync(this, token).ConfigureAwait(false);
+            _workTracker.Sort(Options);
+
+            if (Options.AutoCreateSchemaObjects != AutoCreate.None)
+            {
+                foreach (var operationType in operationDocumentTypes())
+                {
+                    await Database.EnsureStorageExistsAsync(operationType, token).ConfigureAwait(false);
+                }
+            }
+
+            foreach (var listener in Listeners)
+            {
+                await listener.BeforeSaveChangesAsync(this, token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception)
+        {
+            _workTracker.DiscardSaveOperations();
+            throw;
         }
 
         // #5343 wired up IMessageBatch.BeforeCommitAsync, which Marten promised (IMessageBatch :
@@ -91,6 +108,9 @@ public abstract partial class DocumentSessionBase
         }
         catch (Exception)
         {
+            // #6491
+            _workTracker.DiscardSaveOperations();
+
             // jasperfx#1050: nothing reaches the aggregate write cache from a failed commit, and nothing
             // it owed is carried over to the next one
             discardAggregateWrites();

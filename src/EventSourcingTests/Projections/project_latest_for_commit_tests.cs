@@ -1037,15 +1037,10 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
 
         returned = await session.Events.ProjectLatestForCommit<Shipment>(id);
 
-        if (appendMode == EventAppendMode.Rich)
-        {
-            await session.SaveChangesAsync();
-            await shouldMatchTheCommit(returned, id);
-        }
-        else
-        {
-            // As without the call: under the quick modes a retry on the session of a failed commit fails again
-            await Should.ThrowAsync<EventStreamUnexpectedMaxEventIdException>(() => session.SaveChangesAsync());
-        }
+        // #6491: the failed commit takes its own append back out of the session, so under every append mode the retry
+        // sends the append once, prepared from the version fetched again. Under the quick modes it used to go out next
+        // to the failed commit's append, which still carried the old expected version and failed the retry again.
+        await session.SaveChangesAsync();
+        await shouldMatchTheCommit(returned, id);
     }
 }

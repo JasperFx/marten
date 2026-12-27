@@ -79,8 +79,10 @@ public abstract partial class DocumentSessionBase
             QueueOperation(new DcbTagVersionAssertion(Options.EventGraph, asserted,
                 hasBumps ? bumps!.ToArray() : [],
                 _capturedDcbReads is { Count: > 0 } ? _capturedDcbReads.ToArray() : null));
-            _capturedDcbRows!.Clear();
-            _capturedDcbReads?.Clear();
+
+            // #6491: the rows stay captured until the save commits (ForgetPendingDcbBoundaryAssertions). A failed
+            // save takes this assertion back out of the unit of work, and a retry on the session has to check the
+            // same boundary again rather than append without it.
         }
         else if (hasBumps)
         {
