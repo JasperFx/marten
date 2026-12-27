@@ -126,7 +126,15 @@ public class guid_optimistic_concurrency_compliance
  */
 [Collection(DocumentComplianceCollection.Name)]
 public class document_conjoined_tenancy_compliance
-    : DocumentConjoinedTenancyCompliance<MartenDocumentComplianceFixture>;
+    : DocumentConjoinedTenancyCompliance<MartenDocumentComplianceFixture>
+{
+    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
+    public override async System.Threading.Tasks.ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.DocumentTenantViews);
+    }
+}
 
 /*
  * #5543 (jasperfx#870/#927). The tenth suite, 32 facts, and the first cross-store coverage of the

@@ -669,6 +669,15 @@ HTTP/1.1 304 Not Modified
 ETag: "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
 ```
 
+How an `If-None-Match` header is matched is shared with Polecat and Fisher, through the `JasperFx.Events.AspNetCore`
+package Marten.AspNetCore depends on <Badge type="tip" text="10.7" />, so the three stores answer a conditional request
+the same way:
+
+- A list of tags, separated by commas, matches when any one of them does, and `*` matches any document that exists.
+- A weak validator matches on its opaque tag, whether it is written `W/` or `w/`.
+- An empty tag never matches, so a request with `If-None-Match: ""` always gets the document.
+- A missing document answers `404` whatever the request sent.
+
 Set `EmitETag = false` to opt out and restore the pre-ETag behavior (no
 `ETag` header, no conditional-request handling):
 
@@ -773,7 +782,9 @@ The response body is a small JSON envelope:
 
 The same value is also written to a `Marten-Continuation` response header, so
 callers that would rather keep the body a plain array can read the cursor from
-there instead of parsing the envelope.
+there instead of parsing the envelope. The envelope and the header are written by `CursorPageEnvelope` from
+`JasperFx.Events.AspNetCore` <Badge type="tip" text="10.7" />, the same envelope Polecat and Fisher write, with Marten's
+header name unchanged.
 
 ### The `OrderBy`/`ThenBy` requirement
 

@@ -283,6 +283,23 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
         // jasperfx#1467 / jasperfx#1468: the fixture axes, see MartenComplianceFixture.Axes.cs
         applyAxisOptions(options, config);
 
+        // jasperfx#1525: the identity map for aggregates axis. Only turned on, so a suite that leaves it off runs on
+        // Marten's own default
+        if (config.UseIdentityMapForAggregates)
+        {
+            options.Events.UseIdentityMapForAggregates = true;
+        }
+
+        // jasperfx#1534: the conjoined facts of MultiDatabaseTenancyCompliance
+        if (config.AllDocumentsConjoined)
+        {
+            options.Policies.AllDocumentsAreMultiTenanted();
+        }
+
+        // jasperfx#1532: the daemon runs in this process, as Solo, so the high-water health check judges this store's
+        // marks the way it does an application's. Nothing here starts a daemon on its own: there is no host.
+        options.Projections.AsyncMode = DaemonMode.Solo;
+
         if (config.ConjoinedEventTenancy)
         {
             options.Events.TenancyStyle = JasperFx.MultiTenancy.TenancyStyle.Conjoined;
@@ -521,7 +538,11 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
             options.MultiTenantedWithShardedDatabases(x =>
             {
                 x.ConnectionString = ConnectionSource.ComplianceConnectionString;
-                x.SchemaName = "compliance_shards";
+
+                // marten#6477: a shard registry per configuration. One shared registry kept the shards of every
+                // co-located configuration, so the databases MultiDatabaseTenancyCompliance's conjoined facts drop
+                // after their class stayed registered, and the sharded explorer suite failed opening them.
+                x.SchemaName = (config.SchemaName ?? "compliance").ToLowerInvariant() + "_shards";
                 foreach (var (databaseName, connectionString) in connectionStrings)
                 {
                     x.AddDatabase(databaseName, connectionString);
@@ -1028,6 +1049,12 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
+
+        // jasperfx#1493: the suite's log capture, added the way an application adds its own provider
+        if (hostOptions.LoggerProvider != null)
+        {
+            builder.Logging.AddProvider(hostOptions.LoggerProvider);
+        }
 
         var schemaName = (config.SchemaName ?? "compliance").ToLowerInvariant();
 
@@ -1622,6 +1649,13 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
             /// </remarks>
             public void Add(ProjectionBase projection, int stageNumber)
                 => _composite.Add((IProjectionSource<IDocumentOperations, IQuerySession>)projection, stageNumber);
+
+            /// <summary>
+            ///     jasperfx#1527: Marten's own single-tag projection, bare, as a member of the composite stage.
+            /// </summary>
+            public void AddSingleTagProjection<TDoc, TTag, TId>(int stageNumber)
+                where TDoc : notnull where TTag : notnull where TId : notnull
+                => _composite.Add(new Marten.Events.Projections.SingleTagProjection<TDoc, TTag, TId>(), stageNumber);
         }
     }
 

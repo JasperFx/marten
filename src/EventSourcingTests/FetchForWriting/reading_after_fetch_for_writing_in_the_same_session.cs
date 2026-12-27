@@ -73,6 +73,8 @@ public class reading_after_fetch_for_writing_a_mutable_aggregate()
 public class reading_after_fetch_for_writing_an_immutable_aggregate()
     : reading_after_fetch_for_writing_in_the_same_session<ImmutableCounter>(x => x.Count);
 
+// marten#6477: FetchLatestCompliance has stronger versions of these facts (jasperfx#1525), but Marten fails some of them
+// (see MartenComplianceKnownGaps), so this class stays until those gaps are fixed.
 public abstract class reading_after_fetch_for_writing_in_the_same_session<T>(Func<T, int> countOf)
     : OneOffConfigurationsContext where T : class
 {

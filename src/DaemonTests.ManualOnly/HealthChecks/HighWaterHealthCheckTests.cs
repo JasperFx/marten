@@ -106,121 +106,13 @@ public class HighWaterHealthCheckTests: DaemonContext
             .ShouldContain(reg => reg.Name == nameof(HighWaterHealthCheck));
     }
 
-    // ---- gating --------------------------------------------------------------------------
+    // ---- gating and the sequence-gap signal ----------------------------------------------
 
-    [Fact]
-    public async Task healthy_when_no_async_projections_even_if_mark_is_stuck()
-    {
-        // no async projection registered -> the high-water agent runs nowhere, so a stuck mark is legitimate
-        await appendEventsAsync(20);
-        await seedHighWaterMarkAsync(1);
-
-        var result = await buildCheck().CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Fact]
-    public async Task healthy_when_daemon_mode_is_disabled_even_if_mark_is_stuck()
-    {
-        StoreOptions(x =>
-        {
-            x.Projections.Add(new HwFakeProjection(), ProjectionLifecycle.Async);
-            x.Projections.AsyncMode = DaemonMode.Disabled;
-        });
-        await appendEventsAsync(20);
-        await seedHighWaterMarkAsync(1);
-
-        var result = await buildCheck().CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    // ---- signal --------------------------------------------------------------------------
-
-    [Fact]
-    public async Task healthy_when_mark_is_caught_up()
-    {
-        StoreOptions(x =>
-        {
-            x.Projections.Add(new HwFakeProjection(), ProjectionLifecycle.Async);
-            x.Projections.AsyncMode = DaemonMode.Solo;
-        });
-        await appendEventsAsync(20);
-        var highest = await theStore.Advanced.FetchEventStoreStatistics(token: TestContext.Current.CancellationToken);
-        await seedHighWaterMarkAsync(highest.EventSequenceNumber);
-
-        var result = await buildCheck().CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Fact]
-    public async Task healthy_within_grace_window_when_mark_first_seen_behind()
-    {
-        StoreOptions(x =>
-        {
-            x.Projections.Add(new HwFakeProjection(), ProjectionLifecycle.Async);
-            x.Projections.AsyncMode = DaemonMode.Solo;
-        });
-        await appendEventsAsync(20);
-        await seedHighWaterMarkAsync(1);
-
-        // first observation of the gap only starts the clock; not yet stale
-        var result = await buildCheck().CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    [Fact]
-    public async Task unhealthy_when_mark_stuck_behind_past_threshold()
-    {
-        StoreOptions(x =>
-        {
-            x.Projections.Add(new HwFakeProjection(), ProjectionLifecycle.Async);
-            x.Projections.AsyncMode = DaemonMode.Solo;
-        });
-        await appendEventsAsync(20);
-        await seedHighWaterMarkAsync(1);
-
-        var check = buildCheck(30.Seconds());
-
-        // first check records the stalled mark at _now
-        (await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken)).Status.ShouldBe(HealthStatus.Healthy);
-
-        // advance the clock past the threshold with the mark still stuck
-        _timeProvider.GetUtcNow().Returns(_now.AddSeconds(60));
-
-        var result = await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(HealthStatus.Unhealthy);
-    }
-
-    [Fact]
-    public async Task healthy_when_mark_advances_before_threshold()
-    {
-        StoreOptions(x =>
-        {
-            x.Projections.Add(new HwFakeProjection(), ProjectionLifecycle.Async);
-            x.Projections.AsyncMode = DaemonMode.Solo;
-        });
-        await appendEventsAsync(20);
-        await seedHighWaterMarkAsync(1);
-
-        var check = buildCheck(30.Seconds());
-
-        // first check: gap observed, clock starts
-        (await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken)).Status.ShouldBe(HealthStatus.Healthy);
-
-        // the mark advances (agent alive) and time moves forward past the threshold
-        await seedHighWaterMarkAsync(10);
-        _timeProvider.GetUtcNow().Returns(_now.AddSeconds(60));
-
-        // the advance resets the clock, so it must not be reported stale
-        var result = await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(HealthStatus.Healthy);
-    }
+    // jasperfx#1532: the gates (no async projections, daemon mode), the sequence-gap signal (caught up, the grace
+    // window, stuck past the threshold, a mark that moved) and the auto-restart are the shared HighWaterMarkHealthCheck's
+    // now, pinned by ProjectionLagHealthCheckCompliance and JasperFx's unit tests. What stays here is Marten's own
+    // reading of its rows: the per-tenant poll times, the heartbeat column it never reads, its database filters and
+    // its ExternallyManaged opt-in.
 
     // ---- per-tenant poll-cycle signal (marten#4986, revised by marten#5174) ---------------
 
@@ -292,55 +184,6 @@ public class HighWaterHealthCheckTests: DaemonContext
         _timeProvider.GetUtcNow().Returns(_now.AddSeconds(60));
         (await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken)).Status
             .ShouldBe(HealthStatus.Unhealthy);
-    }
-
-    // ---- autoRestart remediation (marten#4986) -------------------------------------------
-
-    [Fact]
-    public async Task autorestart_triggers_a_restart_once_and_still_reports_unhealthy()
-    {
-        StoreOptions(x =>
-        {
-            x.Projections.Add(new HwFakeProjection(), ProjectionLifecycle.Async);
-            x.Projections.AsyncMode = DaemonMode.Solo;
-        });
-        await appendEventsAsync(20);
-        var stats = await theStore.Advanced.FetchEventStoreStatistics(token: TestContext.Current.CancellationToken);
-        await seedProgressionRowAsync("HighWaterMark:acme", stats.EventSequenceNumber, _now.AddSeconds(-90));
-
-        var daemon = Substitute.For<IProjectionDaemon>();
-        var coordinator = new FakeCoordinator(daemon);
-
-        var check = buildCheck(30.Seconds(), autoRestart: true, coordinator: coordinator);
-
-        // First stale cycle: restart the loop, still report Unhealthy so an alert fires.
-        (await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken)).Status.ShouldBe(HealthStatus.Unhealthy);
-        await daemon.Received(1).RestartHighWaterAgentAsync(Arg.Any<CancellationToken>());
-
-        // Second cycle inside the same staleness window: still Unhealthy, but NOT restarted again (capped).
-        (await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken)).Status.ShouldBe(HealthStatus.Unhealthy);
-        await daemon.Received(1).RestartHighWaterAgentAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task without_autorestart_no_restart_is_attempted()
-    {
-        StoreOptions(x =>
-        {
-            x.Projections.Add(new HwFakeProjection(), ProjectionLifecycle.Async);
-            x.Projections.AsyncMode = DaemonMode.Solo;
-        });
-        await appendEventsAsync(20);
-        var stats = await theStore.Advanced.FetchEventStoreStatistics(token: TestContext.Current.CancellationToken);
-        await seedProgressionRowAsync("HighWaterMark:acme", stats.EventSequenceNumber, _now.AddSeconds(-90));
-
-        var daemon = Substitute.For<IProjectionDaemon>();
-        var coordinator = new FakeCoordinator(daemon);
-
-        var result = await buildCheck(30.Seconds(), coordinator: coordinator).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
-
-        result.Status.ShouldBe(HealthStatus.Unhealthy);
-        await daemon.DidNotReceive().RestartHighWaterAgentAsync(Arg.Any<CancellationToken>());
     }
 
     // ---- database scoping (marten#4991) --------------------------------------------------
@@ -603,29 +446,5 @@ public class HighWaterHealthCheckTests: DaemonContext
         _timeProvider.GetUtcNow().Returns(_now.AddSeconds(60));
         await seedProgressionRowAsync("HighWaterMark:acme", 1, _now.AddSeconds(60));
         (await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken)).Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    // Minimal IProjectionCoordinator that hands back a single daemon — avoids mocking a ValueTask-returning
-    // member (CA2012) while letting the daemon itself stay an NSubstitute for Received(...) assertions.
-    private sealed class FakeCoordinator: IProjectionCoordinator
-    {
-        private readonly IProjectionDaemon _daemon;
-
-        public FakeCoordinator(IProjectionDaemon daemon) => _daemon = daemon;
-
-        public IProjectionDaemon DaemonForMainDatabase() => _daemon;
-
-        public ValueTask<IProjectionDaemon> DaemonForDatabase(string databaseIdentifier) => new(_daemon);
-
-        public ValueTask<IReadOnlyList<IProjectionDaemon>> AllDaemonsAsync() =>
-            new(new[] { _daemon });
-
-        public Task PauseAsync() => Task.CompletedTask;
-
-        public Task ResumeAsync() => Task.CompletedTask;
-
-        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }
