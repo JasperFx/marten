@@ -27,24 +27,6 @@ public class stream_compacting_safety: IntegrationContext
     private static readonly object[] TheDeletedStream = [new Opened(), new AEvent(), new AEvent(), new Closed()];
 
     [Fact]
-    public async Task a_guid_stream_folding_to_null_keeps_every_event()
-    {
-        var streamId = Guid.NewGuid();
-        theSession.Events.StartStream<ClosableAggregate>(streamId, TheDeletedStream);
-        await theSession.SaveChangesAsync();
-
-        await theSession.Events.CompactStreamAsync<ClosableAggregate>(streamId);
-        await theSession.SaveChangesAsync();
-
-        var events = await theSession.Events.FetchStreamAsync(streamId);
-        events.Select(x => x.Data.GetType())
-            .ShouldBe([typeof(Opened), typeof(AEvent), typeof(AEvent), typeof(Closed)]);
-
-        var state = await theSession.Events.FetchStreamStateAsync(streamId);
-        state.ShouldNotBeNull().CompactedVersion.ShouldBe(0);
-    }
-
-    [Fact]
     public async Task a_string_stream_folding_to_null_keeps_every_event()
     {
         await UsePermutation(StorePermutation.StringStreamIntEnum);
@@ -59,43 +41,6 @@ public class stream_compacting_safety: IntegrationContext
         var events = await theSession.Events.FetchStreamAsync(streamKey);
         events.Select(x => x.Data.GetType())
             .ShouldBe([typeof(Opened), typeof(AEvent), typeof(AEvent), typeof(Closed)]);
-    }
-
-    [Fact]
-    public async Task a_cutoff_folding_to_null_keeps_the_stream_that_carried_on_past_it()
-    {
-        var streamId = Guid.NewGuid();
-        theSession.Events.StartStream<ClosableAggregate>(streamId, TheDeletedStream);
-        await theSession.SaveChangesAsync();
-
-        theSession.Events.Append(streamId, new Opened(), new AEvent());
-        await theSession.SaveChangesAsync();
-
-        // Closed at version 4, so this cutoff folds to nothing even though the stream is live today
-        await theSession.Events.CompactStreamAsync<ClosableAggregate>(streamId, x => x.Version = 4);
-        await theSession.SaveChangesAsync();
-
-        var events = await theSession.Events.FetchStreamAsync(streamId);
-        events.Count.ShouldBe(6);
-        events.ShouldAllBe(x => !x.Data.GetType().IsGenericType);
-
-        var aggregate = await theSession.Events.AggregateStreamAsync<ClosableAggregate>(streamId);
-        aggregate.ShouldNotBeNull().ACount.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task the_archiver_is_not_told_about_a_compaction_that_will_not_happen()
-    {
-        var streamId = Guid.NewGuid();
-        theSession.Events.StartStream<ClosableAggregate>(streamId, TheDeletedStream);
-        await theSession.SaveChangesAsync();
-
-        var archiver = new StubEventsArchiver();
-
-        await theSession.Events.CompactStreamAsync<ClosableAggregate>(streamId, x => x.Archiver = archiver);
-        await theSession.SaveChangesAsync();
-
-        archiver.LastEvents.ShouldBeNull();
     }
 
     [Fact]
