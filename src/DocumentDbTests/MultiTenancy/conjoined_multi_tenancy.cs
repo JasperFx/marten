@@ -413,7 +413,9 @@ public class conjoined_multi_tenancy: StoreContext<MultiTenancyFixture>, IClassF
         await theStore.BulkInsertAsync("Purple", new[] { user2 });
 
 
-        await using var session = theStore.QuerySession();
+        // #6417: metadata reads are tenant-scoped on a conjoined table, so this has to
+        // run in the tenant that owns user1 rather than the default session.
+        await using var session = theStore.QuerySession("Green");
 
         (await session.MetadataForAsync(user1))
             .TenantId.ShouldBe("Green");

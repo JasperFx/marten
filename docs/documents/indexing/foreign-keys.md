@@ -147,3 +147,10 @@ public class Issue
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/ForeignKeys/configuring_foreign_key_fields.cs#L140-L156' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_issue-with-fk-attribute' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+## Declaring the same foreign key more than once
+
+Declaring an identical foreign key twice, for example with the `[ForeignKey]` attribute and again with `ForeignKey<T>()` in a
+`MartenRegistry`, adds only one constraint. If the second declaration has the same name but different settings, such as another
+`DeleteAction` or another referenced document type, Marten throws an `InvalidOperationException` when the document type is
+configured. Declare the foreign key once with all of its settings, or give a genuinely second foreign key its own `Name`.

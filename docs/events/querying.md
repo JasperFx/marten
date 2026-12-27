@@ -334,6 +334,8 @@ public async Task load_a_single_event_asynchronously(IDocumentSession session, G
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/event_store_quickstart.cs#L39-L59' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_load-a-single-event' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+Under conjoined tenancy, `LoadAsync()` only finds events of the session's tenant: loading another tenant's event by id returns `null`. <!-- Jeremy to review -->
+
 ## Querying Directly Against Event Data
 
 We urge caution about this functionality because it requires a search against the entire `mt_events` table. To issue Linq queries against any specific event type, use the method shown below:
