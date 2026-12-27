@@ -307,7 +307,7 @@ var store = DocumentStore.For(opts =>
 
 ## Conjoined Multi-Tenancy
 
-EF Core single-stream and multi-stream projections support Marten's [conjoined multi-tenancy](/documents/multi-tenancy). When the event store uses `TenancyStyle.Conjoined`, the projection infrastructure automatically writes the tenant ID to each projected entity.
+EF Core single-stream and multi-stream projections support Marten's [conjoined multi-tenancy](/multi-tenancy/documents). When the event store uses `TenancyStyle.Conjoined`, the projection infrastructure automatically writes the tenant ID to each projected entity.
 
 ### Requirements
 

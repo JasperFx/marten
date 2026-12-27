@@ -18,6 +18,6 @@ you configure it.
 ## Related
 
 - [UnknownTenantIdException](https://shared-libs.jasperfx.net/errors/unknown-tenant-id-exception)
-- [Multi-tenancy with database per tenant](/configuration/multitenancy)
+- [Multi-tenancy with database per tenant](/multi-tenancy/database-per-tenant)
 
 <AiSkillCallout covers="Marten.Exceptions.DefaultTenantUsageDisabledException,JasperFx.Events.DefaultTenantUsageDisabledException" />

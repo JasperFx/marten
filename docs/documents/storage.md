@@ -3,7 +3,7 @@
 For each top level document type, Marten creates a database table called *mt_doc_[document alias]*, where the document
 alias is typically derived from the class name of the top level document type, along with any indexes, foreign keys and
 partitions you configure for it. A conjoined multi-tenanted document type that uses
-[row level security](/documents/multi-tenancy#row-level-security) also gets its policy.
+[row level security](/multi-tenancy/row-level-security#row-level-security) also gets its policy.
 
 Marten writes documents with ordinary `insert`, `update` and `insert ... on conflict` statements against that table. The
 per-document *mt_upsert_*, *mt_insert_*, *mt_update_* and *mt_overwrite_* functions that earlier versions generated were
@@ -130,7 +130,7 @@ Marten allows you to define table partitions for:
 
 * [Hot/Cold Storage in the Event Store](/events/optimizing.html) by the stream `IsArchived` property
 * [Hot/Cold Storage for Soft Deleted Documents](/documents/deletes.html#partitioning-by-deleted-status)
-* [Partitioning by Tenant Id for "Conjoined" Tenancy](/documents/multi-tenancy.html#partitioning-by-tenant)
+* [Partitioning by Tenant Id for "Conjoined" Tenancy](/multi-tenancy/partitioning#partitioning-by-tenant)
 * User defined partitioning based on a user selected member of a document (shown below)
 
 In all cases, the table partitioning is:

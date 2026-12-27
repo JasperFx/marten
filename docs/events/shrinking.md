@@ -74,7 +74,7 @@ partitions and their indexes stay small, and the daemon and the normal reads onl
 performance benefit comes from, so if you archive whole streams to keep `mt_events` small, turn it on.
 
 Without partitioning, the default and what you get under
-[per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning), archiving only sets `is_archived`
+[per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning), archiving only sets `is_archived`
 on the rows. `mt_events` stays the same size, and the reads filter archived rows out. Partitioning has a cost on every
 write, measured in [Hot/Cold Storage Partitioning](/events/archiving#what-it-costs), which also covers the setting and
 migrating an existing database.

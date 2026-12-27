@@ -139,7 +139,7 @@ The remedy is in the exception message: `StartStream` needs a _new_ id, so to ad
 `Append()` (which starts the stream when it is missing) or `FetchForWriting()`, and make create commands idempotent on the stream id.
 
 ::: warning
-Under [per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning) (`opts.Events.UseTenantPartitionedEvents = true`), a duplicate `StartStream`
+Under [per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning) (`opts.Events.UseTenantPartitionedEvents = true`), a duplicate `StartStream`
 also throws `ExistingStreamIdCollisionException` <Badge type="tip" text="10.6" /> <Badge type="warning" text="behavior change" />.
 Before 10.6 it threw `EventStreamUnexpectedMaxEventIdException` there, because that path routes `StartStream` through the bulk
 `mt_quick_append_events` function with an expected version of 0, so an id that already exists failed the version assertion

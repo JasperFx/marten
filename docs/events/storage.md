@@ -66,7 +66,7 @@ Others only exist when the configuration needs them:
 | Object | When it exists |
 | ------ | -------------- |
 | `mt_streams_identity` | `opts.Events.EnableStrictStreamIdentityEnforcement` is on |
-| Per-tenant `mt_events_sequence_*` sequences | `opts.Events.UseTenantPartitionedEvents` is on ([per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning)) |
+| Per-tenant `mt_events_sequence_*` sequences | `opts.Events.UseTenantPartitionedEvents` is on ([per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning)) |
 | `mt_event_tag_*` | One per registered [DCB](/events/dcb) tag type, unless `DcbStorageMode` is `HStore` |
 | `mt_dcb_tag_version` and `mt_dcb_tag_version_sequence` | At least one DCB tag type is registered |
 | The `hstore` extension | `DcbStorageMode` is `HStore` and at least one DCB tag type is registered |

@@ -432,7 +432,7 @@ from a `/reports/{id}` route. See [Wolverine's Marten integration](https://wolve
 
 ### Under conjoined tenancy
 
-With [conjoined tenancy](/events/multitenancy) on the events, the projection's documents have to be conjoined as well,
+With [conjoined tenancy](/multi-tenancy/events) on the events, the projection's documents have to be conjoined as well,
 and each tenant gets its own copy of the global document. Every tenant has a `"sales"` report, made from that tenant's
 events and read through a session opened for that tenant:
 
