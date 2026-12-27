@@ -32,12 +32,12 @@ builder.Services.AddMarten(opts =>
 <!-- endSnippet -->
 
 The archived stream option is off by default. It is further described, along with what it costs, in the section on
-[Hot/Cold Storage Partitioning](/events/archiving.html#hot-cold-storage-partitioning). Turn it on when your system
+[Hot/Cold Storage Partitioning](/events/archive-partitioning#hot-cold-storage-partitioning). Turn it on when your system
 archives whole streams.
 
 ::: tip
 For large multi-tenanted event stores, you can also physically isolate each tenant's events and give the async daemon a
-per-tenant view of progress with [Per-Tenant Event Partitioning](/events/multitenancy.html#per-tenant-event-partitioning).
+per-tenant view of progress with [Per-Tenant Event Partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning).
 This partitions `mt_events` / `mt_streams` by `tenant_id`, gives each tenant its own event sequence, and enables
 per-tenant projection rebuilds — removing the single shared event store as a scalability bottleneck across tenants.
 :::
@@ -381,7 +381,7 @@ data set is in your Marten database. To that end, you have a pair of complementa
 
 ## Bounding Memory in the Async Daemon <Badge type="tip" text="9.58" />
 
-With [per-tenant event partitioning](/events/multitenancy#per-tenant-event-partitioning), the async daemon runs one
+With [per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning), the async daemon runs one
 agent per (projection × tenant), and the events and batches those agents hold in memory add up on a node. The
 opt-in `TenantLoadBudget` setting puts one shared limit on the events a node's tenant agents may have loaded but
 not yet committed, and makes the tenants take turns when that limit is reached:

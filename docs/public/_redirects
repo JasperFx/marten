@@ -6,3 +6,11 @@
 /events/projections/async-daemon.html         /events/async-daemon/    301!
 /events/projections/healthchecks              /events/async-daemon/healthchecks    301!
 /events/projections/healthchecks.html         /events/async-daemon/healthchecks    301!
+/configuration/multitenancy                   /multi-tenancy/database-per-tenant    301!
+/configuration/multitenancy.html              /multi-tenancy/database-per-tenant    301!
+/documents/multi-tenancy                      /multi-tenancy/documents    301!
+/documents/multi-tenancy.html                 /multi-tenancy/documents    301!
+/events/multitenancy                          /multi-tenancy/events    301!
+/events/multitenancy.html                     /multi-tenancy/events    301!
+/scenarios/copy-and-transform-stream          /events/copy-and-transform-stream    301!
+/scenarios/copy-and-transform-stream.html     /events/copy-and-transform-stream    301!

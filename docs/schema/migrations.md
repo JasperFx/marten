@@ -105,7 +105,7 @@ switches your store to `None` in production unless your application does it expl
 
 :::tip
 In all of the usages shown below, the database migration functionality is able to function across the databases in a
-[multi-tenancy by separate databases strategy](/configuration/multitenancy).
+[multi-tenancy by separate databases strategy](/multi-tenancy/database-per-tenant).
 :::
 
 ## Exporting Database Migrations

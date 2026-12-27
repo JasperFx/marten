@@ -58,3 +58,14 @@ await session.SaveChangesAsync();
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Projections/inline_transformation_of_events.cs#L36-L57' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_usage_of_inline_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+## Inline Projections Cannot Append Events <Badge type="tip" text="10.8" /> <Badge type="warning" text="behavior change" />
+
+`SaveChangesAsync()` prepares and queues a unit of work's events before it applies the `Inline` projections, so an
+event an inline projection appends or a stream it starts (through `IDocumentOperations.Events`) is never written. Before
+10.8 that event was lost with no error. Now an inline projection that appends events or starts a stream makes
+`SaveChangesAsync()` throw an `InvalidOperationException` that names the projection, and nothing of that save is
+written.
+
+To append events in response to other events, either append them in the code that calls `SaveChangesAsync()`, or run
+the projection `Async` and append them from `RaiseSideEffects()` (see [side effects](./side-effects.md)).

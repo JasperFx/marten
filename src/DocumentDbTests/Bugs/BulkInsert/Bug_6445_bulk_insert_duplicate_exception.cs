@@ -11,14 +11,12 @@ namespace DocumentDbTests.Bugs;
 
 /// <summary>
 /// #6445. BulkInsertAsync in InsertsOnly mode surfaces Npgsql's raw PostgresException (23505) for an id that is
-/// already stored, where Insert in a session raises DocumentAlreadyExistsException. Parked: translating it changes
-/// the exception type existing callers catch (a catch (PostgresException) no longer matches), so whether to do it
-/// outright or behind an opt-in is a design decision.
+/// already stored, where Insert in a session raises DocumentAlreadyExistsException. It now raises the same
+/// DocumentAlreadyExistsException, with the PostgresException as its inner exception.
 /// </summary>
 public partial class bulk_insert_regressions
 {
-    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_6445_bulk_insert_duplicate_exception.inserts_only_duplicate_raises_document_already_exists",
-        Skip = "Needs design: #6445")]
+    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_6445_bulk_insert_duplicate_exception.inserts_only_duplicate_raises_document_already_exists")]
     public async Task inserts_only_duplicate_raises_document_already_exists()
     {
         StoreOptions(_ => { });

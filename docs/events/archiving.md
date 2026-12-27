@@ -16,7 +16,8 @@ erase a person's data, for example for a GDPR request, see [Personal data and cr
 :::
 
 ::: tip
-To compare archiving with stream compacting, see [Shrinking mt_events](/events/shrinking).
+To compare archiving with stream compacting, see [Shrinking mt_events](/events/shrinking). For every way to change or remove
+stored events, see [Managing Stored Events](/events/managing-events).
 :::
 
 ::: warning
@@ -26,7 +27,7 @@ we urge you to be cautious about doing so.
 
 The impact of archiving an event stream is:
 
-* With the table partitioning model for "hot/cold" storage described below (opt in), the stream and event rows are
+* With the [table partitioning model for "hot/cold" storage](/events/archive-partitioning) (opt in), the stream and event rows are
   moved to the archived partition tables for streams and events
 * Without partitioning (the default, and under per-tenant event partitioning), the relevant stream and event rows are
   marked with an `is_archived = TRUE`
@@ -53,7 +54,7 @@ unit of work.
 
 ::: tip
 Archiving keeps the data. To delete a stream and its events for good, see
-[Deleting a Stream Permanently](#deleting-a-stream-permanently).
+[Deleting a Stream Permanently](/events/deleting-streams#deleting-a-stream-permanently).
 :::
 
 Archiving the same stream again preserves one archived copy of its stream and event rows,
@@ -110,7 +111,7 @@ identity collision (`ExistingStreamIdCollisionException`), not an archived-strea
 `UseArchivedStreamPartitioning` the archived row lives in a different partition, and it is
 `EnableStrictStreamIdentityEnforcement` (on along with partitioning unless you turn it off) that still refuses the
 reuse; turn it off and the reuse is silently allowed. See
-[Strict Stream Identity After Archive](#strict-stream-identity-after-archive) below.
+[Strict Stream Identity After Archive](/events/archive-partitioning#strict-stream-identity-after-archive).
 
 ## Un-archiving a Stream
 
@@ -162,7 +163,7 @@ Some details worth knowing:
   natural key lookups find the stream again. If another stream has claimed the natural key while this one was
   archived, the other stream keeps it.
 * **A reused identity is refused.** Under `UseArchivedStreamPartitioning` without
-  [strict stream identity](#strict-stream-identity-after-archive), a new stream can be started with an archived
+  [strict stream identity](/events/archive-partitioning#strict-stream-identity-after-archive), a new stream can be started with an archived
   stream's id. Two live streams cannot share an id, so un-archiving the old stream then fails on
   `SaveChangesAsync()` with an `InvalidStreamOperationException`, and nothing is changed. Archive or delete the new
   stream first.
@@ -172,133 +173,6 @@ Some details worth knowing:
   stream was archived by an [`Archived` event](#archived-event), that event is still in the stream after un-archiving,
   and any document your projection deleted or changed when it handled that event stays as it is. Rebuild the
   projection if it should reflect the reopened stream.
-
-## Hot/Cold Storage Partitioning <Badge type="tip" text="7.25" /> {#hot-cold-storage-partitioning}
-
-Marten can use PostgreSQL native table partitioning on the event and event stream data to keep the "hot" (active) and
-"cold" (archived) events in separate partition tables. This is off by default. With it on, archiving a stream moves its
-rows out of the active `mt_streams` and `mt_events` partitions, so the tables and indexes that your appends, reads and
-the async daemon work against only hold the streams still in use.
-
-::: tip Turn it on if your system archives whole streams
-We strongly recommend turning this on when your system archives whole streams that are rarely read afterward: closed
-accounts, completed orders, finished workflows. The active partitions then stay the size of your live data instead of
-growing with your whole history, which is the point of archiving those streams. If your system rarely or never
-archives a stream, leave it off. You would pay its cost on every write and get nothing back.
-:::
-
-It cannot be combined with [per-tenant event partitioning](/events/multitenancy.html#per-tenant-event-partitioning),
-which partitions the same tables by tenant instead. To turn it on:
-
-<!-- snippet: sample_turn_on_stream_archival_partitioning -->
-<a id='snippet-sample_turn_on_stream_archival_partitioning'></a>
-```cs
-var builder = Host.CreateApplicationBuilder();
-builder.Services.AddMarten(opts =>
-{
-    opts.Connection("some connection string");
-
-    // Turn on the PostgreSQL table partitioning for
-    // hot/cold storage on archived events
-    opts.Events.UseArchivedStreamPartitioning = true;
-});
-```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Examples/Optimizations.cs#L14-L26' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_turn_on_stream_archival_partitioning' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-::: warning Turning it on is a schema change
-If you are turning this option on (or off) for an existing system, you may want to run the database schema migration
-script by hand rather than trying to let Marten do it automatically. PostgreSQL cannot partition a table in place, so
-the migration rebuilds `mt_events` and `mt_streams` (and the DCB tag tables, if you have any): it copies the old table
-data, drops the old table, creates the new partitioned table, copies all the existing data back from the temporary
-table, and finally drops the temporary table. That takes time and locks proportional to the size of your event store,
-and will probably require system downtime. Turning it off again rebuilds the same tables the other way.
-:::
-
-### What it costs
-
-Partitioning is not free. Every write to `mt_events` and `mt_streams` is routed to a partition, the primary keys
-include `is_archived`, and [strict stream identity](#strict-stream-identity-after-archive), which comes on with
-partitioning, adds one more insert for every new stream.
-
-These numbers come from the CritterStackScalability RC performance rig: an Apple M5 Max running PostgreSQL, the same
-Marten 10 build with partitioning on and off, medians of 3 interleaved rounds. Strict stream identity was on and off
-with partitioning, as it now follows it, so the numbers include its insert for each new stream. They are measurements
-from that rig, not guarantees, and your own hardware and workload will give different numbers.
-
-| Workload | Partitioning off | Partitioning on | Difference |
-| --- | --- | --- | --- |
-| `BulkInsertEventsAsync()` (`COPY`), 10M events over 1M streams | 217.5k events/s | 85.7k events/s | about 2.5x slower |
-| Plain append (quick append) | 4,707 ops/s | 4,425 ops/s | about 6% slower |
-| `FetchForWriting()` and append | 4,542 ops/s | 4,336 ops/s | about 5% slower |
-| Start a new stream | 4,957 ops/s | 4,705 ops/s | about 5% slower |
-| Appends with the async daemon running | 4,903 ops/s | 4,470 ops/s | about 9% slower |
-
-The bulk loading cost matters most for imports and migrations into a new event store. The 5 to 9% on everyday appends
-is what a system pays all the time, in exchange for active tables that stay small as streams are archived.
-
-### Strict Stream Identity After Archive <Badge type="tip" text="8.x" /> {#strict-stream-identity-after-archive}
-
-::: tip
-Unless you set it yourself, this setting follows `UseArchivedStreamPartitioning`: it is on when partitioning is on, and
-off when partitioning is off or under per-tenant event partitioning. It matters most when stream identity is
-generated **outside** of Marten — most commonly when the user is providing string keys themselves (order numbers,
-external reference ids, etc.). With Marten-generated `Guid` ids, accidental reuse is vanishingly unlikely, so
-turning it off to save the extra insert per new stream is reasonable.
-:::
-
-When `UseArchivedStreamPartitioning = true` is enabled, archiving a stream
-physically moves its row from the active partition (`mt_streams_default`) to
-the archived partition (`mt_streams_archived`). PostgreSQL requires the
-partition key (`is_archived`) to be part of the primary key on a partitioned
-table, so the effective stream-table PK becomes `(id, is_archived)`. That
-means a fresh `StartStream` call with the same id as a previously-archived
-stream **does not collide** — you can silently reuse the identity, ending up
-with two rows: one active, one archived.
-
-In the "classic" (non-partitioned) mode, archive merely flips
-`is_archived = TRUE` on the existing row. The unique constraint on the id
-still fires, so reuse throws `ExistingStreamIdCollisionException`. Without
-extra configuration, the partitioning mode is therefore **less strict** about
-identity reuse than the non-partitioned mode.
-
-The `EnableStrictStreamIdentityEnforcement` flag gives you the strict behavior under both modes. This is what you get
-when you turn partitioning on, written out:
-
-<!-- snippet: sample_archiving_strict_stream_identity_with_partitioning -->
-<a id='snippet-sample_archiving_strict_stream_identity_with_partitioning'></a>
-```cs
-var builder = Host.CreateApplicationBuilder();
-builder.Services.AddMarten(opts =>
-{
-    opts.Connection("some connection string");
-
-    // Recommended companion when stream ids come from outside Marten
-    // (especially string keys) and you also want hot/cold partitioning.
-    opts.Events.UseArchivedStreamPartitioning = true;
-    opts.Events.EnableStrictStreamIdentityEnforcement = true;
-});
-```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Archiving/archiving_documentation_samples.cs#L13-L26' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_archiving_strict_stream_identity_with_partitioning' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-Under the hood Marten creates a sibling, **non-partitioned**
-`mt_streams_identity` table whose primary key is just the stream identity
-(`(id)`, or `(tenant_id, id)` under conjoined tenancy). Each `StartStream` is
-rewritten to also INSERT into that table in the same prepared statement (via
-a modifying CTE), and so is an append that creates a new stream in the Quick
-append modes, so a duplicate identity raises a unique violation that
-Marten translates into the same `ExistingStreamIdCollisionException` you'd
-expect in non-partitioned mode. Archive does **not** touch
-`mt_streams_identity`, so the identity row stays put and the protection
-spans the active / archived divide. When the table is first created, Marten
-fills it from `mt_streams`, so streams from before the flag was turned on are
-covered too.
-
-The flag is cheap — it adds a second tiny INSERT per stream creation — and the
-practical reason for it is exactly the combination above. If you turn
-partitioning off, the `mt_streams` primary key already enforces this and the
-flag is unnecessary.
 
 ## Archived Event <Badge type="tip" text="7.34" /> {#archived-event}
 
@@ -471,89 +345,3 @@ runs is entirely governed by the user-defined handlers on that projection —
 `Archived` is just an event and receives no special treatment at the
 `EvolveAsync` level. The ownership guard described above only scopes the
 stream-archival side effect.
-
-## Deleting a Stream Permanently
-
-Archiving is a soft delete: the stream and its events stay in the database, just out of the way.
-When the data really has to go, for example to purge a customer's records or to clean up after a
-plan or workflow that should leave nothing behind, use `TombstoneStream()` instead. It is a **hard
-delete** of the stream and every event in it:
-
-<!-- snippet: sample_tombstone_stream -->
-<a id='snippet-sample_tombstone_stream'></a>
-```cs
-await using var session = theStore.LightweightSession();
-
-// Queue a hard delete of the stream, its events and their tag rows.
-// Nothing touches the database until SaveChangesAsync.
-session.Events.TombstoneStream(streamId);
-
-// The string-keyed overload is used when StreamIdentity is AsString:
-// session.Events.TombstoneStream("customer-123");
-
-await session.SaveChangesAsync();
-```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Archiving/tombstoning_streams.cs#L270-L283' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_tombstone_stream' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-`TombstoneStream()` has a `Guid` overload and a `string` overload, matching your
-`StreamIdentity`. Calling the overload that does not match the store's configured identity throws
-an `InvalidOperationException` right away, the same guard the other stream operations use. The
-method is part of the shared `JasperFx.Events.IEventStoreOperations` contract, so code written
-against that abstraction works the same way on Marten, Polecat and Fisher.
-
-What `TombstoneStream()` does, compared with `ArchiveStream()`:
-
-| | `ArchiveStream()` | `TombstoneStream()` |
-| --- | --- | --- |
-| Stream row in `mt_streams` | kept, marked archived (or moved to the archived partition) | deleted |
-| Event rows in `mt_events` | kept, marked archived (or moved to the archived partition) | deleted |
-| DCB tag rows (`mt_event_tag_*`) | kept | deleted |
-| DCB tag versions (`mt_dcb_tag_version`) | kept; versions moved, and a row created for a tag that has none | deleted when no other stream carries the tag |
-| Can be undone | yes, with `UnArchiveStream()` | no |
-| Stream id can start a new stream | depends on partitioning and strict identity settings | yes |
-| Projected documents | left alone | left alone |
-
-Some details worth knowing:
-
-* **It is queued.** Like every other `IDocumentSession` operation, nothing happens until you call
-  `SaveChangesAsync()`, and the delete commits or rolls back with the rest of the unit of work.
-* **It runs after the session's appends.** <Badge type="tip" text="10.6" /> Every event appended in the same
-  `SaveChangesAsync()` is written first, whether you called `Append()` before or after `TombstoneStream()`, so an
-  append to the stream you tombstone in the same save is deleted with it, DCB tags and all. Before 10.6 the delete
-  ran first and such an append put the stream's events and tags back
-  ([#6393](https://github.com/JasperFx/marten/issues/6393)). Polecat orders them the same way.
-* **Tag rows go too.** For every registered DCB tag type, the stream's rows in that type's
-  `mt_event_tag_*` table are deleted along with the events, so tag queries and
-  `EventsExistAsync()` no longer find them. In `DcbStorageMode.HStore` the tags live on the event
-  rows and leave with them. The tag's `mt_dcb_tag_version` row goes too once no other stream carries
-  the tag, and a DCB boundary that read the stream's events can't save through the delete. See
-  [what a tombstone erases](/events/dcb#what-a-tombstone-erases).
-* **It is tenant scoped.** Under conjoined event tenancy the delete only reaches the session's
-  tenant. Another tenant's stream with the same id is untouched.
-* **A missing stream is a no-op.** Deleting a stream that does not exist, or that was already
-  deleted, is not an error.
-* **Every storage layout is covered.** The delete reaches the archived partition when
-  `UseArchivedStreamPartitioning` is on, so archived streams can be deleted too, and the tenant's
-  partition under `UseTenantPartitionedEvents`. Natural key rows are removed with the stream. With
-  `EnableStrictStreamIdentityEnforcement`, the identity is released as well, so the same id can start
-  a new stream afterwards.
-* **Sequence numbers are not reused.** The event sequence is left alone. The deleted events'
-  sequence numbers stay spent, so an async projection or subscription whose high water mark has
-  already moved past them can never miss an event that later takes one of those numbers. Expect a
-  gap in the sequence where the deleted events were.
-* **Projected documents are left alone.** Nothing is "un-applied". Snapshots, single or multi
-  stream projection documents and flat table rows built from the deleted events stay where they
-  are. If they should go too, delete them in the same session with `session.Delete<T>(id)` or
-  `session.DeleteWhere<T>()`.
-
-::: warning
-There is no way to recover a deleted stream. If you need to keep the data for audit or historical
-queries, archive the stream instead.
-:::
-
-::: tip
-In Marten's internals, "tombstone" also names the bookkeeping stream Marten uses to fill gaps in the
-event sequence after a failed append. That has nothing to do with `TombstoneStream()`, which takes
-its name from the shared `IEventStoreOperations` contract.
-:::

@@ -187,7 +187,7 @@ Note that database creation requires the `CREATEDB` privilege. See PostgreSQL [C
 
 `CREATE DATABASE` and `DROP DATABASE` run under their own command timeout, two minutes by default, rather than the store's
 command timeout, which is usually tuned for queries. Change it with `ProvisioningCommandTimeout()` inside
-`CreateDatabasesForTenants()`. See [Provisioning command timeout](/configuration/multitenancy#provisioning-command-timeout).
+`CreateDatabasesForTenants()`. See [Provisioning command timeout](/multi-tenancy/database-per-tenant#provisioning-command-timeout).
 
 ::: tip
 `MaintenanceDatabase()` also accepts a caller-owned `NpgsqlDataSource` instead of a connection string. Use that overload when the maintenance server authenticates with a rotating credential — for example an Azure Entra ID / managed-identity access token — so provisioning can log in through the data source's token provider. See [Azure Database for PostgreSQL with Entra ID](/configuration/azure-managed-identity#database-provisioning-with-a-rotating-credential).

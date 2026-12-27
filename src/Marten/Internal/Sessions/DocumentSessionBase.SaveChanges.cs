@@ -9,6 +9,8 @@ using System.Threading.Tasks;
 using JasperFx;
 using JasperFx.Core.Exceptions;
 using JasperFx.Events;
+using JasperFx.Core.Reflection;
+using Marten.Events;
 using Marten.Events.Aggregation;
 using Marten.Events.Dcb;
 using Marten.Exceptions;
@@ -48,6 +50,17 @@ public abstract partial class DocumentSessionBase
             throw;
         }
 
+        // #6455: opted in, the before-save listeners run before the session's events are prepared (Fisher's order), so
+        // events a listener appends, streams it starts and session metadata it sets are part of this save
+        var listenersFirst = Options.EventGraph.RunBeforeSaveListenersBeforeEventProcessing;
+        if (listenersFirst)
+        {
+            foreach (var listener in Listeners)
+            {
+                await listener.BeforeSaveChangesAsync(this, token).ConfigureAwait(false);
+            }
+        }
+
         // #6491: what the save queues from here on is derived from the pending streams, and a failed save takes it
         // back out, so that a second SaveChangesAsync on this session sends each of those operations once
         _workTracker.StartTrackingSaveOperations();
@@ -82,9 +95,9 @@ public abstract partial class DocumentSessionBase
                 }
             }
 
-            foreach (var listener in Listeners)
+            if (!listenersFirst)
             {
-                await listener.BeforeSaveChangesAsync(this, token).ConfigureAwait(false);
+                await runBeforeSaveListenersAfterEventProcessingAsync(token).ConfigureAwait(false);
             }
         }
         catch (Exception)
@@ -120,6 +133,9 @@ public abstract partial class DocumentSessionBase
         // #6004: before the listeners, so an AfterCommitAsync listener can carry the position on
         recordAppendedPosition();
 
+        // #6472: committed, so what the inline projections stored in the identity maps is what the database holds
+        forgetAggregatesProjectedInThisSave();
+
         publishAggregateWrites(_workTracker);
 
         if (_messageBatch != null)
@@ -147,6 +163,31 @@ public abstract partial class DocumentSessionBase
 
         // #5276: and with it any boundary this save read but never appended to.
         ForgetPendingDcbBoundaryAssertions();
+    }
+
+    /// <summary>
+    ///     #6455: by default the before-save listeners run after the session's events were prepared and their operations
+    ///     queued. An event a listener appended then was written with no timestamp or metadata, and a stream it started
+    ///     was lost, so the save is refused instead.
+    /// </summary>
+    private async Task runBeforeSaveListenersAfterEventProcessingAsync(CancellationToken token)
+    {
+        foreach (var listener in Listeners)
+        {
+            var before = PendingEventCount.Of(_workTracker.Streams);
+
+            await listener.BeforeSaveChangesAsync(this, token).ConfigureAwait(false);
+
+            if (PendingEventCount.Of(_workTracker.Streams) == before) continue;
+
+            // As for any failure after the events were processed: nothing reaches the aggregate write cache, and the
+            // sequences a Rich append reserved are burned with tombstones
+            discardAggregateWrites();
+            await tryApplyTombstoneEventsAsync(token).ConfigureAwait(false);
+
+            throw new InvalidOperationException(
+                $"The session listener {listener.GetType().FullNameInCode()} appended events or started an event stream in {nameof(IDocumentSessionListener.BeforeSaveChangesAsync)}(). Marten has already prepared the session's events at that point, so those events would be stored without their timestamp and metadata, or lost (marten#6455). Append the events before calling SaveChangesAsync(), or set opts.Events.{nameof(IEventStoreOptions.RunBeforeSaveListenersBeforeEventProcessing)} = true to run the before-save listeners before Marten prepares the session's events.");
+        }
     }
 
     /// <summary>
@@ -360,7 +401,7 @@ public abstract partial class DocumentSessionBase
         {
             participants = _transactionParticipants;
         }
-        var execution = new PagesExecution(pages, _connection, participants);
+        var execution = new PagesExecution(pages, ConnectionLifetime, participants);
 
         try
         {
@@ -391,7 +432,7 @@ public abstract partial class DocumentSessionBase
                 // replays only ran into 25P02 and buried the real failure under SessionTransactionUnusableException.
                 // Attempt once and hand the caller the original failure, so their own retry can replay THEIR unit
                 // of work, which is the only thing that can succeed.
-                if (retriesAreUnsoundForThisSession() || !_connection.CanReplayInAFreshTransaction())
+                if (retriesAreUnsoundForThisSession() || !ConnectionLifetime.CanReplayInAFreshTransaction())
                 {
                     await execution.Connection
                         .ExecuteBatchPagesAsync(execution.Pages, execution.Exceptions, token, execution.Participants)

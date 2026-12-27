@@ -145,7 +145,6 @@ const config: UserConfig<DefaultTheme.Config> = {
             { text: 'JasperFx Commands in the Aspire Dashboard', link: '/configuration/aspire-commands' },
             { text: 'Optimized Development Workflow', link: '/configuration/optimized_artifact_workflow' },
             { text: 'Publishing with Native AOT', link: '/configuration/aot-publishing' },
-            { text: 'Multi-Tenancy with Database per Tenant', link: '/configuration/multitenancy' },
             { text: 'Environment Checks', link: '/configuration/environment-checks' },
             { text: 'Custom IoC Integration', link: '/configuration/ioc' },
           ]
@@ -202,7 +201,6 @@ const config: UserConfig<DefaultTheme.Config> = {
 
             { text: 'Execute custom SQL in session', link: '/documents/execute-custom-sql' },
             { text: 'Document Type Hierarchies', link: '/documents/hierarchies' },
-            { text: 'Multi-Tenanted Documents', link: '/documents/multi-tenancy' },
             { text: 'Initial Baseline Data', link: '/documents/initial-data' },
             { text: 'Optimistic Concurrency', link: '/documents/concurrency' },
             { text: 'Full Text Searching', link: '/documents/full-text' },
@@ -227,8 +225,6 @@ const config: UserConfig<DefaultTheme.Config> = {
             { text: 'Bulk Appending Events', link: '/events/bulk-appending' },
             { text: 'Querying Events', link: '/events/querying' },
             { text: 'Metadata', link: '/events/metadata' },
-            { text: 'Archiving Streams', link: '/events/archiving' },
-            { text: 'Shrinking mt_events', link: '/events/shrinking' },
             { text: 'Natural Keys', link: '/events/natural-keys' },
             { text: 'Dynamic Consistency Boundary', link: '/events/dcb' },
             { text: 'Optimizing Performance', link: '/events/optimizing' },
@@ -284,20 +280,36 @@ const config: UserConfig<DefaultTheme.Config> = {
               link: '/events/versioning'
             },
             {
-              text: 'Multi-Tenancy',
-              link: '/events/multitenancy'
+              text: 'Managing Stored Events', link: '/events/managing-events', collapsed: true, items: [
+                { text: 'Archiving Streams', link: '/events/archiving' },
+                { text: 'Partitioning Archived Events', link: '/events/archive-partitioning' },
+                { text: 'Stream Compacting', link: '/events/compacting' },
+                { text: 'Shrinking mt_events', link: '/events/shrinking' },
+                { text: 'Deleting Streams', link: '/events/deleting-streams' },
+                { text: 'Marking Events as Skipped', link: '/events/skipping' },
+                { text: 'Rewriting Stored Events', link: '/events/rewriting' },
+                { text: 'Copying and Transforming a Stream', link: '/events/copy-and-transform-stream' },
+                { text: 'Removing Protected Information', link: '/events/protection' },]
             },
-            { text: 'Stream Compacting', link: '/events/compacting' },
-            { text: 'Rewriting Stored Events', link: '/events/rewriting' },
-            {
-              text: 'Removing Protected Information',
-              link: '/events/protection'
-            },
-            { text: 'Marking Events as Skipped', link: '/events/skipping' },
             {
               text: 'Aggregates, events and repositories',
               link: '/scenarios/aggregates-events-repositories'
             },
+          ]
+        },
+        {
+          text: 'Multi-Tenancy',
+          collapsed: true,
+          items: [
+            { text: 'Choosing a Strategy', link: '/multi-tenancy/' },
+            { text: 'Multi-Tenanted Documents', link: '/multi-tenancy/documents' },
+            { text: 'Partitioning Document Tables', link: '/multi-tenancy/partitioning' },
+            { text: 'Row Level Security', link: '/multi-tenancy/row-level-security' },
+            { text: 'Multi-Tenanted Events', link: '/multi-tenancy/events' },
+            { text: 'Per-Tenant Event Partitioning', link: '/multi-tenancy/event-partitioning' },
+            { text: 'Database per Tenant', link: '/multi-tenancy/database-per-tenant' },
+            { text: 'Sharded Database Pool', link: '/multi-tenancy/sharded' },
+            { text: 'Working with Many Databases', link: '/multi-tenancy/managing-databases' },
           ]
         },
         {
@@ -383,10 +395,6 @@ const config: UserConfig<DefaultTheme.Config> = {
             {
               text: 'Aggregates, events and repositories',
               link: '/scenarios/aggregates-events-repositories'
-            },
-            {
-              text: 'Copy and transform stream',
-              link: '/scenarios/copy-and-transform-stream'
             },
             {
               text: 'Dynamic data',

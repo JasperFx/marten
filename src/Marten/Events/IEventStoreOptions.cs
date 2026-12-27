@@ -38,6 +38,24 @@ namespace Marten.Events
         bool EnableSideEffectsOnInlineProjections { get; set; }
 
         /// <summary>
+        ///     Run the session's before-save listeners (<c>IDocumentSessionListener.BeforeSaveChangesAsync()</c>) before
+        ///     Marten prepares the session's events, rather than after. With this on, events a listener appends, streams
+        ///     it starts and session metadata it sets (<c>CorrelationId</c>, <c>CausationId</c>, <c>LastModifiedBy</c>,
+        ///     headers) are part of the save, the order Fisher uses. Off by default, and then a listener that appends
+        ///     events or starts a stream is refused with an <see cref="System.InvalidOperationException" /> (#6455).
+        /// </summary>
+        bool RunBeforeSaveListenersBeforeEventProcessing { get; set; }
+
+        /// <summary>
+        ///     Refuse event data that is a collection (an <c>IEnumerable</c> other than <c>string</c>), such as a
+        ///     <c>List&lt;object&gt;</c> passed among the events of <c>Append()</c> or <c>StartStream()</c>, with an
+        ///     <see cref="System.ArgumentException" />. Off by default, and then such data is stored as one event as
+        ///     before, with a warning in the log. A collection type registered on purpose with <c>AddEventType()</c> is
+        ///     allowed either way (#6456).
+        /// </summary>
+        bool RefuseCollectionsAsEventData { get; set; }
+
+        /// <summary>
         /// Opt into a performance optimization that directs Marten to always use the identity map for an
         /// as much as possible for FetchForWriting() or FetchLatest(). Note that this optimization is only
         /// appropriate if using either immutable aggregations or when you do not mutate the aggregate yourself

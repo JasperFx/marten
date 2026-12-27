@@ -477,7 +477,7 @@ await using var session = store.OpenSession(options);
 
 * `AllowAnyTenant` lets the session open for the default tenant on a store with
   `StoreOptions.Advanced.DefaultTenantUsageEnabled = false`, which otherwise throws `DefaultTenantUsageDisabledException`
-  (see [multi-tenancy](/documents/multi-tenancy)). Database-per-tenant configurations turn that setting off for you.
+  (see [multi-tenancy](/multi-tenancy/documents)). Database-per-tenant configurations turn that setting off for you.
 * `WithTracking(DocumentTracking)` sets `SessionOptions.Tracking` and returns the options. `None` is a lightweight
   session, `IdentityOnly` an identity session and `DirtyTracking` a dirty-tracked session.
 * `ListenAt(IDocumentSessionListener)` adds a listener for this session only. The session gets the store's listeners
