@@ -29,6 +29,9 @@ public class Bug_6491_retry_after_a_failed_commit_appends_once: OneOffConfigurat
             opts.Events.AddEventType<StudentGraded>();
             opts.Events.RegisterTagType<StudentId>("student");
             opts.Events.RegisterTagType<CourseId>("course");
+
+            // A plain Append or StartStream carries no inferred tags, so tag the event by rule
+            opts.Events.TagWith<StudentGraded>(e => e.StudentId);
         });
     }
 
