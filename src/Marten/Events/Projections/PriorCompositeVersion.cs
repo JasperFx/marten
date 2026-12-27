@@ -41,13 +41,13 @@ public class PriorCompositeVersion: PriorCompositeVersion<IDocumentOperations, I
     /// <param name="projection">The projection as it was in the prior version</param>
     /// <param name="stageNumber">The stage it ran in</param>
     public void Add(IProjection projection, int stageNumber = 1) =>
-        Add(new CompositeIProjectionSource(projection), stageNumber);
+        Add(new CompositeProjectionSource<IDocumentOperations, IQuerySession>(projection), stageNumber);
 
     /// <summary>
     ///     The prior version runs the custom projection <paramref name="prior" /> where the new version runs
     ///     <typeparamref name="TNew" />
     /// </summary>
-    public void Replace<TNew>(IProjection prior) => Replace<TNew>(new CompositeIProjectionSource(prior));
+    public void Replace<TNew>(IProjection prior) => Replace<TNew>(new CompositeProjectionSource<IDocumentOperations, IQuerySession>(prior));
 
     /// <summary>
     ///     The prior version has a projection from the application's IoC container that the new version does not have
