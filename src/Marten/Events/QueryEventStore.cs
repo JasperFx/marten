@@ -525,9 +525,7 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
                 // sequences), so the correlated subquery must also match tenant_id; the outer event
                 // query is already tenant-scoped. Mirrors HasTagParser / #4645.
                 sb.Append("d.seq_id in (select seq_id from ");
-                sb.Append(schema);
-                sb.Append(".mt_event_tag_");
-                sb.Append(registration.TableSuffix);
+                sb.Append(EventTagTable.QualifiedNameFor(schema, registration));
                 // #6341: a date compares as TagValueCodec's yyyy-MM-dd, whatever the session's DateStyle
                 sb.Append(" where lower(").Append(EventTagTable.ValueAsText("value", registration.SimpleType)).Append(") = ?");
                 if (isConjoined)
@@ -603,9 +601,7 @@ internal partial class QueryEventStore: IQueryEventStore, IReadOnlyEventStore
                 // sequences), so the correlated subquery must also match tenant_id; the outer
                 // event query is already tenant-scoped. Mirrors HasTagParser / #4645.
                 sb.Append("d.seq_id in (select seq_id from ");
-                sb.Append(schema);
-                sb.Append(".mt_event_tag_");
-                sb.Append(registration.TableSuffix);
+                sb.Append(EventTagTable.QualifiedNameFor(schema, registration));
                 sb.Append(" where value = ?");
                 if (isConjoined)
                 {

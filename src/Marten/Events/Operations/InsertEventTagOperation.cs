@@ -11,6 +11,7 @@ using Marten.Internal.Operations;
 using Weasel.Postgresql;
 
 using Marten.Services;
+using Marten.Events.Schema;
 
 namespace Marten.Events.Operations;
 
@@ -44,9 +45,7 @@ internal class InsertEventTagOperation: IStorageOperation, NoDataReturnedCall
     {
         var tenantId = _tenantId ?? session.TenantId;
         builder.Append("insert into ");
-        builder.Append(_schemaName);
-        builder.Append(".mt_event_tag_");
-        builder.Append(_registration.TableSuffix);
+        builder.Append(EventTagTable.QualifiedNameFor(_schemaName, _registration));
 
         if (_isConjoined && _useArchivedPartitioning)
         {

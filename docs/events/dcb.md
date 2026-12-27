@@ -142,6 +142,10 @@ used to be accepted and would put every tag type registered that way into one sh
 suffix, or `null` for the tag type's own name.
 :::
 
+A suffix keeps its case. `RegisterTagType<CourseId>("Course")` creates the table `"mt_event_tag_Course"`, and Marten
+quotes that name everywhere it uses the table. Before the fix for #6489, every tagged append and tag query against such a
+table failed with `42P01: relation "mt_event_tag_course" does not exist`.
+
 ### Tag Type Requirements
 
 Tag types should be simple wrapper records around a primitive value:
