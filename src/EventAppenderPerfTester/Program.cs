@@ -16,7 +16,8 @@ builder.ConfigureServices(services =>
     {
         opts.Connection(ConnectionSource.ConnectionString);
 
-        // Disable the absurdly verbose Npgsql logging
+        // Npgsql logging is absurdly verbose, so this is true by default.
+        // Set it to false to turn the logging on
         opts.DisableNpgsqlLogging = true;
 
         opts.Events.AppendMode = EventAppendMode.Quick;

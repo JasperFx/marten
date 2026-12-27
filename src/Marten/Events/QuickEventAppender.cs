@@ -174,13 +174,8 @@ internal class QuickEventAppender: IEventAppender
     {
         registerOperationsForStreams(eventGraph, session);
 
-        // 9.0 (#4306): pass the tracker collection directly now that the
-        // IInlineProjection contract takes IEnumerable<StreamAction>.
-        // Issue #4481: filter to streams with events. See the matching
-        // guard in RichEventAppender.ProcessEventsAsync for context.
-        foreach (var projection in inlineProjections)
-        {
-            await projection.ApplyAsync(session, session.WorkTracker.Streams.Where(x => x.Events.Any()), token).ConfigureAwait(false);
-        }
+        // Issue #4481: only streams with events. #6470: an inline projection that appends events or starts a stream
+        // is refused, since nothing would write those events.
+        await PendingEventCount.ApplyInlineProjectionsAsync(session, inlineProjections, token).ConfigureAwait(false);
     }
 }

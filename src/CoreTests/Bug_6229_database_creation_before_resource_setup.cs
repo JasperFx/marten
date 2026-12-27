@@ -60,7 +60,7 @@ public class Bug_6229_database_creation_before_resource_setup: IAsyncLifetime
 
     private static async Task createDatabaseWithMarkerTableAsync(string database)
     {
-        await using (var conn = new NpgsqlConnection(ConnectionSource.ConnectionString))
+        await using (var conn = new NpgsqlConnection(ConnectionSource.AdminConnectionString))
         {
             await conn.OpenAsync();
             await using var create = conn.CreateCommand();
@@ -90,7 +90,7 @@ public class Bug_6229_database_creation_before_resource_setup: IAsyncLifetime
                     opts.RegisterDocumentType<Target>();
                     opts.CreateDatabasesForTenants(c =>
                     {
-                        c.MaintenanceDatabase(ConnectionSource.ConnectionString);
+                        c.MaintenanceDatabase(ConnectionSource.AdminConnectionString);
                         var tenant = c.ForTenant().CheckAgainstPgDatabase();
                         if (dropExisting) tenant.DropExisting(killConnections: true);
                     });
@@ -134,7 +134,7 @@ public class Bug_6229_database_creation_before_resource_setup: IAsyncLifetime
                     opts.RegisterDocumentType<Target>();
                     opts.CreateDatabasesForTenants(c =>
                     {
-                        c.MaintenanceDatabase(ConnectionSource.ConnectionString);
+                        c.MaintenanceDatabase(ConnectionSource.AdminConnectionString);
                         c.ForTenant("tenant1").CheckAgainstPgDatabase();
                         c.ForTenant("tenant2").CheckAgainstPgDatabase();
                     });
@@ -253,7 +253,7 @@ public class Bug_6229_database_creation_before_resource_setup: IAsyncLifetime
                 opts.RegisterDocumentType<Target>();
                 opts.CreateDatabasesForTenants(c =>
                 {
-                    c.MaintenanceDatabase(ConnectionSource.ConnectionString);
+                    c.MaintenanceDatabase(ConnectionSource.AdminConnectionString);
                     c.ForTenant("tenant1").CheckAgainstPgDatabase();
                     c.ForTenant("tenant2");
                 });
@@ -392,7 +392,7 @@ public class Bug_6229_database_creation_before_resource_setup: IAsyncLifetime
     {
         NpgsqlConnection.ClearAllPools();
 
-        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
+        await using var conn = new NpgsqlConnection(ConnectionSource.AdminConnectionString);
         await conn.OpenAsync();
         foreach (var database in _databases)
         {

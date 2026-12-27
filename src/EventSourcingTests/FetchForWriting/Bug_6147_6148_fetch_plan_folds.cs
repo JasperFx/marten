@@ -78,64 +78,13 @@ public class Bug6148KeyedCounter
 /// </summary>
 public partial class fetch_for_writing_regressions: OneOffConfigurationsContext
 {
-    [Theory(DisplayName = "EventSourcingTests.Bugs.Bug_6147_6148_fetch_plan_folds.reading_back_after_an_append_does_not_double_count_the_next_fetch_for_writing")]
-    [InlineData(ProjectionLifecycle.Async, false)]
-    [InlineData(ProjectionLifecycle.Live, false)]
-    [InlineData(ProjectionLifecycle.Inline, false)]
-    [InlineData(ProjectionLifecycle.Async, true)]
-    [InlineData(ProjectionLifecycle.Live, true)]
-    [InlineData(ProjectionLifecycle.Inline, true)]
-    public async Task reading_back_after_an_append_does_not_double_count_the_next_fetch_for_writing(
-        ProjectionLifecycle lifecycle, bool projectLatest)
-    {
-        StoreOptions(opts =>
-        {
-            switch (lifecycle)
-            {
-                case ProjectionLifecycle.Live:
-                    opts.Projections.LiveStreamAggregation<Bug6147Counter>();
-                    break;
-                case ProjectionLifecycle.Inline:
-                    opts.Projections.Snapshot<Bug6147Counter>(SnapshotLifecycle.Inline);
-                    break;
-                default:
-                    opts.Projections.Snapshot<Bug6147Counter>(SnapshotLifecycle.Async);
-                    break;
-            }
-
-            opts.Events.CacheAggregatesForWriting<Bug6147Counter>();
-        });
-
-        var id = theSession.Events.StartStream<Bug6147Counter>(new Bug6147Bumped()).Id;
-        await theSession.SaveChangesAsync();
-
-        await using (var session = theStore.LightweightSession())
-        {
-            var stream = await session.Events.FetchForWriting<Bug6147Counter>(id);
-            stream.AppendOne(new Bug6147Bumped());
-
-            if (projectLatest)
-            {
-                (await session.Events.ProjectLatest<Bug6147Counter>(id))!.Count.ShouldBe(2);
-            }
-            else
-            {
-                // Async and Live fold the pending event in here, Inline returns the stored snapshot
-                await session.Events.FetchLatest<Bug6147Counter>(id);
-            }
-
-            await session.SaveChangesAsync();
-        }
-
-        await using var later = theStore.LightweightSession();
-        var again = await later.Events.FetchForWriting<Bug6147Counter>(id);
-        again.Aggregate!.Count.ShouldBe(2);
-    }
+    // jasperfx#1525: reading back after an append, through FetchLatest or ProjectLatest, without a double count on the
+    // next fetch for writing is AggregateWriteCacheCompliance's reading_back_after_an_append_does_not_double_count_the_next_fetch_for_writing,
+    // and the strong-typed id facts are StrongTypedIdentityCompliance's on Marten's default settings. What stays here:
+    // their rows with the identity map for aggregates on, and the natural-key ProjectLatest facts only Marten has.
 
     [Theory(DisplayName = "EventSourcingTests.Bugs.Bug_6147_6148_fetch_plan_folds.project_latest_on_an_inline_strong_typed_id_aggregate_stores_the_committed_count")]
     [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
     public async Task project_latest_on_an_inline_strong_typed_id_aggregate_stores_the_committed_count(
         bool identityMapForAggregates, bool identitySession)
     {
@@ -165,7 +114,6 @@ public partial class fetch_for_writing_regressions: OneOffConfigurationsContext
 
     [Theory(DisplayName = "EventSourcingTests.Bugs.Bug_6147_6148_fetch_plan_folds.fetch_latest_on_an_inline_strong_typed_id_aggregate")]
     [InlineData(true)]
-    [InlineData(false)]
     public async Task fetch_latest_on_an_inline_strong_typed_id_aggregate(bool identityMapForAggregates)
     {
         StoreOptions(opts =>

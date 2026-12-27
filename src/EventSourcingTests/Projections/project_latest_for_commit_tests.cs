@@ -74,24 +74,6 @@ public record Shipment: TrackedShipment
 
 #endregion
 
-public record KeyedShipment: TrackedShipment
-{
-    public string Id { get; set; } = "";
-
-    public static KeyedShipment Create(IEvent<ShipmentStarted> e)
-    {
-        var shipment = new KeyedShipment();
-        shipment.track(e);
-        return shipment;
-    }
-
-    public void Apply(IEvent<ShipmentScanned> e)
-    {
-        Scans++;
-        track(e);
-    }
-}
-
 [StronglyTypedId(Template.Guid)]
 public readonly partial struct ShipmentId;
 
@@ -152,6 +134,12 @@ public enum PendingShape
     AppendWithExpectedVersion
 }
 
+/// <remarks>
+///     jasperfx#1524: what all three stores share is FetchLatestCompliance's project_latest_for_commit_* facts, in every
+///     lifecycle and stream identity cell, on Marten's default (Rich) append mode. What stays here: the
+///     QuickWithServerTimestamps rows of those facts, the Quick refusal, Npgsql's timestamp rounding, tenancy, strong-typed
+///     ids, natural keys and the GuardChange rows only Marten has.
+/// </remarks>
 public class project_latest_for_commit_tests: OneOffConfigurationsContext
 {
     // Sub-microsecond ticks, so a timestamp the call did not bring to Postgres precision differs from the stored one
@@ -221,11 +209,12 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
     {
         var lifecycles = new[] { ProjectionLifecycle.Live, ProjectionLifecycle.Inline, ProjectionLifecycle.Async };
 
+        // jasperfx#1524: the Rich rows are the shared project_latest_for_commit_returns_the_aggregate_the_commit_writes,
+        // which runs on Marten's default append mode. QuickWithServerTimestamps is Marten's own, so its rows stay.
         foreach (var lifecycle in lifecycles)
-        foreach (var appendMode in new[] { EventAppendMode.Rich, EventAppendMode.QuickWithServerTimestamps })
         foreach (var shape in Enum.GetValues<PendingShape>())
         {
-            yield return [lifecycle, appendMode, shape, true, true];
+            yield return [lifecycle, EventAppendMode.QuickWithServerTimestamps, shape, true, true];
         }
 
         foreach (var lifecycle in lifecycles)
@@ -286,8 +275,6 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
     }
 
     [Theory]
-    [InlineData(EventAppendMode.Rich, true)]
-    [InlineData(EventAppendMode.Rich, false)]
     [InlineData(EventAppendMode.QuickWithServerTimestamps, true)]
     [InlineData(EventAppendMode.QuickWithServerTimestamps, false)]
     public async Task async_snapshot_built_by_the_daemon_equals_the_returned_aggregate(EventAppendMode appendMode,
@@ -329,40 +316,6 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
     }
 
     [Theory]
-    [InlineData(ProjectionLifecycle.Live)]
-    [InlineData(ProjectionLifecycle.Inline)]
-    [InlineData(ProjectionLifecycle.Async)]
-    public async Task calling_again_after_another_append_covers_the_new_event(ProjectionLifecycle lifecycle)
-    {
-        configure(EventAppendMode.QuickWithServerTimestamps, opts => register<Shipment>(opts, lifecycle));
-
-        var id = await startShipment();
-
-        await using var session = theStore.LightweightSession();
-        stampMetadata(session, "call");
-        var stream = await session.Events.FetchForWriting<Shipment>(id);
-        stream.AppendOne(new ShipmentScanned("Leeds"));
-
-        var first = await session.Events.ProjectLatestForCommit<Shipment>(id);
-        _clock.Advance(1.Seconds());
-        var second = await session.Events.ProjectLatestForCommit<Shipment>(id);
-        first.ShouldNotBeNull();
-        second.ShouldBe(first);
-
-        stream.AppendOne(new ShipmentScanned("Hull"));
-        _clock.Advance(1.Seconds());
-        var third = await session.Events.ProjectLatestForCommit<Shipment>(id);
-        third.ShouldNotBeNull();
-        third.Scans.ShouldBe(first.Scans + 1);
-
-        _clock.Advance(5.Seconds());
-        await session.SaveChangesAsync();
-
-        await shouldMatchTheCommit(third, id);
-    }
-
-    [Theory]
-    [InlineData(EventAppendMode.Rich)]
     [InlineData(EventAppendMode.QuickWithServerTimestamps)]
     public async Task the_commit_keeps_the_values_the_call_assigned(EventAppendMode appendMode)
     {
@@ -405,7 +358,6 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
     }
 
     [Theory]
-    [InlineData(EventAppendMode.Rich)]
     [InlineData(EventAppendMode.QuickWithServerTimestamps)]
     public async Task session_metadata_unset_at_the_call_is_filled_at_commit(EventAppendMode appendMode)
     {
@@ -565,40 +517,6 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
         fromStoredEvents.ShouldBe(returned with { TenantId = StorageConstants.DefaultTenantId });
     }
 
-    [Fact]
-    public async Task string_keyed_stream()
-    {
-        configure(EventAppendMode.QuickWithServerTimestamps, opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-            register<KeyedShipment>(opts, ProjectionLifecycle.Inline);
-        });
-
-        var key = "shipment-" + Guid.NewGuid();
-        await using (var seed = theStore.LightweightSession())
-        {
-            seed.Events.StartStream<KeyedShipment>(key, new ShipmentStarted("York"), new ShipmentScanned("Selby"));
-            await seed.SaveChangesAsync();
-        }
-
-        await using var session = theStore.LightweightSession();
-        stampMetadata(session, "call");
-        var stream = await session.Events.FetchForWriting<KeyedShipment>(key);
-        stream.AppendOne(new ShipmentScanned("Leeds"));
-
-        var returned = await session.Events.ProjectLatestForCommit<KeyedShipment>(key);
-
-        _clock.Advance(5.Seconds());
-        await session.SaveChangesAsync();
-
-        await using var query = theStore.LightweightSession();
-        var fromStoredEvents = await query.Events.AggregateStreamAsync<KeyedShipment>(key);
-        var latest = await query.Events.FetchLatest<KeyedShipment>(key);
-        returned.ShouldNotBeNull();
-        returned.ShouldBe(fromStoredEvents);
-        latest.ShouldBe(fromStoredEvents);
-    }
-
     [Theory]
     [InlineData(ProjectionLifecycle.Live)]
     [InlineData(ProjectionLifecycle.Async)]
@@ -628,32 +546,6 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
         await session.SaveChangesAsync();
 
         await shouldMatchTheCommit(returned, id);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task without_pending_events_it_is_fetch_latest(bool alwaysEnforceConsistency)
-    {
-        configure(EventAppendMode.QuickWithServerTimestamps, opts => register<Shipment>(opts, ProjectionLifecycle.Live));
-
-        var id = await startShipment();
-
-        await using var session = theStore.LightweightSession();
-        var nothingPending = await session.Events.ProjectLatestForCommit<Shipment>(id);
-
-        var stream = await session.Events.FetchForWriting<Shipment>(id);
-        stream.AlwaysEnforceConsistency = alwaysEnforceConsistency;
-        var nothingAppended = await session.Events.ProjectLatestForCommit<Shipment>(id);
-
-        await session.SaveChangesAsync();
-
-        await using var query = theStore.LightweightSession();
-        var latest = await query.Events.FetchLatest<Shipment>(id);
-        latest.ShouldNotBeNull();
-        nothingPending.ShouldBe(latest);
-        nothingAppended.ShouldBe(latest);
-        (await query.Events.FetchStreamStateAsync(id))!.Version.ShouldBe(2);
     }
 
     [Theory]
@@ -725,7 +617,6 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
 
     [Theory]
     [InlineData(EventAppendMode.Quick, "EventAppendMode.Quick")]
-    [InlineData(EventAppendMode.QuickWithServerTimestamps, "FetchForWriting()")]
     public async Task refuses_without_touching_the_pending_events(EventAppendMode appendMode, string reason)
     {
         configure(appendMode, opts => register<Shipment>(opts, ProjectionLifecycle.Live));
@@ -802,7 +693,9 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
     public static IEnumerable<object[]> GuardChanges()
     {
         foreach (var appendMode in new[] { EventAppendMode.Rich, EventAppendMode.QuickWithServerTimestamps })
-        foreach (var change in Enum.GetValues<GuardChange>())
+        // jasperfx#1524: the AppendWithExpectedVersion row is the shared
+        // project_latest_for_commit_refuses_a_commit_whose_expected_version_changed_after_the_call
+        foreach (var change in Enum.GetValues<GuardChange>().Where(x => x != GuardChange.AppendWithExpectedVersion))
         {
             yield return [appendMode, change];
         }
@@ -835,7 +728,6 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
     }
 
     [Theory]
-    [InlineData(EventAppendMode.Rich, GuardChange.FetchForWritingAgain)]
     [InlineData(EventAppendMode.QuickWithServerTimestamps, GuardChange.AppendWithExpectedVersion)]
     public async Task calling_again_after_the_expected_version_changed_lets_the_commit_through(
         EventAppendMode appendMode, GuardChange change)
@@ -863,7 +755,6 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
     }
 
     [Theory]
-    [InlineData(EventAppendMode.Rich)]
     [InlineData(EventAppendMode.QuickWithServerTimestamps)]
     public async Task appending_to_the_guarded_stream_after_the_call_still_commits(EventAppendMode appendMode)
     {
@@ -901,29 +792,6 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
 
         await competingScan(id);
         await session.Events.FetchForWriting<Shipment>(id);
-        await session.SaveChangesAsync();
-
-        await using var query = theStore.QuerySession();
-        (await query.Events.FetchStreamStateAsync(id))!.Version.ShouldBe(4);
-    }
-
-    [Fact]
-    public async Task ejecting_the_pending_changes_forgets_the_call()
-    {
-        configure(EventAppendMode.QuickWithServerTimestamps, opts => register<Shipment>(opts, ProjectionLifecycle.Live));
-
-        var id = await startShipment();
-
-        await using var session = theStore.LightweightSession();
-        var stream = await session.Events.FetchForWriting<Shipment>(id);
-        stream.AppendOne(new ShipmentScanned("Leeds"));
-        await session.Events.ProjectLatestForCommit<Shipment>(id);
-
-        session.EjectAllPendingChanges();
-        await competingScan(id);
-
-        stream = await session.Events.FetchForWriting<Shipment>(id);
-        stream.AppendOne(new ShipmentScanned("Hull"));
         await session.SaveChangesAsync();
 
         await using var query = theStore.QuerySession();
@@ -1037,15 +905,10 @@ public class project_latest_for_commit_tests: OneOffConfigurationsContext
 
         returned = await session.Events.ProjectLatestForCommit<Shipment>(id);
 
-        if (appendMode == EventAppendMode.Rich)
-        {
-            await session.SaveChangesAsync();
-            await shouldMatchTheCommit(returned, id);
-        }
-        else
-        {
-            // As without the call: under the quick modes a retry on the session of a failed commit fails again
-            await Should.ThrowAsync<EventStreamUnexpectedMaxEventIdException>(() => session.SaveChangesAsync());
-        }
+        // #6491: the failed commit takes its own append back out of the session, so under every append mode the retry
+        // sends the append once, prepared from the version fetched again. Under the quick modes it used to go out next
+        // to the failed commit's append, which still carried the old expected version and failed the retry again.
+        await session.SaveChangesAsync();
+        await shouldMatchTheCommit(returned, id);
     }
 }

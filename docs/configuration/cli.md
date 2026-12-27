@@ -1,3 +1,7 @@
+---
+description: "Manage a Marten database and projections from the command line."
+---
+
 # Command Line Tooling
 
 ::: tip
@@ -162,7 +166,7 @@ dotnet run -- projections rebuild -p Course
 (where `Course` is the name of the projection, from the list)
 
 The action (`list`, `rebuild`, `parked` and so on) is the first argument, and options are flags. See
-[Command Line Support](/events/projections/async-daemon#command-line-support) in the async daemon documentation for the
+[Command Line Support](/events/async-daemon/operations#command-line-support) in the async daemon documentation for the
 rest of the `projections` command.
 
 ### Creating a SQL Script from your Marten Database
@@ -248,7 +252,7 @@ logging is written to the console.
 
 ## Projections Support
 
-See [the Async Daemon documentation](/events/projections/async-daemon.md) for more information about the newly improved `projections` command,
+See [the Async Daemon documentation](/events/async-daemon/) for more information about the newly improved `projections` command,
 including a table of its flags and the `floor` action.
 
 ## Querying the Event Store from the Command Line {#querying-the-event-store-from-the-command-line}

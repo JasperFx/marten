@@ -100,6 +100,10 @@ public class FlatImportProjection: FlatTableProjection
 
         Options.TeardownDataOnRebuild = true;
 
+        // The first event of a stream has to map every column of the table
+        // (other than the primary key), because only such an event can create
+        // the row. An event that maps fewer columns only updates a row that
+        // already exists.
         Project<ImportStarted>(map =>
         {
             // Set values in the table from the event
@@ -130,7 +134,9 @@ public class FlatImportProjection: FlatTableProjection
 
         Project<ImportFinished>(map =>
         {
-            map.Map(x => x.Finished);
+            // ImportStarted can't set a "finished" column, so a column mapped
+            // only here would make every event a partial mapping, and the
+            // table would never get a row
             map.SetValue("status", "completed");
         });
 

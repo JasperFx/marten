@@ -474,7 +474,7 @@ public partial class DocumentStore
             // EventQuery.TagValues, which does, now shares the same two rules.
             var registration = registered.RequireByTagName(tagName, nameof(tags));
 
-            var tagTable = $"{schema}.mt_event_tag_{registration.TableSuffix}";
+            var tagTable = Marten.Events.Schema.EventTagTable.QualifiedNameFor(schema, registration);
             var paramName = $"@tag_value_{idx}";
 
             // Both sides lowered: Postgres renders a Guid lowercase through ::text and SQL Server

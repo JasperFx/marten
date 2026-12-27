@@ -213,7 +213,7 @@ opts.ConfigureDaemonPolly(builder =>
     });
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/Resiliency/transient_batch_build_failures.cs#L151-L164' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_configure_daemon_polly' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/Resiliency/transient_batch_build_failures.cs#L103-L116' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_configure_daemon_polly' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The daemon only hands this pipeline a failure it already judged transient, so a plain `AddRetry()` is enough. An empty
@@ -225,7 +225,7 @@ pipeline turns the retries off, and the shard pauses on the first transient fail
 // Pause the shard on the first transient failure, with no retries
 opts.ConfigureDaemonPolly(_ => { });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/Resiliency/transient_batch_build_failures.cs#L190-L195' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_configure_daemon_polly_without_retries' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/Resiliency/transient_batch_build_failures.cs#L142-L147' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_configure_daemon_polly_without_retries' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 To keep the default and add to it, start the builder with `AddMartenDaemonBatchDefaults()`. Polly runs the strategies

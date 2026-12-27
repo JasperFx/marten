@@ -90,9 +90,16 @@ public class StatementMap<T>: IEventHandler
 
     private void createFunctionName(Table table)
     {
-        var functionName = $"mt_upsert_{table.Identifier.Name.ToLowerInvariant()}_{typeof(T).NameInCode().ToLowerInvariant().Sanitize()}";
-        _functionIdentifier = new PostgresqlObjectName(table.Identifier.Schema, functionName);
+        _functionIdentifier = new PostgresqlObjectName(table.Identifier.Schema, functionNameFor(table));
     }
+
+    // #6468: built from the simple name of the event type, so two event types with one simple name would share a
+    // function. FlatTableProjection refuses that pair when it is validated; changing the names would move every
+    // existing database's functions.
+    private static string functionNameFor(Table table) =>
+        $"mt_upsert_{table.Identifier.Name.ToLowerInvariant()}_{typeof(T).NameInCode().ToLowerInvariant().Sanitize()}";
+
+    string? IEventHandler.UpsertFunctionName(Table table) => functionNameFor(table);
 
 
     /// <summary>
