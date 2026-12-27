@@ -140,9 +140,7 @@ internal static class EventTagHydrator
             // #6341: a date comes back as TagValueCodec's yyyy-MM-dd, whatever the session's DateStyle
             sql.Append(EventTagTable.ValueAsText("value", registrations[i].SimpleType));
             sql.Append(" from ");
-            sql.Append(schema);
-            sql.Append(".mt_event_tag_");
-            sql.Append(registrations[i].TableSuffix);
+            sql.Append(EventTagTable.QualifiedNameFor(schema, registrations[i]));
             sql.Append(" where seq_id = any(:seqs)");
         }
 

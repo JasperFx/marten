@@ -7,15 +7,16 @@ created through live aggregations of event data.
 
 Marten supports a rich set of available metadata tracking for documents in the database, but note that some
 of these columns are "opt in" and others are enabled by default, but allow for "opt out" for users who want
-a leader database.
+a leaner database.
 
 The available columns for document storage are:
 
 | Column Name        | Description                                                                                       | Enabled by Default                                      |
 | ------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | `mt_last_modified` | Timestamp of the last time the document record was modified                                       | Yes                                                     |
-| `mt_version`       | `Guid` value that marks the current version of the document. This supports optimistic concurrency | Yes                                                     |
+| `mt_version`       | Current version: a `Guid`, or a number for revisioned documents. Supports optimistic concurrency  | Yes                                                     |
 | `mt_dotnet_type`   | Assembly qualified name of the .Net type persisted to this row                                    | Yes                                                     |
+| `mt_doc_type`      | Alias of the document's subclass                                                                  | Only for [document hierarchies](/documents/hierarchies) |
 | `correlation_id`   | User-supplied correlation identifier (`string`)                                                   | No, opt in                                              |
 | `causation_id`     | User-supplied causation identifier (`string`)                                                     | No, opt in                                              |
 | `headers`          | User-supplied key/value pairs for extensible metadata                                             | No, opt in                                              |
@@ -33,9 +34,8 @@ other tenant's row.
 ## Correlation Id, Causation Id, Headers, and Last Modified By
 
 ::: tip
-At this point, the Marten team thinks that using a custom `ISessionFactory` to set
-correlation and causation data is the most likely usage for this feature. The Marten team
-plans to build a sample application showing Marten being used with [Open Telemetry](https://opentelemetry.io/) tracing soon.
+Using a custom `ISessionFactory` to set correlation and causation data is the most likely usage for this feature.
+See [Open Telemetry and Metrics](/otel) for Marten's tracing support.
 :::
 
 These four columns are opt in, per document type or for all of them with a policy.

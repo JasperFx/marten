@@ -16,7 +16,39 @@ namespace Marten.Internal.Sessions;
 
 public partial class QuerySession
 {
-    internal IConnectionLifetime _connection;
+    private IConnectionLifetime _ownLifetime = null!;
+    private QuerySession? _lifetimeOwner;
+
+    /// <summary>
+    ///     The connection lifetime this session runs on. #6469: a nested <c>ForTenant()</c> session reads and replaces
+    ///     its root session's lifetime rather than keeping a copy of it. <c>BeginTransactionAsync()</c> and
+    ///     <c>GetConnectionAsync()</c> replace a session's lifetime with a new one, so a nested session that kept its
+    ///     own started a transaction (and took row locks) on a connection its root never wrote on, and the root's
+    ///     <c>SaveChangesAsync()</c> waited on those locks until the command timed out.
+    /// </summary>
+    internal IConnectionLifetime ConnectionLifetime
+    {
+        get => _lifetimeOwner != null ? _lifetimeOwner.ConnectionLifetime : _ownLifetime;
+        set
+        {
+            if (_lifetimeOwner != null)
+            {
+                _lifetimeOwner.ConnectionLifetime = value;
+            }
+            else
+            {
+                _ownLifetime = value;
+            }
+        }
+    }
+
+    /// <summary>
+    ///     #6469: from now on this (nested) session uses the connection lifetime of <paramref name="root" />
+    /// </summary>
+    internal void UseConnectionLifetimeOf(QuerySession root)
+    {
+        _lifetimeOwner = root;
+    }
 
     /// <summary>
     ///     Whether this session is inside a transaction that outlives the current call -- one the caller
@@ -24,20 +56,20 @@ public partial class QuerySession
     ///     explicit <c>BeginTransaction</c>. A flush on such a session is not a commit: the owner of the
     ///     transaction can still roll it back.
     /// </summary>
-    internal bool HasSurvivingTransaction => _connection.HasSurvivingTransaction();
+    internal bool HasSurvivingTransaction => ConnectionLifetime.HasSurvivingTransaction();
 
     internal record CommandExecution(NpgsqlCommand Command, IConnectionLifetime Lifetime);
 
     public Task<int> ExecuteAsync(NpgsqlCommand command, CancellationToken token = new())
     {
         RequestCount++;
-        return _resilience.ExecuteAsync(static (e, t) => new ValueTask<int>(e.Lifetime.ExecuteAsync(e.Command, t)), new CommandExecution(command, _connection), token).AsTask();
+        return _resilience.ExecuteAsync(static (e, t) => new ValueTask<int>(e.Lifetime.ExecuteAsync(e.Command, t)), new CommandExecution(command, ConnectionLifetime), token).AsTask();
     }
 
     public Task<DbDataReader> ExecuteReaderAsync(NpgsqlCommand command, CancellationToken token = default)
     {
         RequestCount++;
-        return _resilience.ExecuteAsync(static (e, t) => new ValueTask<DbDataReader>(e.Lifetime.ExecuteReaderAsync(e.Command, t)), new CommandExecution(command, _connection), token).AsTask();
+        return _resilience.ExecuteAsync(static (e, t) => new ValueTask<DbDataReader>(e.Lifetime.ExecuteReaderAsync(e.Command, t)), new CommandExecution(command, ConnectionLifetime), token).AsTask();
     }
 
     // #4810: IStorageSession db-neutral execution seam. The closed-shape read path builds an
@@ -55,7 +87,7 @@ public partial class QuerySession
         // This is executing via Polly
         return _resilience.ExecuteAsync(static (e, t)
             => new ValueTask<DbDataReader>(e.Lifetime.ExecuteReaderAsync(e.Batch, t)),
-            new BatchExecution(batch, _connection), token).AsTask();
+            new BatchExecution(batch, ConnectionLifetime), token).AsTask();
     }
 
     internal async Task<T?> LoadOneAsync<T>(DbCommand command, ISelector<T> selector, CancellationToken token)
@@ -151,22 +183,22 @@ public partial class QuerySession
 
     public async ValueTask BeginTransactionAsync(CancellationToken token = default)
     {
-        if (_connection is IAlwaysConnectedLifetime lifetime)
+        if (ConnectionLifetime is IAlwaysConnectedLifetime lifetime)
         {
             await lifetime.BeginTransactionAsync(token).ConfigureAwait(false);
         }
-        else if (_connection is ITransactionStarter starter)
+        else if (ConnectionLifetime is ITransactionStarter starter)
         {
             // #5881: the session owns the new lifetime from the moment it has it, before anything else is
             // awaited. StartAsync gives the connection back itself if it fails.
             var tx = await starter.StartAsync(token).ConfigureAwait(false);
-            _connection = tx;
+            ConnectionLifetime = tx;
             await tx.BeginTransactionAsync(token).ConfigureAwait(false);
         }
         else
         {
             throw new InvalidOperationException(
-                $"The current lifetime {_connection} is neither a {nameof(IAlwaysConnectedLifetime)} nor a {nameof(ITransactionStarter)}");
+                $"The current lifetime {ConnectionLifetime} is neither a {nameof(IAlwaysConnectedLifetime)} nor a {nameof(ITransactionStarter)}");
         }
     }
 }

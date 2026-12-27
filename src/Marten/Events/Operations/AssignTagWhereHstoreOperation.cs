@@ -31,14 +31,20 @@ internal class AssignTagWhereHstoreOperation: IStorageOperation, NoDataReturnedC
     private readonly Dictionary<string, string> _tags;
     private readonly ISqlFragment _whereFragment;
     private readonly bool _isConjoined;
+    private readonly string? _tenantId;
 
     /// <param name="versionValue">
     ///     The value in <see cref="JasperFx.Events.Tags.TagValueStringifier"/>'s form, as <c>mt_dcb_tag_version</c>
     ///     holds it.
     /// </param>
+    /// <param name="tenantId">
+    ///     #6497: the tenant of the event store that queued the assignment, a <c>ForTenant()</c> scope's included. Null
+    ///     falls back to the tenant of the session that saves.
+    /// </param>
     public AssignTagWhereHstoreOperation(EventGraph events, string tagKey, string tagValue, string versionValue,
-        ISqlFragment whereFragment, bool isConjoined)
+        ISqlFragment whereFragment, bool isConjoined, string? tenantId = null)
     {
+        _tenantId = tenantId;
         _events = events;
         _schemaName = events.DatabaseSchemaName;
         _tagKey = tagKey;
@@ -50,6 +56,7 @@ internal class AssignTagWhereHstoreOperation: IStorageOperation, NoDataReturnedC
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
+        var tenantId = _tenantId ?? session.TenantId;
         builder.Append("update ");
         builder.Append(_schemaName);
         builder.Append(".mt_events as d set tags = coalesce(d.tags, ''::hstore) || ");
@@ -60,12 +67,12 @@ internal class AssignTagWhereHstoreOperation: IStorageOperation, NoDataReturnedC
         if (_isConjoined)
         {
             builder.Append(" and d.tenant_id = ");
-            builder.AppendParameter(session.TenantId);
+            builder.AppendParameter(tenantId);
         }
 
         // #6078: a statement of its own, after the tags are in
         builder.StartNewCommand();
-        AssignedTagVersionMove.Append(builder, _events, _tagKey, _versionValue, session.TenantId, _whereFragment);
+        AssignedTagVersionMove.Append(builder, _events, _tagKey, _versionValue, tenantId, _whereFragment);
     }
 
     public Type DocumentType => typeof(IEvent);

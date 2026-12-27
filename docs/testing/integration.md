@@ -17,14 +17,13 @@ This documentation aims to guide you through the process of performing integrati
 Although you could spin up a testing [PostgreSQL](https://www.postgresql.org/) any way you want, our preferred way of running integration tests is running a [PostgreSQL](https://www.postgresql.org/) in docker. All that's needed is a `docker-compose.yml`:
 
 ```yaml
-version: '3'
 services:
   postgresql:
     image: "postgres:latest"
     ports:
      - "5433:5432"
     environment:
-      - POSTGRES_DATABASE=postgres
+      - POSTGRES_DB=postgres
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres
 ```
@@ -467,7 +466,7 @@ at all. It only waits for the externally run projections to reach the high-water
 ### Waiting for your own events
 
 To wait for just the events a test appended, use the read-your-writes wait described in
-[reading your own writes](/events/projections/async-daemon#reading-your-own-writes): after `SaveChangesAsync()`,
+[reading your own writes](/events/async-daemon/reading-async-data#reading-your-own-writes): after `SaveChangesAsync()`,
 `session.LastAppendedPosition` says where that commit's events are, and `store.WaitForProjectionsAsync()` waits for the
 projections you name to get that far. It returns a result instead of throwing on a timeout:
 
@@ -524,5 +523,3 @@ daemon registered with `DaemonMode.Solo` or `DaemonMode.HotCold`. The one except
 
 1. **Parallel Execution**: xUnit runs tests in parallel. If your tests are not isolated, it could lead to unexpected behavior.
 2. **Database Clean-Up**: You may want to clean up or reset the database state before running each test. Helpers are explained here: [Cleaning up database](/schema/cleaning).
-
-Feel fre

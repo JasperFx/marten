@@ -46,12 +46,14 @@ internal class UserSuppliedQueryHandler<T>: IQueryHandler<IReadOnlyList<T>>
         {
             _selectClause.Apply(builder);
 
-            if (_sql.StartsWith("where", StringComparison.OrdinalIgnoreCase) ||
-                _sql.StartsWith("order", StringComparison.OrdinalIgnoreCase))
+            // #6442: always a space between the document's select and the caller's text. " where " goes in
+            // front only of a fragment that neither starts with a clause keyword nor carries a where of its own
+            // (such as ", other_table o where ...").
+            if (StartsWithClauseKeyword(_sql) || _sql.Contains(" where ", StringComparison.OrdinalIgnoreCase))
             {
                 builder.Append(" ");
             }
-            else if (!_sql.Contains(" where ", StringComparison.OrdinalIgnoreCase))
+            else
             {
                 builder.Append(" where ");
             }
@@ -143,8 +145,33 @@ internal class UserSuppliedQueryHandler<T>: IQueryHandler<IReadOnlyList<T>>
         return (ILinqDocumentStorage)session.StorageFor(typeof(T));
     }
 
+    // #6442: the words a fragment can start with that must follow the document's select without a "where"
+    private static readonly string[] _clauseKeywords =
+    [
+        "where", "order", "limit", "offset", "group", "having", "window", "fetch", "for",
+        "join", "inner", "left", "right", "full", "cross", "natural", "union", "intersect", "except"
+    ];
+
+    internal static bool StartsWithClauseKeyword(string sql)
+    {
+        return _clauseKeywords.Any(keyword => StartsWithWord(sql, keyword));
+    }
+
+    private static bool StartsWithWord(string sql, string word)
+    {
+        if (!sql.StartsWith(word, StringComparison.OrdinalIgnoreCase)) return false;
+        if (sql.Length == word.Length) return true;
+
+        var next = sql[word.Length];
+        return char.IsWhiteSpace(next) || next == '(';
+    }
+
     private static bool IsWithFollowedBySelect(string sql)
     {
+        // #6442: a common table expression starts the text. A "with" anywhere else, such as inside a string
+        // literal of a where fragment, does not make the text a whole select.
+        if (!StartsWithWord(sql, "with")) return false;
+
         var parenthesesLevel = 0;
         var isWithBlockDetected = false;
 

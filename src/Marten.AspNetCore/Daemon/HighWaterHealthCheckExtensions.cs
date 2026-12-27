@@ -240,24 +240,43 @@ public static class HighWaterHealthCheckExtensions
     ///     health check results can find it.
     /// </summary>
     public static string HighWaterHealthCheckNameFor<TStore>() where TStore : class, IDocumentStore =>
-        $"{nameof(HighWaterHealthCheck)}:{typeof(TStore).Name}";
+        HighWaterMarkHealthCheck.NameFor(typeof(TStore));
+
+    /// <summary>
+    ///     jasperfx#1532: a high-water health check registration for the store registered as
+    ///     <typeparamref name="TStore" />, built on the shared <see cref="HighWaterMarkHealthCheck.CreateRegistration{TStore}" />
+    ///     with Marten's own reading of its high-water rows, database filters and <c>ExternallyManaged</c> opt-in. The
+    ///     registration carries its own tracker. <c>AddMartenHighWaterHealthCheck&lt;TStore&gt;()</c> adds one of these.
+    /// </summary>
+    /// <param name="name">The check's name.</param>
+    /// <param name="settings">The thresholds, filters and opt-ins.</param>
+    /// <param name="tags">The check's tags.</param>
+    /// <typeparam name="TStore">The service the store is registered as.</typeparam>
+    public static HealthCheckRegistration CreateHighWaterHealthCheckRegistration<TStore>(string name,
+        HighWaterHealthCheckSettings settings, IEnumerable<string>? tags = null) where TStore : class, IDocumentStore
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        return HighWaterMarkHealthCheck.CreateRegistration<TStore>(name, settings.ToShared(),
+            store => HighWaterHealthCheck.ScopeFor(store, settings),
+            (services, store, token) => HighWaterHealthCheck.DatabasesFor(store, settings, services),
+            (store, database, token) => HighWaterHealthCheck.ObserveAsync(store, database, token),
+            services => typeof(TStore) == typeof(IDocumentStore)
+                ? services.GetService<IProjectionCoordinator>()
+                : services.GetService<Marten.Events.Daemon.Coordination.IProjectionCoordinator<TStore>>(),
+            tags);
+    }
 
     private static IHealthChecksBuilder registerHighWaterHealthCheck<TStore>(this IHealthChecksBuilder builder,
         HighWaterHealthCheckSettings settings) where TStore : class, IDocumentStore
     {
         // The settings travel with this store's registration rather than through the
         // HighWaterHealthCheckSettings singleton, which belongs to the default store's check. Replacing
-        // that singleton here would silently re-configure the default check, or another store's.
-        // One tracker serves every store's check: its keys start with the database identifier, which is
-        // the store's StoreName, so two stores never share a key even when they share a database.
+        // that singleton here would silently re-configure the default check, or another store's. The
+        // registration keeps its own tracker (jasperfx#1532).
         builder.Services.TryAddSingleton(TimeProvider.System);
-        builder.Services.TryAddSingleton<HighWaterStateTracker>();
-        return builder.Add(new HealthCheckRegistration(
-            HighWaterHealthCheckNameFor<TStore>(),
-            services => ActivatorUtilities.CreateInstance<HighWaterHealthCheck<TStore>>(services, settings),
-            failureStatus: null,
-            tags: new[] { "Marten", "AsyncDaemon", "HighWater", typeof(TStore).Name }
-        ));
+        return builder.Add(CreateHighWaterHealthCheckRegistration<TStore>(HighWaterHealthCheckNameFor<TStore>(),
+            settings, new[] { "Marten", "AsyncDaemon", "HighWater", typeof(TStore).Name }));
     }
 
     private static IHealthChecksBuilder registerHighWaterHealthCheck(this IHealthChecksBuilder builder,
@@ -270,7 +289,7 @@ public static class HighWaterHealthCheckExtensions
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.TryAddSingleton<HighWaterStateTracker>();
         return builder.AddCheck<HighWaterHealthCheck>(
-            nameof(HighWaterHealthCheck),
+            HighWaterMarkHealthCheck.DefaultName,
             tags: new[] { "Marten", "AsyncDaemon", "HighWater" }
         );
     }
@@ -289,21 +308,25 @@ public static class HighWaterHealthCheckExtensions
         bool AutoRestart = false,
         Func<IMartenDatabase, bool>? DatabaseFilter = null,
         bool IncludeExternallyManaged = false,
-        Func<IServiceProvider, IMartenDatabase, bool>? ScopedDatabaseFilter = null);
+        Func<IServiceProvider, IMartenDatabase, bool>? ScopedDatabaseFilter = null)
+    {
+        /// <summary>The thresholds the shared <see cref="HighWaterMarkHealthCheck" /> takes (jasperfx#1532).</summary>
+        public HighWaterMarkHealthSettings ToShared() => new(StaleThreshold, MinimumGap, AutoRestart);
+    }
 
     /// <summary>
-    ///     Tracks the fallback gap heuristic's "first observed a stuck mark" reading (keyed per
-    ///     database + high-water shard, so per-tenant marks are tracked independently) and, when
-    ///     <c>autoRestart</c> is on, the last auto-restart moment per database, so a
-    ///     <em>sustained</em> non-advance can be distinguished from a transient safe-harbor gap and
-    ///     restarts can be capped to once per staleness window across health check invocations.
+    ///     What the default store's check remembers between probes: the previous reading of each high-water row and the
+    ///     last auto-restart of each database. Since jasperfx#1532 it is the shared <see cref="HighWaterMarkTracker" />.
     /// </summary>
-    public class HighWaterStateTracker
+    public class HighWaterStateTracker: HighWaterMarkTracker
     {
-        public ConcurrentDictionary<string, (DateTimeOffset FirstObservedAt, long HighWaterMark)> Readings { get; } =
+        /// <summary>
+        ///     No longer written. The readings are the shared <see cref="HighWaterMarkTracker.Readings" /> since
+        ///     jasperfx#1532.
+        /// </summary>
+        [Obsolete("No longer written: the check keeps its readings in HighWaterMarkTracker.Readings since JasperFx 3.39 (jasperfx#1532)")]
+        public new ConcurrentDictionary<string, (DateTimeOffset FirstObservedAt, long HighWaterMark)> Readings { get; } =
             new();
-
-        public ConcurrentDictionary<string, DateTimeOffset> Restarts { get; } = new();
     }
 
     /// <summary>
@@ -324,235 +347,110 @@ public static class HighWaterHealthCheckExtensions
     }
 
     /// <summary>
-    ///     Health check implementation.
+    ///     Health check implementation. Since jasperfx#1532 the decision, the memory between probes and the
+    ///     auto-restart are the shared <see cref="HighWaterMarkHealthCheck" />'s; this class supplies how Marten reads its
+    ///     high-water rows, which databases it checks and whether it judges them at all.
     /// </summary>
-    public class HighWaterHealthCheck: IHealthCheck
+    public class HighWaterHealthCheck: HighWaterMarkHealthCheck
     {
         // The store-global high-water identity and the per-tenant prefix — the canonical grammar the
         // high-water machinery writes and reads (Marten.Events.Daemon.HighWater.HighWaterShardIdentity).
         private const string HighWaterMarkShard = HighWaterShardIdentity.StoreGlobal;
         private const string PerTenantHighWaterPrefix = HighWaterShardIdentity.PerTenantPrefix;
 
-        private readonly IDocumentStore _store;
-        private readonly TimeProvider _timeProvider;
-        private readonly TimeSpan _staleThreshold;
-        private readonly long _minimumGap;
-        private readonly bool _autoRestart;
-        private readonly Func<IMartenDatabase, bool>? _databaseFilter;
-        private readonly Func<IServiceProvider, IMartenDatabase, bool>? _scopedDatabaseFilter;
-        private readonly bool _includeExternallyManaged;
-        private readonly HighWaterStateTracker _tracker;
-        private readonly IServiceProvider _services;
-
         public HighWaterHealthCheck(IDocumentStore store, HighWaterHealthCheckSettings settings,
             TimeProvider timeProvider, HighWaterStateTracker tracker, IServiceProvider services)
+            : this(store, settings, timeProvider, tracker, services, new CheckHolder())
         {
-            _store = store;
-            _timeProvider = timeProvider;
-            _staleThreshold = settings.StaleThreshold;
-            _minimumGap = settings.MinimumGap;
-            _autoRestart = settings.AutoRestart;
-            _databaseFilter = settings.DatabaseFilter;
-            _scopedDatabaseFilter = settings.ScopedDatabaseFilter;
-            _includeExternallyManaged = settings.IncludeExternallyManaged;
-            _tracker = tracker;
-            _services = services;
         }
 
-        public async Task<HealthCheckResult> CheckHealthAsync(
-            HealthCheckContext context,
-            CancellationToken cancellationToken = default
-        )
+        // The coordinator is resolved through the virtual resolveCoordinator when a restart is due, which the base
+        // constructor cannot reach through `this`, so the holder hands the finished check to the lambda.
+        private HighWaterHealthCheck(IDocumentStore store, HighWaterHealthCheckSettings settings,
+            TimeProvider timeProvider, HighWaterStateTracker tracker, IServiceProvider services, CheckHolder holder)
+            : base(() => ScopeFor(store, settings),
+                _ => DatabasesFor(store, settings, services),
+                (database, token) => ObserveAsync(store, database, token),
+                (settings ?? throw new ArgumentNullException(nameof(settings))).ToShared(), timeProvider, tracker,
+                () => holder.Check?.resolveCoordinator(services))
         {
-            try
-            {
-                // Gate: the high-water mark is only expected to advance when this store is actually
-                // responsible for running the async daemon. Otherwise a frozen mark is legitimate
-                // and asserting on it would be a false positive.
-                if (_store.Options is not StoreOptions options)
-                {
-                    return HealthCheckResult.Healthy("Healthy");
-                }
-
-                var projections = options.Projections;
-
-                // No async projections or subscriptions -> no high-water agent runs anywhere.
-                if (!projections.HasAnyAsyncProjections())
-                {
-                    return HealthCheckResult.Healthy("No async projections or subscriptions are registered");
-                }
-
-                // Solo / HotCold host the daemon here, so use every available signal. ExternallyManaged
-                // (e.g. Wolverine-managed distribution, marten#4991) hosts no local daemon — opt in with
-                // includeExternallyManaged to still assert, but only via the per-tenant poll-cycle signal
-                // (the store-global gap heuristic would false-positive when an external owner legitimately
-                // pauses the mark). Disabled and everything else stays a no-op.
-                var mode = projections.AsyncMode;
-                bool skipGapHeuristic;
-                if (mode is DaemonMode.Solo or DaemonMode.HotCold)
-                {
-                    skipGapHeuristic = false;
-                }
-                else if (mode == DaemonMode.ExternallyManaged && _includeExternallyManaged)
-                {
-                    skipGapHeuristic = true;
-                }
-                else
-                {
-                    return HealthCheckResult.Healthy(
-                        $"Async daemon mode is {mode}; high-water is not advanced by this store");
-                }
-
-                // marten#4991: under UseTenantPartitionedEvents high water is tracked per tenant
-                // (HighWaterMark:<tenant> rows) and the store-global HighWaterMark row is intentionally
-                // frozen (the daemon skips the store-global loop) — so which rows are authoritative
-                // depends on the mode. Evaluate per-tenant rows there, the store-global row otherwise.
-                var perTenantHighWater = options.Events.UseTenantPartitionedEvents;
-
-                var databases = await _store.Storage.AllDatabases().ConfigureAwait(false);
-
-                // marten#4991: scope to the databases this node owns so the probe does not fan out
-                // to (or auto-restart) databases the local node does not host the daemon for.
-                // marten#5061: ScopedDatabaseFilter is evaluated here, per probe, against the
-                // provider the check was resolved from — that is the only way to express ownership
-                // that is runtime state (Wolverine reassigns agents over a node's lifetime) rather
-                // than something fixed at registration. When both filters are set, both must pass.
-                IEnumerable<IMartenDatabase> scoped = databases;
-                if (_databaseFilter != null)
-                {
-                    scoped = scoped.Where(_databaseFilter);
-                }
-
-                if (_scopedDatabaseFilter != null)
-                {
-                    scoped = scoped.Where(database => _scopedDatabaseFilter(_services, database));
-                }
-
-                foreach (var database in scoped)
-                {
-                    var result = await checkDatabaseAsync(database, skipGapHeuristic, perTenantHighWater,
-                            cancellationToken)
-                        .ConfigureAwait(false);
-                    if (result.Status != HealthStatus.Healthy)
-                    {
-                        return result;
-                    }
-                }
-
-                return HealthCheckResult.Healthy("Healthy");
-            }
-            catch (Exception ex)
-            {
-                return HealthCheckResult.Unhealthy($"Unhealthy: {ex.Message}", ex);
-            }
+            holder.Check = this;
         }
 
-        private async Task<HealthCheckResult> checkDatabaseAsync(IMartenDatabase database, bool skipGapHeuristic,
-            bool perTenantHighWater, CancellationToken token)
+        private sealed class CheckHolder
         {
-            var allHighWater = await readHighWaterRowsAsync(database, _store.Options.Events.DatabaseSchemaName, token)
+            public HighWaterHealthCheck? Check;
+        }
+
+        /// <summary>
+        ///     The coordinator <c>autoRestart</c> asks for this store's daemon. The default store's check
+        ///     uses the unmarked <see cref="IProjectionCoordinator" />; an ancillary store's check uses its
+        ///     own (marten#5705).
+        /// </summary>
+        protected virtual IProjectionCoordinator? resolveCoordinator(IServiceProvider services) =>
+            services.GetService<IProjectionCoordinator>();
+
+        // The high-water mark is only expected to advance when this store is actually responsible for running the
+        // async daemon: Solo / HotCold, or ExternallyManaged when opted in (marten#4991), and then only by the
+        // per-tenant poll-cycle signal, since an external owner may legitimately pause the store-global mark.
+        internal static HighWaterMarkScope ScopeFor(IDocumentStore store, HighWaterHealthCheckSettings settings)
+        {
+            if (store.Options is not StoreOptions options)
+            {
+                return new HighWaterMarkScope(false, false, HighWaterMarkHealth.Healthy);
+            }
+
+            var projections = options.Projections;
+            return HighWaterMarkHealth.ScopeFor(projections.HasAnyAsyncProjections(), projections.AsyncMode,
+                settings.IncludeExternallyManaged);
+        }
+
+        // marten#4991: scope to the databases this node owns so the probe does not fan out to (or auto-restart)
+        // databases the local node does not host the daemon for. marten#5061: ScopedDatabaseFilter is evaluated per
+        // probe, against the provider the check was resolved from. When both filters are set, both must pass.
+        internal static async ValueTask<IReadOnlyList<IEventDatabase>> DatabasesFor(IDocumentStore store,
+            HighWaterHealthCheckSettings settings, IServiceProvider services)
+        {
+            IEnumerable<IMartenDatabase> scoped = await store.Storage.AllDatabases().ConfigureAwait(false);
+
+            if (settings.DatabaseFilter != null)
+            {
+                scoped = scoped.Where(settings.DatabaseFilter);
+            }
+
+            if (settings.ScopedDatabaseFilter != null)
+            {
+                scoped = scoped.Where(database => settings.ScopedDatabaseFilter(services, database));
+            }
+
+            return scoped.Cast<IEventDatabase>().ToList();
+        }
+
+        /// <summary>
+        ///     The high-water rows of one database to judge. Under <c>UseTenantPartitionedEvents</c> (or once per-tenant
+        ///     rows exist) the authoritative rows are the per-tenant <c>HighWaterMark:&lt;tenant&gt;</c> rows, judged by
+        ///     their poll time: every vectorized per-tenant poll re-stamps <c>last_updated</c>, mark advance or not
+        ///     (marten#5174). Otherwise it is the store-global row, whose <c>last_updated</c> moves only when the mark
+        ///     advances, so it is judged by the sequence gap. The store-global row is never gap-assessed in per-tenant
+        ///     mode, since the daemon skips its loop there (marten#4991).
+        /// </summary>
+        internal static async Task<IReadOnlyList<HighWaterMarkObservation>> ObserveAsync(IDocumentStore store,
+            IEventDatabase database, CancellationToken token)
+        {
+            var martenDatabase = (IMartenDatabase)database;
+            var rows = await readHighWaterRowsAsync(martenDatabase, store.Options.Events.DatabaseSchemaName, token)
                 .ConfigureAwait(false);
 
-            // marten#4991: under UseTenantPartitionedEvents the authoritative rows are the per-tenant
-            // HighWaterMark:<tenant> rows (the original check matched only the exact "HighWaterMark"
-            // string and was blind to a stalled per-tenant agent); otherwise it is the store-global
-            // HighWaterMark row. Detect per-tenant mode from the configured flag OR from the presence of
-            // per-tenant rows, and evaluate only the authoritative set — so the store-global row (which is
-            // intentionally frozen under partitioning, the daemon skips its loop) is never gap-assessed
-            // there and can't false-positive.
-            var perTenantMode = perTenantHighWater || allHighWater.Any(x => x.IsPerTenant);
+            var perTenantMode = (store.Options is StoreOptions { Events.UseTenantPartitionedEvents: true }) ||
+                                rows.Any(x => x.IsPerTenant);
 
-            var highWaterRows = allHighWater.Where(x => x.IsPerTenant == perTenantMode).ToArray();
-
-            // No HighWaterMark progression row yet -> the daemon has not started here. Nothing to assert.
-            if (highWaterRows.Length == 0)
-            {
-                clearTrackingForDatabase(database.Identifier);
-                return HealthCheckResult.Healthy("Healthy");
-            }
-
-            var now = _timeProvider.GetUtcNow();
-            long? highest = null; // fetched lazily, only for a store-global gap fallback
-
-            foreach (var row in highWaterRows)
-            {
-                var key = trackingKey(database.Identifier, row.ShardName);
-
-                // Primary signal, per-tenant rows only (marten#5174). Every vectorized per-tenant poll
-                // re-stamps HighWaterMark:<tenant> through mt_mark_event_progression, which always sets
-                // last_updated = transaction_timestamp() — even when the mark does not move. So its age
-                // proves the poll loop is *cycling* independent of whether the mark *advances*, which is
-                // what a liveness check needs and what no other persisted column offers here. It costs
-                // nothing extra: the write already happens on every cycle.
-                //
-                // This replaces the ExtendedProgression `heartbeat` column, which this check used to read
-                // as its primary signal. That column is never written for high-water rows —
-                // ExtendedProgressionWriter.OnNext drops HighWaterMark states outright (pinned by
-                // skips_high_water_mark_and_all_projections_states) — so the branch was unreachable in any
-                // real deployment and the check silently degraded to the gap heuristic.
-                if (row.IsPerTenant)
-                {
-                    // The gap tracker is only for the store-global fallback path; keep it clear here.
-                    _tracker.Readings.TryRemove(key, out _);
-
-                    if (row.LastUpdated is not { } lastUpdated)
-                    {
-                        continue;
-                    }
-
-                    var age = now - lastUpdated;
-                    if (age < _staleThreshold)
-                    {
-                        continue;
-                    }
-
-                    var restartNote = await tryAutoRestartAsync(database.Identifier, now, token).ConfigureAwait(false);
-                    return HealthCheckResult.Unhealthy(
-                        $"Unhealthy: the high-water agent for '{shardDescription(database, row)}' last completed a poll cycle {age.TotalSeconds:F0}s ago (at {lastUpdated:O}), exceeding the {_staleThreshold} staleness threshold. Its poll loop has stopped cycling (see marten#4961).{restartNote}");
-                }
-
-                // Store-global row. last_updated only moves when the mark ADVANCES here
-                // (HighWaterDetector.persistDetectedMarkAsync returns early when nothing changed), so it is
-                // not a liveness signal and the gap heuristic is the only honest one. It is unusable under
-                // skipGapHeuristic (ExternallyManaged), where an external owner may legitimately pause the mark.
-                if (skipGapHeuristic)
-                {
-                    _tracker.Readings.TryRemove(key, out _);
-                    continue;
-                }
-
-                highest ??= await database.FetchHighestEventSequenceNumber(token).ConfigureAwait(false);
-                var gap = highest.Value - row.Sequence;
-
-                // Caught up (within the normal safe-harbor gap). Clear any stalled-mark tracking.
-                if (gap <= _minimumGap)
-                {
-                    _tracker.Readings.TryRemove(key, out _);
-                    continue;
-                }
-
-                // Track the first time we saw a gap at this mark value; if the mark moves, reset the clock;
-                // if it stays put past the threshold, the high-water agent has almost certainly died or wedged.
-                var reading = _tracker.Readings.GetOrAdd(key, _ => (now, row.Sequence));
-
-                if (reading.HighWaterMark != row.Sequence)
-                {
-                    _tracker.Readings[key] = (now, row.Sequence);
-                    continue;
-                }
-
-                if (now - reading.FirstObservedAt >= _staleThreshold)
-                {
-                    var restartNote = await tryAutoRestartAsync(database.Identifier, now, token).ConfigureAwait(false);
-                    return HealthCheckResult.Unhealthy(
-                        $"Unhealthy: the high-water mark for '{shardDescription(database, row)}' has been stuck at {row.Sequence} with {gap} later event(s) unprocessed (highest sequence {highest.Value}) for at least {_staleThreshold}. The high-water agent may have stopped (see marten#4961).{restartNote}");
-                }
-            }
-
-            // Every high-water row for this database is healthy -> clear the restart cap so a future
-            // stall can be remediated immediately.
-            _tracker.Restarts.TryRemove(database.Identifier, out _);
-            return HealthCheckResult.Healthy("Healthy");
+            return rows
+                .Where(x => x.IsPerTenant == perTenantMode)
+                .Select(x => x.IsPerTenant
+                    ? new HighWaterMarkObservation(database.Identifier, x.ShardName, x.Sequence,
+                        HighWaterMarkSignal.PollCycle, x.LastUpdated)
+                    : new HighWaterMarkObservation(database.Identifier, x.ShardName, x.Sequence))
+                .ToList();
         }
 
         /// <summary>
@@ -560,7 +458,8 @@ public static class HighWaterHealthCheckExtensions
         ///     to go through <see cref="IEventDatabase.AllProjectionProgress(CancellationToken)" /> and
         ///     filter in memory, which pulled every projection × tenant row on every probe and still could
         ///     not see <c>last_updated</c> — <see cref="JasperFx.Events.Projections.ShardState" /> has no
-        ///     field for it. Two high-water rows out of hundreds is the whole working set here.
+        ///     field for it. Two high-water rows out of hundreds is the whole working set here. The
+        ///     ExtendedProgression <c>heartbeat</c> column is never read: nothing writes it for a high-water row.
         /// </summary>
         private static async Task<IReadOnlyList<HighWaterRow>> readHighWaterRowsAsync(IMartenDatabase database,
             string schema, CancellationToken token)
@@ -605,114 +504,6 @@ public static class HighWaterHealthCheckExtensions
         {
             public bool IsPerTenant { get; } =
                 !string.Equals(ShardName, HighWaterMarkShard, StringComparison.Ordinal);
-        }
-
-        private static string shardDescription(IMartenDatabase database, HighWaterRow row)
-        {
-            return row.IsPerTenant
-                ? $"database '{database.Identifier}', shard '{row.ShardName}'"
-                : $"database '{database.Identifier}'";
-        }
-
-        private static string trackingKey(string databaseIdentifier, string shardName) =>
-            databaseIdentifier + "|" + shardName;
-
-        private void clearTrackingForDatabase(string databaseIdentifier)
-        {
-            var prefix = databaseIdentifier + "|";
-            foreach (var readingKey in _tracker.Readings.Keys)
-            {
-                if (readingKey.StartsWith(prefix, StringComparison.Ordinal))
-                {
-                    _tracker.Readings.TryRemove(readingKey, out _);
-                }
-            }
-
-            _tracker.Restarts.TryRemove(databaseIdentifier, out _);
-        }
-
-        /// <summary>
-        ///     The coordinator <c>autoRestart</c> asks for this store's daemon. The default store's check
-        ///     uses the unmarked <see cref="IProjectionCoordinator" />; an ancillary store's check uses its
-        ///     own (marten#5705).
-        /// </summary>
-        protected virtual IProjectionCoordinator? resolveCoordinator(IServiceProvider services) =>
-            services.GetService<IProjectionCoordinator>();
-
-        // marten#4986 item 1: opt-in remediation. Ask the local coordinator's daemon to restart the
-        // high-water poll loop for this database — loop only, never advancing the mark. Best-effort and
-        // capped to once per staleness window so the (faster) health-check cadence can't thrash a loop
-        // that legitimately needs longer to re-establish. The cycle is still reported Unhealthy by the
-        // caller so an alert fires regardless.
-        private async Task<string> tryAutoRestartAsync(string databaseIdentifier, DateTimeOffset now,
-            CancellationToken token)
-        {
-            if (!_autoRestart)
-            {
-                return string.Empty;
-            }
-
-            if (_tracker.Restarts.TryGetValue(databaseIdentifier, out var lastRestart) &&
-                now - lastRestart < _staleThreshold)
-            {
-                return " An auto-restart was already attempted within the current staleness window.";
-            }
-
-            var coordinator = resolveCoordinator(_services);
-            if (coordinator is null)
-            {
-                return " (autoRestart is enabled but no IProjectionCoordinator is registered to restart the agent.)";
-            }
-
-            // #6294: claim the window before restarting. Checking and then recording after the restart let
-            // concurrent probes (/health and /ready at once) all pass the check and all restart the agent.
-            if (!tryClaimRestart(databaseIdentifier, now, out var previousRestart))
-            {
-                return " An auto-restart was already attempted within the current staleness window.";
-            }
-
-            try
-            {
-                var daemon = await coordinator.DaemonForDatabase(databaseIdentifier).ConfigureAwait(false);
-                await daemon.RestartHighWaterAgentAsync(token).ConfigureAwait(false);
-                return " An auto-restart of the high-water agent was triggered (the mark was NOT advanced).";
-            }
-            catch (Exception e)
-            {
-                // As before, only a restart that went through holds the window: put back what was there
-                releaseRestart(databaseIdentifier, now, previousRestart);
-                return $" An auto-restart of the high-water agent was attempted but failed: {e.Message}.";
-            }
-        }
-
-        private bool tryClaimRestart(string databaseIdentifier, DateTimeOffset now, out DateTimeOffset? previous)
-        {
-            while (true)
-            {
-                if (_tracker.Restarts.TryGetValue(databaseIdentifier, out var last))
-                {
-                    previous = last;
-                    if (now - last < _staleThreshold) return false;
-                    if (_tracker.Restarts.TryUpdate(databaseIdentifier, now, last)) return true;
-                }
-                else
-                {
-                    previous = null;
-                    if (_tracker.Restarts.TryAdd(databaseIdentifier, now)) return true;
-                }
-            }
-        }
-
-        private void releaseRestart(string databaseIdentifier, DateTimeOffset claimed, DateTimeOffset? previous)
-        {
-            if (previous is { } last)
-            {
-                _tracker.Restarts.TryUpdate(databaseIdentifier, last, claimed);
-            }
-            else
-            {
-                _tracker.Restarts.TryRemove(new KeyValuePair<string, DateTimeOffset>(databaseIdentifier, claimed));
-            }
         }
     }
 }

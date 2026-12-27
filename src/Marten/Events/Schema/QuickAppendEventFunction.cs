@@ -109,14 +109,14 @@ namespace Marten.Events.Schema;
                     {
                         tagInserts += $@"
 		IF {paramName}[index] IS NOT NULL THEN
-			INSERT INTO {databaseSchema}.mt_event_tag_{tagType.TableSuffix} (value, tenant_id, seq_id) VALUES ({paramName}[index]::{PostgresqlTypeFor(tagType.SimpleType)}, tenantid, seq) ON CONFLICT DO NOTHING;
+			INSERT INTO {EventTagTable.QualifiedNameFor(databaseSchema, tagType)} (value, tenant_id, seq_id) VALUES ({paramName}[index]::{PostgresqlTypeFor(tagType.SimpleType)}, tenantid, seq) ON CONFLICT DO NOTHING;
 		END IF;";
                     }
                     else
                     {
                         tagInserts += $@"
 		IF {paramName}[index] IS NOT NULL THEN
-			INSERT INTO {databaseSchema}.mt_event_tag_{tagType.TableSuffix} (value, seq_id) VALUES ({paramName}[index]::{PostgresqlTypeFor(tagType.SimpleType)}, seq) ON CONFLICT DO NOTHING;
+			INSERT INTO {EventTagTable.QualifiedNameFor(databaseSchema, tagType)} (value, seq_id) VALUES ({paramName}[index]::{PostgresqlTypeFor(tagType.SimpleType)}, seq) ON CONFLICT DO NOTHING;
 		END IF;";
                     }
                 }

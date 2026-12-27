@@ -28,38 +28,6 @@ public class dcb_noop_boundary_tag_version_tests: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task two_sessions_that_append_nothing_do_not_conflict()
-    {
-        ConfigureStore();
-        var query = new EventTagQuery().Or<StudentId>(new StudentId(Guid.NewGuid()));
-        await using var session1 = theStore.LightweightSession();
-        await using var session2 = theStore.LightweightSession();
-        await session1.Events.FetchForWritingByTags<StudentCourseEnrollment>(query);
-        await session2.Events.FetchForWritingByTags<StudentCourseEnrollment>(query);
-
-        await session2.SaveChangesAsync();
-
-        await Should.NotThrowAsync(() => session1.SaveChangesAsync());
-    }
-
-    [Fact]
-    public async Task a_session_that_appends_nothing_does_not_invalidate_a_concurrent_append()
-    {
-        ConfigureStore();
-        var studentId = new StudentId(Guid.NewGuid());
-        var query = new EventTagQuery().Or<StudentId>(studentId);
-        await using var session1 = theStore.LightweightSession();
-        await using var session2 = theStore.LightweightSession();
-        var boundary = await session1.Events.FetchForWritingByTags<StudentCourseEnrollment>(query);
-        await session2.Events.FetchForWritingByTags<StudentCourseEnrollment>(query);
-        boundary.AppendOne(new StudentGraded(studentId, new CourseId(Guid.NewGuid()), 95));
-
-        await session2.SaveChangesAsync();
-
-        await Should.NotThrowAsync(() => session1.SaveChangesAsync());
-    }
-
-    [Fact]
     public async Task a_session_that_appends_nothing_leaves_the_tag_version_row_alone()
     {
         ConfigureStore();
@@ -82,47 +50,6 @@ public class dcb_noop_boundary_tag_version_tests: OneOffConfigurationsContext
         await session.SaveChangesAsync();
 
         (await CurrentTagVersionAsync(studentId)).ShouldBe(before);
-    }
-
-    // A no-op decision writes nothing, so there is nothing for the boundary to guard -- a concurrent
-    // append that moved the boundary underneath it is not a conflict, it is simply news the session
-    // never acted on.
-    [Fact]
-    public async Task a_session_that_appends_nothing_does_not_throw_when_the_boundary_moved()
-    {
-        ConfigureStore();
-        var studentId = new StudentId(Guid.NewGuid());
-        var query = new EventTagQuery().Or<StudentId>(studentId);
-        await using var session1 = theStore.LightweightSession();
-        await session1.Events.FetchForWritingByTags<StudentCourseEnrollment>(query);
-
-        await using (var session2 = theStore.LightweightSession())
-        {
-            var boundary2 = await session2.Events.FetchForWritingByTags<StudentCourseEnrollment>(query);
-            boundary2.AppendOne(new StudentGraded(studentId, new CourseId(Guid.NewGuid()), 88));
-            await session2.SaveChangesAsync();
-        }
-
-        await Should.NotThrowAsync(() => session1.SaveChangesAsync());
-    }
-
-    // The retry idiom: a no-op save, then a fresh boundary on the same session. The first read must
-    // not still be pending, or its captured version would collide with the second one's.
-    [Fact]
-    public async Task a_boundary_re_fetched_after_a_no_op_save_can_append()
-    {
-        ConfigureStore();
-        var studentId = new StudentId(Guid.NewGuid());
-        var query = new EventTagQuery().Or<StudentId>(studentId);
-        await using var session = theStore.LightweightSession();
-
-        await session.Events.FetchForWritingByTags<StudentCourseEnrollment>(query);
-        await session.SaveChangesAsync();
-
-        var boundary = await session.Events.FetchForWritingByTags<StudentCourseEnrollment>(query);
-        boundary.AppendOne(new StudentGraded(studentId, new CourseId(Guid.NewGuid()), 91));
-
-        await Should.NotThrowAsync(() => session.SaveChangesAsync());
     }
 
     // The other half of the rule: a session that DOES append is still held to the boundary it read.

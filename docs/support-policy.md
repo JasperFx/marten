@@ -1,3 +1,7 @@
+---
+description: "Supported versions of Marten, .NET and PostgreSQL."
+---
+
 # Support Policy
 
 Community support (via our Github & Discord) is offered for the current major version of Marten. The previous major version is supported for high-priority bug and security patches for up to 6 months after a new major version is released.
@@ -31,5 +35,5 @@ Marten aligns with the [.NET Support Lifecycle](https://dotnet.microsoft.com/pla
 
 ## Postgres Version Compatibility
 
-Marten aligns with the [PostgreSQL Support Lifecycle](https://www.postgresql.org/support/versioning/) to determine platform support. Marten currently targets versions 14 and onwards, but our continuous integration
-builds run against PostgreSQL 15 and the latest PostgreSQL release. We recommend at least version 15, as Marten might require more recent JSONB features in future releases.
+Marten aligns with the [PostgreSQL Support Lifecycle](https://www.postgresql.org/support/versioning/) to determine platform support. Marten 10 supports PostgreSQL 15 and
+later, and our continuous integration builds run against PostgreSQL 15 and the latest PostgreSQL release.
