@@ -211,6 +211,28 @@ As of Marten 1.4, you can also register `IDocumentSessionListener` objects scope
 
 As of Marten v5, separate listeners will need to be registered for Document Store and Async Daemon. Adding listeners for Async Daemon are covered in the next section.
 
+### Appending events from a before-save listener <Badge type="tip" text="10.8" /> <Badge type="warning" text="behavior change" />
+
+By default, `SaveChangesAsync()` prepares the session's events (timestamps, metadata, the operations that write them)
+**before** it calls `BeforeSaveChangesAsync()` on the listeners. An event a listener appended at that point used to be
+written with a timestamp of `-infinity` and no metadata, and a stream it started was silently lost. Since 10.8, a
+listener that appends events or starts a stream in `BeforeSaveChangesAsync()` makes `SaveChangesAsync()` throw an
+`InvalidOperationException` instead, and nothing is written.
+
+The same goes for session metadata: `CorrelationId`, `CausationId`, `LastModifiedBy` and headers set by a listener do not
+reach the events of that save. Set them on the session before calling `SaveChangesAsync()`.
+
+If your listeners need to append events or set session metadata, opt into running the before-save listeners **before**
+Marten prepares the session's events, which is the order Fisher uses:
+
+```csharp
+opts.Events.RunBeforeSaveListenersBeforeEventProcessing = true;
+```
+
+With that on, what a listener appends, starts or sets is part of the save, written with its timestamp and metadata like
+any other event. The warning above about `Sequence` and `Version` being 0 under the `Quick` append modes still applies,
+and more so, since nothing about the session's events has been prepared yet when the listener runs.
+
 ### Store-agnostic commit listeners <Badge type="tip" text="9.28" />
 
 `IDocumentSessionListener` is a Marten type, so a listener written against it cannot be shared with a codebase that also runs Polecat or Fisher. For the common case of "tell me what a commit wrote, after it committed", implement JasperFx's `IDocumentCommitListener` instead -- it is the same hook expressed in shared types, and the same class works unchanged on all three stores:

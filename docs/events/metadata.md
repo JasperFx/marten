@@ -7,6 +7,16 @@ Marten can track causation, correlation, user names, and key/value headers on ev
 you turn on the ones you want. The columns are always created, so turning one on later needs no new column, though
 under the `Quick` append modes it does replace the `mt_quick_append_events` function.
 
+::: warning Stores that share an event schema <Badge type="tip" text="10.8" />
+`mt_quick_append_events` is built from these settings and from `Events.AppendMode` (and the stream identity, tenancy and
+DCB tag types). Two stores that share an event schema with different settings replace each other's form of the function
+on every migration, and the store whose form was replaced fails every append until it migrates again. Stores that share
+an event schema must use the same metadata settings and append mode. Since 10.8 a store is refused when it is built if
+another store in the same process already uses its database and event schema with settings that build a different
+function, and an append that finds the function in another form says so. Give each store its own schema if they need
+different settings.
+:::
+
 ::: tip Why turn them on
 The correlation and causation ids are what tie an event back to the message or request that caused it. With them on,
 [CritterWatch](https://critterwatch.jasperfx.net) can filter events by correlation id, causation id and user name in its

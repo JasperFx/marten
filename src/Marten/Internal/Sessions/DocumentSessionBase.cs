@@ -603,9 +603,18 @@ public abstract partial class DocumentSessionBase: QuerySession, IDocumentSessio
         foreach (var type in patchedTypes) EjectAllOfType(type);
     }
 
+    /// <summary>
+    ///     #6473: the session whose identity map holds this session's aggregates. A session's own, except for a
+    ///     nested <c>ForTenant()</c> session under single-tenanted events on its root's database: there the tenant id
+    ///     names nothing, one stream has one aggregate, and every <c>ForTenant()</c> view of the root has to see the
+    ///     snapshot the save left, not the one each of them fetched.
+    /// </summary>
+    internal virtual DocumentSessionBase AggregateIdentityMapSession => this;
+
     internal void StoreDocumentInItemMap<TDoc, TId>(TId id, TDoc document) where TDoc : class where TId : notnull
     {
-        if (ItemMap.TryGetValue(typeof(TDoc), out var existing))
+        var itemMap = AggregateIdentityMapSession.ItemMap;
+        if (itemMap.TryGetValue(typeof(TDoc), out var existing))
         {
             if (existing is Dictionary<TId, TDoc> typedDict)
             {
@@ -620,7 +629,7 @@ public abstract partial class DocumentSessionBase: QuerySession, IDocumentSessio
         {
             var dict = new Dictionary<TId, TDoc>();
             dict[id] = document;
-            ItemMap[typeof(TDoc)] = dict;
+            itemMap[typeof(TDoc)] = dict;
         }
     }
 
@@ -629,7 +638,7 @@ public abstract partial class DocumentSessionBase: QuerySession, IDocumentSessio
     {
         if (Options.EventGraph.UseIdentityMapForAggregates)
         {
-            if (ItemMap.TryGetValue(typeof(TDoc), out var raw))
+            if (AggregateIdentityMapSession.ItemMap.TryGetValue(typeof(TDoc), out var raw))
             {
                 if (raw is Dictionary<TId, TDoc> dict)
                 {
@@ -649,9 +658,81 @@ public abstract partial class DocumentSessionBase: QuerySession, IDocumentSessio
     internal void EjectAggregateFromIdentityMap<TDoc, TId>(TId id)
         where TDoc : notnull where TId : notnull
     {
-        if (ItemMap.TryGetValue(typeof(TDoc), out var raw) && raw is Dictionary<TId, TDoc> dict)
+        if (AggregateIdentityMapSession.ItemMap.TryGetValue(typeof(TDoc), out var raw) && raw is Dictionary<TId, TDoc> dict)
         {
             dict.Remove(id);
+        }
+    }
+
+    private List<Action>? _aggregatesProjectedInThisSave;
+
+    /// <summary>
+    ///     #6472: an inline projection put a new snapshot into an identity map during this save, before the commit.
+    ///     Recorded on the root session, which owns the save, so a failed commit can take every one of them out again,
+    ///     whichever nested session's map it went into.
+    /// </summary>
+    internal virtual void OnAggregateProjectedIntoIdentityMap(Action eject)
+    {
+        (_aggregatesProjectedInThisSave ??= new()).Add(eject);
+    }
+
+    private void ejectAggregatesProjectedInThisSave()
+    {
+        var ejects = _aggregatesProjectedInThisSave;
+        _aggregatesProjectedInThisSave = null;
+        if (ejects == null) return;
+
+        foreach (var eject in ejects) eject();
+    }
+
+    private void forgetAggregatesProjectedInThisSave()
+    {
+        _aggregatesProjectedInThisSave = null;
+    }
+
+    /// <summary>
+    ///     #6467: the aggregate write cache has taken this instance after a commit, so this session (and every
+    ///     <c>ForTenant()</c> view of it) gives up its own handle on it: the snapshot itself, or the stream handle a
+    ///     live or async fetch keeps. Otherwise a later read in this session folds events onto the very instance the
+    ///     cache holds, and the next fetch for writing counts them again.
+    /// </summary>
+    internal void EvictPublishedAggregate(Type documentType, object aggregate)
+    {
+        evictFromItemMap(ItemMap, documentType, aggregate);
+
+        if (_byTenant == null) return;
+
+        foreach (var nested in _byTenant.Values)
+        {
+            if (!ReferenceEquals(nested.ItemMap, ItemMap))
+            {
+                evictFromItemMap(nested.ItemMap, documentType, aggregate);
+            }
+        }
+    }
+
+    private static void evictFromItemMap(Dictionary<Type, object> itemMap, Type documentType, object aggregate)
+    {
+        foreach (var entry in itemMap)
+        {
+            if (entry.Value is not System.Collections.IDictionary map) continue;
+
+            var isDocument = entry.Key == documentType;
+            var isStream = !isDocument && entry.Key.IsGenericType &&
+                           entry.Key.GetGenericTypeDefinition() == typeof(JasperFx.Events.IEventStream<>) &&
+                           entry.Key.GetGenericArguments()[0] == documentType;
+
+            if (!isDocument && !isStream) continue;
+
+            List<object>? keys = null;
+            foreach (System.Collections.DictionaryEntry item in map)
+            {
+                var held = isDocument ? item.Value : (item.Value as Events.IEventStream)?.AggregateObject;
+                if (ReferenceEquals(held, aggregate)) (keys ??= new()).Add(item.Key);
+            }
+
+            if (keys == null) continue;
+            foreach (var key in keys) map.Remove(key);
         }
     }
 

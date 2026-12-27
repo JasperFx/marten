@@ -147,7 +147,7 @@ public partial class QuerySession: IMartenSession, IQuerySession, ITenantedQuery
         _providers = sessionOptions.Tenant.Database.Providers ??
                      throw new ArgumentNullException(nameof(IMartenDatabase.Providers));
 
-        _connection = connection;
+        ConnectionLifetime = connection;
         Serializer = store.Serializer;
         Options = store.Options;
 
@@ -162,26 +162,26 @@ public partial class QuerySession: IMartenSession, IQuerySession, ITenantedQuery
 
     public virtual async ValueTask<NpgsqlConnection> GetConnectionAsync(CancellationToken token = default)
     {
-        switch (_connection)
+        switch (ConnectionLifetime)
         {
             case IAlwaysConnectedLifetime lifetime:
                 return await lifetime.OpenConnectionAsync(token).ConfigureAwait(false);
             case ITransactionStarter starter:
             {
                 var l = await starter.StartAsync(token).ConfigureAwait(false);
-                _connection = l;
+                ConnectionLifetime = l;
                 return await l.OpenConnectionAsync(token).ConfigureAwait(false);
             }
             default:
                 throw new InvalidOperationException(
-                    $"The current lifetime {_connection} is neither a {nameof(IAlwaysConnectedLifetime)} nor a {nameof(ITransactionStarter)}");
+                    $"The current lifetime {ConnectionLifetime} is neither a {nameof(IAlwaysConnectedLifetime)} nor a {nameof(ITransactionStarter)}");
         }
     }
 
     public IMartenSessionLogger Logger
     {
-        get => _connection.Logger;
-        set => _connection.Logger = value;
+        get => ConnectionLifetime.Logger;
+        set => ConnectionLifetime.Logger = value;
     }
 
     public int RequestCount { get; set; }

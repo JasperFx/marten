@@ -52,6 +52,10 @@ public class FlatImportProjection: FlatTableProjection
 
         Options.TeardownDataOnRebuild = true;
 
+        // The first event of a stream has to map every column of the table
+        // (other than the primary key), because only such an event can create
+        // the row. An event that maps fewer columns only updates a row that
+        // already exists.
         Project<ImportStarted>(map =>
         {
             // Set values in the table from the event
@@ -82,7 +86,9 @@ public class FlatImportProjection: FlatTableProjection
 
         Project<ImportFinished>(map =>
         {
-            map.Map(x => x.Finished);
+            // ImportStarted can't set a "finished" column, so a column mapped
+            // only here would make every event a partial mapping, and the
+            // table would never get a row
             map.SetValue("status", "completed");
         });
 
@@ -92,7 +98,7 @@ public class FlatImportProjection: FlatTableProjection
     }
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/FlatTableProjection.cs#L90-L143' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_flat_import_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/FlatTableProjection.cs#L91-L148' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_flat_import_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 A couple notes on this version of the code:
@@ -196,6 +202,21 @@ Prior to Marten 8.x, all events generated `INSERT … ON CONFLICT DO UPDATE`. If
 had NOT NULL columns not populated by every event, appending those events would raise
 `23502: null value in column "…" violates not-null constraint`. The partial-mapping
 UPDATE-only behavior resolves this.
+:::
+
+### Two event types with the same name <Badge type="tip" text="10.8" />
+
+Each event type writes through a function named after the table and the event type's simple name,
+`mt_upsert_{table}_{event type}`. Two event types with the same simple name from different namespaces would share
+one function, and both would be written with whichever mapping was created last. A `FlatTableProjection` that
+projects two such event types onto one table is now refused when it is registered, with an
+`InvalidProjectionException` that names both types. Project only one of them, or rename one.
+
+::: tip
+Since 10.8 a flat table projection's SQL is compiled when the store is built. Before, it was compiled only when Marten
+listed the schema objects, so under `AutoCreate.None` (with the schema applied by a separate migration) every save
+through a flat table projection failed. Table names with upper-case letters, a `SetValue()` text containing a quote,
+and a primary key read from a nested member of the event (`x => x.Customer.Id`) work as well.
 :::
 
 ## Using EventProjection for Flat Tables
