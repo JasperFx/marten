@@ -76,7 +76,7 @@ performance benefit comes from, so if you archive whole streams to keep `mt_even
 Without partitioning, the default and what you get under
 [per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning), archiving only sets `is_archived`
 on the rows. `mt_events` stays the same size, and the reads filter archived rows out. Partitioning has a cost on every
-write, measured in [Hot/Cold Storage Partitioning](/events/archiving#what-it-costs), which also covers the setting and
+write, measured in [Hot/Cold Storage Partitioning](/events/archive-partitioning#what-it-costs), which also covers the setting and
 migrating an existing database.
 
 Compaction reads the stream the way `FetchStreamAsync()` does, so it doesn't see archived events, with or without
@@ -115,5 +115,5 @@ await session.SaveChangesAsync();
   will make them miss events unless they set `IncludeArchivedEvents`.
 
 Neither one erases data. Archived events are still in the database, and a `Compacted<T>` snapshot still holds whatever
-the old events put into it. To remove a stream for good, use [`TombstoneStream()`](/events/archiving#deleting-a-stream-permanently).
+the old events put into it. To remove a stream for good, use [`TombstoneStream()`](/events/deleting-streams#deleting-a-stream-permanently).
 To erase a person's data, see [Personal data and crypto-shredding with Tayra](/events/protection#personal-data-and-crypto-shredding-with-tayra).
