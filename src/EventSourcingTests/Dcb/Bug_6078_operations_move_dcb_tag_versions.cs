@@ -79,13 +79,15 @@ public partial class dcb_boundary_regressions: OneOffConfigurationsContext
         return byEventType ? query.AndEventsOfType<Bug6035Happened>() : query;
     }
 
-    // The TagValue rows of this theory, a_boundary_that_read_while_the_stream_was_archived_conflicts_with_the_un_archive
-    // and a_boundary_conflicts_with_a_tag_assigned_to_events_it_did_not_read run in the shared DcbTagLifecycleCompliance
-    // suite (dcb_tag_lifecycle_compliance and hstore_dcb_tag_lifecycle_compliance). The compliance fixture keeps the
-    // default conflict scope, so the TagValueAndEventType rows stay here.
+    // #6412: the TagValueAndEventType rows of this theory,
+    // a_boundary_that_read_while_the_stream_was_archived_conflicts_with_the_un_archive and
+    // a_boundary_conflicts_with_a_tag_assigned_to_events_it_did_not_read run in the shared DcbTagLifecycleCompliance
+    // suite (dcb_tag_lifecycle_compliance and hstore_dcb_tag_lifecycle_compliance), whose byEventType: true cells match
+    // them under the fixture's default conflict scope. No compliance fixture sets DcbConflictScope.TagValue, so the
+    // TagValue rows stay here.
     [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.a_boundary_that_read_an_archived_stream_conflicts")]
-    [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValueAndEventType, true)]
-    [InlineData(DcbStorageMode.HStore, DcbConflictScope.TagValueAndEventType, true)]
+    [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValue, false)]
+    [InlineData(DcbStorageMode.HStore, DcbConflictScope.TagValue, false)]
     public async Task a_boundary_that_read_an_archived_stream_conflicts(DcbStorageMode mode, DcbConflictScope scope,
         bool byEventType)
     {
@@ -105,8 +107,8 @@ public partial class dcb_boundary_regressions: OneOffConfigurationsContext
     }
 
     [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.a_boundary_that_read_while_the_stream_was_archived_conflicts_with_the_un_archive")]
-    [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValueAndEventType, true)]
-    [InlineData(DcbStorageMode.HStore, DcbConflictScope.TagValueAndEventType, true)]
+    [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValue, false)]
+    [InlineData(DcbStorageMode.HStore, DcbConflictScope.TagValue, false)]
     public async Task a_boundary_that_read_while_the_stream_was_archived_conflicts_with_the_un_archive(
         DcbStorageMode mode, DcbConflictScope scope, bool byEventType)
     {
@@ -150,8 +152,8 @@ public partial class dcb_boundary_regressions: OneOffConfigurationsContext
     }
 
     [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.a_boundary_conflicts_with_a_tag_assigned_to_events_it_did_not_read")]
-    [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValueAndEventType, true)]
-    [InlineData(DcbStorageMode.HStore, DcbConflictScope.TagValueAndEventType, true)]
+    [InlineData(DcbStorageMode.TagTables, DcbConflictScope.TagValue, false)]
+    [InlineData(DcbStorageMode.HStore, DcbConflictScope.TagValue, false)]
     public async Task a_boundary_conflicts_with_a_tag_assigned_to_events_it_did_not_read(DcbStorageMode mode,
         DcbConflictScope scope, bool byEventType)
     {

@@ -25,7 +25,7 @@ public abstract partial class DocumentSessionBase
     ///     work and commit. The keys carry the tenant.
     /// </remarks>
     internal virtual AggregateWriteCacheSession AggregateWriteCache =>
-        _aggregateWriteCache ??= new MartenAggregateWriteCacheSession(Options.EventGraph);
+        _aggregateWriteCache ??= new MartenAggregateWriteCacheSession(Options.EventGraph, this);
 
     /// <summary>
     ///     For a fetch whose aggregate the commit itself moves on, which is the Inline lifecycle: run against
@@ -41,6 +41,9 @@ public abstract partial class DocumentSessionBase
     {
         _aggregateWriteCacheAdvances = null;
         _aggregateWriteCache?.Discard();
+
+        // #6472: and nothing an inline projection stored into an identity map for this save stays there
+        ejectAggregatesProjectedInThisSave();
     }
 
     /// <summary>

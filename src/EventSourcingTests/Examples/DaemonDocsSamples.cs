@@ -10,7 +10,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace EventSourcingTests.Examples;
 
-// Samples for docs/events/projections/async-daemon.md. These compile, but are not tests.
+// Samples for docs/events/async-daemon/. These compile, but are not tests.
 public static class DaemonDocsSamples
 {
     public static void ConfigureDaemonSettings(StoreOptions opts)
@@ -23,6 +23,7 @@ public static class DaemonDocsSamples
         opts.Projections.StaleSequenceThreshold = 3.Seconds();
         opts.Projections.UseTransactionEvidenceForGapSkipping = true;
         opts.Projections.HealthCheckPollingTime = 5.Seconds();
+        opts.Projections.ShardHeartbeatInterval = 10.Seconds();
         opts.Projections.HighWaterStalenessThreshold = 30.Seconds();
         opts.Projections.HighWaterProgressStallThreshold = 2.Minutes();
 

@@ -19,7 +19,12 @@ With Wolverine:
 
 Example:
 
+<<< @/src/samples/FreightShipping/WolverineIntegration.cs#pickup-command
+
 <<< @/src/samples/FreightShipping/WolverineIntegration.cs#aggregate-handler
+
+The command has to say which shipment it is for. By default, Wolverine looks for a member named after the aggregate type,
+such as `FreightShipmentId`, or one named `Id`.
 
 Wolverine will:
 

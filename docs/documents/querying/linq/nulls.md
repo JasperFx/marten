@@ -35,7 +35,7 @@ var results = await theSession.Query<CapturedNullableDoc>()
     .Where(x => !excluded.HasValue || x.Id != excluded)
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Bugs/captured_nullable_members_in_where.cs#L61-L67' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_optional_filter_with_a_captured_nullable' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Bugs/Where/captured_nullable_members_in_where.cs#L65-L71' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_optional_filter_with_a_captured_nullable' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Static members, and indexing into a captured or static array or dictionary, are evaluated on the client the same way.

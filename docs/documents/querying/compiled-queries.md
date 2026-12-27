@@ -1,3 +1,7 @@
+---
+description: "Reduce the cost of repeated Marten LINQ queries with compiled queries and reusable query plans."
+---
+
 # Compiled Queries and Query Plans
 
 Marten has two different implementations for the ["Specification" pattern](https://deviq.com/design-patterns/specification-pattern) that
@@ -174,7 +178,7 @@ public class CompiledTimeline : ICompiledListQuery<TimelineItem>, IQueryPlanning
     public QueryStatistics Statistics { get; } = new QueryStatistics();
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Bugs/Bug_1891_compiled_query_problem.cs#L25-L49' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_implementing_iqueryplanning' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/Bugs/CompiledQueries/Bug_1891_compiled_query_problem.cs#L28-L52' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_implementing_iqueryplanning' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Pay close attention to the `SetUniqueValuesForQueryPlanning()` method. That has absolutely no other purpose but to help Marten
@@ -694,7 +698,7 @@ public class LonghandColorTargets: IQueryPlan<IReadOnlyList<Target>>, IBatchQuer
     }
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Reading/query_plans.cs#L74-L124' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_color_targets' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Reading/query_plans.cs#L78-L128' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_color_targets' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 And then use that like so:
@@ -708,7 +712,7 @@ public static async Task use_query_plan(IQuerySession session, CancellationToken
         .QueryByPlanAsync(new ColorTargets(Colors.Blue), token);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Reading/query_plans.cs#L128-L136' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_query_plan' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Reading/query_plans.cs#L132-L140' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_query_plan' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 There is also a similar interface for usage with [batch querying](/documents/querying/batched-queries):
@@ -769,7 +773,7 @@ public async Task use_as_batch()
     greens.Select(x => x.Id).ShouldBe(expectedReds.Select(x => x.Id));
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Reading/query_plans.cs#L34-L71' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_query_plan_in_batch_query' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Reading/query_plans.cs#L38-L75' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_query_plan_in_batch_query' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ### Query Plans for Event Streams
@@ -800,7 +804,7 @@ public async Task fetch_stream_by_query_plan()
     events[0].Data.ShouldBeOfType<QuestStarted>();
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/fetching_stream_query_plans.cs#L51-L67' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_fetch_stream_plan' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/fetching_stream_query_plans.cs#L57-L73' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_using_fetch_stream_plan' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 And because both plans also implement `IBatchQueryPlan<T>`, they can be combined with any other registered queries
@@ -836,5 +840,5 @@ public async Task use_both_plans_in_one_batch()
     events.Count.ShouldBe(2);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/fetching_stream_query_plans.cs#L105-L133' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fetch_stream_plans_in_batch' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/fetching_stream_query_plans.cs#L113-L141' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fetch_stream_plans_in_batch' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->

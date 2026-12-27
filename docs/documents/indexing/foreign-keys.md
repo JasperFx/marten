@@ -73,6 +73,12 @@ In the `Issue` referencing `User` example above, this means that if you create a
 `Issue` in the same session, when you call `IDocumentSession.SaveChangesAsync()`, Marten will know
 to save the new user first so that the issue will not fail with referential integrity violations.
 
+A foreign key to a sub-class of a [document hierarchy](/documents/hierarchies) references the table of the
+hierarchy, where that sub-class's documents are stored, because a sub-class has no table of its own. The
+constraint therefore checks that the id belongs to some document of the hierarchy, not to that sub-class in
+particular. Earlier versions created an empty table for the sub-class and keyed the constraint to it
+([#6448](https://github.com/JasperFx/marten/issues/6448)).
+
 ## Foreign Keys to non-Marten tables
 
 Marten can also create a foreign key to tables that are not managed by Marten. Continuing the our sample
@@ -123,6 +129,23 @@ var store = DocumentStore
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten.Testing/Examples/ForeignKeyExamples.cs#L44-L52' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_cascade_deletes_with_config_func' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+## Actions on Update {#actions-on-update}
+
+`UpdateAction` sets what happens when the referenced key changes. Both actions also accept the other PostgreSQL
+choices, such as `SetNull`:
+
+<!-- snippet: sample_foreign_key_update_action -->
+<a id='snippet-sample_foreign_key_update_action'></a>
+```cs
+opts.Schema.For<Issue>().ForeignKey<User>(x => x.AssigneeId, fk =>
+{
+    fk.DeleteAction = CascadeAction.SetNull;
+    fk.UpdateAction = CascadeAction.Cascade;
+});
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/Indexes/index_option_samples.cs#L78-L86' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_foreign_key_update_action' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
 ## Configuring with Attributes
 
 You can optionally configure properties or fields as foreign key relationships with the `[ForeignKey]` attribute:
@@ -147,3 +170,10 @@ public class Issue
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DocumentDbTests/ForeignKeys/configuring_foreign_key_fields.cs#L140-L156' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_issue-with-fk-attribute' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+## Declaring the same foreign key more than once
+
+Declaring an identical foreign key twice, for example with the `[ForeignKey]` attribute and again with `ForeignKey<T>()` in a
+`MartenRegistry`, adds only one constraint. If the second declaration has the same name but different settings, such as another
+`DeleteAction` or another referenced document type, Marten throws an `InvalidOperationException` when the document type is
+configured. Declare the foreign key once with all of its settings, or give a genuinely second foreign key its own `Name`.

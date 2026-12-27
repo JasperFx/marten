@@ -15,7 +15,7 @@ public static DocumentStore For(Action<StoreOptions> configure)
     return new DocumentStore(options);
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten/DocumentStore.cs#L806-L816' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documentstore.For' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/Marten/DocumentStore.cs#L821-L831' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documentstore.For' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The major parts of `StoreOptions` are shown in the class diagram below:
@@ -43,6 +43,8 @@ The order of precedence is in the reverse order, such that explicit configuratio
 While it is possible to mix and match configuration styles, the Marten team recommends being consistent in your approach to prevent
 confusion later.
 :::
+
+The `AddJasperFx()` options that Marten shares with the rest of the Critter Stack, including per-environment profiles, are covered by [JasperFxOptions](https://shared-libs.jasperfx.net/configuration/jasperfx-options) in the shared JasperFx documentation.
 
 ## Custom StoreOptions
 
@@ -376,7 +378,7 @@ public class ConfiguresItselfSpecifically
 
 Document Policies enable convention-based customizations to be applied across the Document Store. While Marten has some existing policies that can be enabled, any custom policy can be introduced  through implementing the `IDocumentPolicy` interface and applying it on `StoreOptions.Policies` or through using the `Policies.ForAllDocuments(Action<DocumentMapping> configure)` shorthand.
 
-The following sample demonstrates a policy that sets types implementing `IRequireMultiTenancy` marker-interface to be multi-tenanted (see [tenancy](/documents/multi-tenancy)).
+The following sample demonstrates a policy that sets types implementing `IRequireMultiTenancy` marker-interface to be multi-tenanted (see [tenancy](/multi-tenancy/documents)).
 
 <!-- snippet: sample_sample-policy-configure -->
 <a id='snippet-sample_sample-policy-configure'></a>

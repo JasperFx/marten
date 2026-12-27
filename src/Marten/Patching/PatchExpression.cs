@@ -67,12 +67,12 @@ internal class PatchExpression<T>: IPatchExpression<T>
 
     public IPatchExpression<T> Set<TParent, TValue>(string name, Expression<Func<T, TParent>> expression, TValue value)
     {
-        return set(toPath(expression) + $".{name}", value);
+        return set(toSegments(expression).Append(name).ToArray(), value);
     }
 
     public IPatchExpression<T> Set<TValue>(Expression<Func<T, TValue>> expression, TValue value)
     {
-        return set(toPath(expression), value);
+        return set(toSegments(expression), value);
     }
 
     public IPatchExpression<T> Duplicate<TElement>(Expression<Func<T, TElement>> expression, params Expression<Func<T, TElement>>[] destinations)
@@ -82,8 +82,8 @@ internal class PatchExpression<T>: IPatchExpression<T>
 
         var patch = new Dictionary<string, object>();
         patch.Add("type", "duplicate");
-        patch.Add("path", toPath(expression));
-        patch.Add("targets", destinations.Select(toPath).ToArray());
+        addPath(patch, toSegments(expression));
+        patch.Add("targets", destinations.Select(toDuplicateTarget).ToArray());
         _patchSet.Add(new PatchData(Items: patch, false));
         return this;
     }
@@ -93,7 +93,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "increment");
         patch.Add("increment", increment);
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
         _patchSet.Add(new PatchData(Items: patch, false));
         return this;
     }
@@ -103,7 +103,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "increment");
         patch.Add("increment", increment);
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
         _patchSet.Add(new PatchData(Items: patch, false));
         return this;
     }
@@ -113,7 +113,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "increment_float");
         patch.Add("increment", increment);
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
         _patchSet.Add(new PatchData(Items: patch, false));
         return this;
     }
@@ -123,7 +123,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "increment_float");
         patch.Add("increment", increment);
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
         _patchSet.Add(new PatchData(Items: patch, false));
         return this;
     }
@@ -133,7 +133,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "increment_float");
         patch.Add("increment", increment);
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
         _patchSet.Add(new PatchData(Items: patch, false));
         return this;
     }
@@ -144,7 +144,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "append");
         patch.Add("value", element);
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
 
         var possiblyPolymorphic = element!.GetType() != typeof(TElement);
         _patchSet.Add(new PatchData(Items: patch, possiblyPolymorphic));
@@ -156,7 +156,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "append_key_value");
         patch.Add("key_value", new Dictionary<string, TElement> { { key, element } });
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
 
         var possiblyPolymorphic = element!.GetType() != typeof(TElement);
         _patchSet.Add(new PatchData(Items: patch, possiblyPolymorphic));
@@ -169,7 +169,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "append_if_not_exists");
         patch.Add("value", element);
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
 
         var possiblyPolymorphic = element!.GetType() != typeof(TElement);
         _patchSet.Add(new PatchData(Items: patch, possiblyPolymorphic));
@@ -182,7 +182,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "append_key_value_if_not_exists");
         patch.Add("key_value", new Dictionary<string, TElement> { { key, element } });
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
 
         var possiblyPolymorphic = element!.GetType() != typeof(TElement);
         _patchSet.Add(new PatchData(Items: patch, possiblyPolymorphic));
@@ -196,7 +196,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         patch.Add("type", "append_if_not_exists");
         patch.Add("value", element);
         patch.Add("expression", toPathExpression(predicate));
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
 
         var possiblyPolymorphic = element!.GetType() != typeof(TElement);
         _patchSet.Add(new PatchData(Items: patch, possiblyPolymorphic));
@@ -209,7 +209,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "insert");
         patch.Add("value", element);
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
         if (index.HasValue)
         {
             patch.Add("index", index);
@@ -226,7 +226,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "insert_if_not_exists");
         patch.Add("value", element);
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
         if (index.HasValue)
         {
             patch.Add("index", index);
@@ -243,7 +243,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         patch.Add("type", "insert_if_not_exists");
         patch.Add("value", element);
         patch.Add("expression", toPathExpression(predicate));
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
         if (index.HasValue)
         {
             patch.Add("index", index);
@@ -259,7 +259,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "remove");
         patch.Add("value", element);
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
         patch.Add("action", (int)action);
 
         var possiblyPolymorphic = element!.GetType() != typeof(TElement);
@@ -272,7 +272,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "remove_key");
         patch.Add("key", key);
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
 
         _patchSet.Add(new PatchData(Items: patch, PossiblyPolymorphic: false));
 
@@ -284,7 +284,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "remove");
         patch.Add("expression", toPathExpression(predicate));
-        patch.Add("path", toPath(expression));
+        addPath(patch, toSegments(expression));
         patch.Add("action", (int)action);
 
         _patchSet.Add(new PatchData(Items: patch, PossiblyPolymorphic: false));
@@ -296,16 +296,13 @@ internal class PatchExpression<T>: IPatchExpression<T>
         var patch = new Dictionary<string, object>();
         patch.Add("type", "rename");
 
-        var newPath = toPath(expression);
-        var parts = newPath.Split('.');
+        var parts = toSegments(expression);
 
         var to = parts.Last();
         parts[parts.Length - 1] = oldName;
 
-        var path = parts.Join(".");
-
         patch.Add("to", to);
-        patch.Add("path", path);
+        addPath(patch, parts);
         _patchSet.Add(new PatchData(Items: patch, false));
 
         return this;
@@ -318,12 +315,12 @@ internal class PatchExpression<T>: IPatchExpression<T>
 
     public IPatchExpression<T> Delete<TParent>(string name, Expression<Func<T, TParent>> expression)
     {
-        return delete(toPath(expression) + $".{name}");
+        return delete(toSegments(expression).Append(name).ToArray());
     }
 
     public IPatchExpression<T> Delete<TElement>(Expression<Func<T, TElement>> expression)
     {
-        return delete(toPath(expression));
+        return delete(toSegments(expression));
     }
 
     private IPatchExpression<T> set<TValue>(string path, TValue value)
@@ -332,6 +329,16 @@ internal class PatchExpression<T>: IPatchExpression<T>
         patch.Add("type", "set");
         patch.Add("value", value);
         patch.Add("path", path);
+        _patchSet.Add(new PatchData(Items: patch, false));
+        return this;
+    }
+
+    private IPatchExpression<T> set<TValue>(string[] segments, TValue value)
+    {
+        var patch = new Dictionary<string, object>();
+        patch.Add("type", "set");
+        patch.Add("value", value);
+        addPath(patch, segments);
         _patchSet.Add(new PatchData(Items: patch, false));
         return this;
     }
@@ -345,7 +352,48 @@ internal class PatchExpression<T>: IPatchExpression<T>
         return this;
     }
 
-    private string toPath(Expression expression)
+    private IPatchExpression<T> delete(string[] segments)
+    {
+        var patch = new Dictionary<string, object>();
+        addPath(patch, segments);
+        patch.Add("type", "delete");
+        _patchSet.Add(new PatchData(Items: patch, false));
+        return this;
+    }
+
+    /// <summary>
+    ///     #6438: mt_jsonb_patch splits "path" at every '.', so a dictionary key that holds one, such as
+    ///     "north.east", was split into two segments and the patch silently addressed nothing. When a segment
+    ///     holds a '.', the segments also travel as "path_segments", which the function takes as they are.
+    ///     "path" stays for everything that reads it on this side (the duplicated-field refresh of #5295).
+    ///     The segments are one string joined with the ASCII unit separator rather than a JSON array: the
+    ///     wrapper of a "set" is serialized with type names, which would turn an array into an object.
+    /// </summary>
+    private static void addPath(Dictionary<string, object> patch, string[] segments)
+    {
+        patch.Add("path", segments.Join("."));
+        if (segments.Any(x => x.Contains('.')))
+        {
+            patch.Add("path_segments", segments.Join(PathSegmentSeparator.ToString()));
+        }
+    }
+
+    internal const char PathSegmentSeparator = '\u001f';
+
+    private string toDuplicateTarget(Expression expression)
+    {
+        var segments = toSegments(expression);
+        if (segments.Any(x => x.Contains('.')))
+        {
+            // mt_jsonb_duplicate splits each target at '.', and its targets carry no segments form
+            throw new ArgumentOutOfRangeException(nameof(expression),
+                $"Marten cannot duplicate to '{expression}': the key '{segments.First(x => x.Contains('.'))}' holds a '.', which a duplicate target cannot address. See https://github.com/JasperFx/marten/issues/6438");
+        }
+
+        return segments.Join(".");
+    }
+
+    private string[] toSegments(Expression expression)
     {
         var visitor = new PatchingMemberFinder();
         visitor.Visit(expression);
@@ -368,7 +416,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         // the LINQ provider now agree about where a member lives by construction rather than by
         // coincidence. IndexerKeyInfo (dictionary keys) declares no attributes, so it keeps the
         // casing-only behavior it had.
-        return visitor.Members.Select(x => x.ToJsonKey(_session.Serializer.Casing)).Join(".");
+        return visitor.Members.Select(x => x.ToJsonKey(_session.Serializer.Casing)).ToArray();
     }
 
     private string toPathExpression(Expression expression)

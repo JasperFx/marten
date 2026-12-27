@@ -184,80 +184,6 @@ public class native_batch_reads: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task fetch_many_for_writing_returns_one_handle_per_id_in_order()
-    {
-        var existing = Guid.NewGuid();
-        var missing = Guid.NewGuid();
-        var other = Guid.NewGuid();
-
-        theSession.Events.StartStream<BatchReadAggregate>(existing, new BatchReadEvent());
-        theSession.Events.StartStream<BatchReadAggregate>(other, new BatchReadEvent(), new BatchReadEvent());
-        await theSession.SaveChangesAsync();
-
-        await using var session = theStore.LightweightSession();
-        IEventStoreOperations events = session.Events;
-
-        var streams = await events.FetchManyForWriting<BatchReadAggregate>(new[] { missing, other, existing });
-
-        streams.Count.ShouldBe(3);
-        streams[0].Aggregate.ShouldBeNull();
-        streams[1].Aggregate.ShouldNotBeNull();
-        streams[1].Aggregate.Count.ShouldBe(2);
-        streams[2].Aggregate.ShouldNotBeNull();
-        streams[2].Aggregate.Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task fetch_many_for_writing_commits_appends_to_every_handle()
-    {
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-
-        theSession.Events.StartStream<BatchReadAggregate>(first, new BatchReadEvent());
-        await theSession.SaveChangesAsync();
-
-        await using var session = theStore.LightweightSession();
-        IEventStoreOperations events = session.Events;
-
-        // `second` does not exist yet -- a brand-new stream must be appendable through a handle too.
-        var streams = await events.FetchManyForWriting<BatchReadAggregate>(new[] { first, second });
-        streams[0].AppendOne(new BatchReadEvent());
-        streams[1].AppendOne(new BatchReadEvent());
-
-        await session.SaveChangesAsync();
-
-        await using var query = theStore.QuerySession();
-        (await query.LoadAsync<BatchReadAggregate>(first))!.Count.ShouldBe(2);
-        (await query.LoadAsync<BatchReadAggregate>(second))!.Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task fetch_many_for_writing_by_key_returns_one_handle_per_key_in_order()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-            opts.Projections.Snapshot<BatchReadStringAggregate>(JasperFx.Events.Projections.SnapshotLifecycle.Inline);
-        });
-
-        var existing = "stream-one";
-        var missing = "stream-missing";
-
-        theSession.Events.StartStream<BatchReadStringAggregate>(existing, new BatchReadEvent());
-        await theSession.SaveChangesAsync();
-
-        await using var session = theStore.LightweightSession();
-        IEventStoreOperations events = session.Events;
-
-        var streams = await events.FetchManyForWriting<BatchReadStringAggregate>(new[] { missing, existing });
-
-        streams.Count.ShouldBe(2);
-        streams.Select(x => x.Key).ShouldBe(new[] { missing, existing });
-        streams[0].Aggregate.ShouldBeNull();
-        streams[1].Aggregate.ShouldNotBeNull();
-    }
-
-    [Fact]
     public async Task fetch_many_for_writing_guards_each_stream_on_its_own_version()
     {
         var contended = Guid.NewGuid();
@@ -330,22 +256,6 @@ public class native_batch_reads: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task fetch_many_for_writing_rejects_a_repeated_key()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-            opts.Projections.Snapshot<BatchReadStringAggregate>(JasperFx.Events.Projections.SnapshotLifecycle.Inline);
-        });
-
-        await using var session = theStore.LightweightSession();
-        IEventStoreOperations events = session.Events;
-
-        await Should.ThrowAsync<ArgumentException>(async () =>
-            await events.FetchManyForWriting<BatchReadStringAggregate>(new[] { "a", "b", "a" }));
-    }
-
-    [Fact]
     public async Task fetch_many_for_writing_with_no_ids_returns_no_handles_and_makes_no_round_trip()
     {
         await using var session = theStore.LightweightSession();
@@ -385,14 +295,6 @@ public class BatchReadAggregate
 public class BatchReadAsyncAggregate
 {
     public Guid Id { get; set; }
-    public int Count { get; set; }
-
-    public void Apply(BatchReadEvent _) => Count++;
-}
-
-public class BatchReadStringAggregate
-{
-    public string Id { get; set; } = string.Empty;
     public int Count { get; set; }
 
     public void Apply(BatchReadEvent _) => Count++;

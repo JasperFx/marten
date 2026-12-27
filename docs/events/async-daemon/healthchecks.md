@@ -4,14 +4,14 @@
 The healthcheck is available in the [Marten.AspNetCore](https://www.nuget.org/packages/Marten.AspNetCore) package.
 :::
 
-Marten supports a customizable [HealthChecks](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/health-checks?view=aspnetcore-7.0). 
+Marten supports a customizable [HealthChecks](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/health-checks). 
 This can be useful when running the async daemon in a containerized environment such as Kubernetes. 
 Especially if you experience `ProgressionProgressOutOfOrderException` errors in async projections.
 
 The check reads each async projection's progression and the `HighWaterMark` from every database of the store, and
 reports a projection as unhealthy when it lags the `HighWaterMark` by `maxEventLag` events **or more**, that is when
 its sequence is at or below `HighWaterMark - maxEventLag`. The default `maxEventLag` is 100. Read more about event
-progression tracking and the `HighWaterMark` in the [Async Daemon documentation](/events/projections/async-daemon).
+progression tracking and the `HighWaterMark` in the [high water mark documentation](/events/async-daemon/high-water-mark).
 
 For example, with a `HighWaterMark` of 1000 and three async projections `ProjA`, `ProjB` and `ProjC` at sequences 899,
 901 and 901, `ProjA` lags by 101. The system is unhealthy with a `maxEventLag` of 100 or 101, and healthy with a
@@ -237,7 +237,7 @@ loop, which also never advances the mark.
 
 ## Parked Identities HealthCheck <Badge type="tip" text="10.0" /> {#parked-identities-healthcheck}
 
-When an async projection [parks a failing identity](/events/projections/async-daemon#parking-a-failing-identity), the
+When an async projection [parks a failing identity](/events/async-daemon/errors#parking-a-failing-identity), the
 rest of the projection keeps going, so neither check above notices. `AddMartenParkedIdentitiesHealthCheck()` does:
 
 <!-- snippet: sample_registering_the_parked_identities_health_check -->

@@ -64,8 +64,12 @@ The basic rules for how Marten handles user-supplied queries are:
   field of the returned data
 * If the `T` is not a mapped type, Marten will try to read the first field with the JSON serializer
   for the current `DocumentStore`
-* If the SQL starts with the `SELECT` keyword (and it's not case sensitive), the SQL supplied is used verbatim
+* If the SQL starts with the `SELECT` keyword (and it's not case sensitive), or with a `WITH` common table
+  expression followed by a `SELECT`, the SQL supplied is used verbatim. Only a `WITH` at the very start counts,
+  so the word inside a string literal of a fragment does not
 * If the supplied SQL does not start with a `SELECT` keyword, Marten assumes that the `T` is a document
-  type and queries that document table with `select data from [the document table name] [user supplied where clause]`
+  type and queries that document table with `select data from [the document table name] as d [user supplied fragment]`
 * You can omit the `WHERE` keyword and Marten will add that automatically if it's missing
-* You can also use SQL `ORDER BY` clauses
+* A fragment that starts with a clause keyword (`WHERE`, `ORDER`, `LIMIT`, `OFFSET`, `GROUP`, `HAVING`, `FOR`, a
+  join such as `INNER JOIN` or `LEFT JOIN`, and so on) is appended as it is, without a `WHERE` in front of it.
+  A join can refer to the document table by its alias, `d`

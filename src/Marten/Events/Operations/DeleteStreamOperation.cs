@@ -271,7 +271,7 @@ internal class DeleteStreamOperation: IStorageOperation, NoDataReturnedCall
         else
         {
             var suffix = _events.TagTypes[tagTable].TableSuffix;
-            sql.Append($"select 1 from {schema}.mt_event_tag_{suffix} c join {schema}.mt_events o on o.seq_id = c.seq_id");
+            sql.Append($"select 1 from {EventTagTable.QualifiedNameFor(schema, suffix)} c join {schema}.mt_events o on o.seq_id = c.seq_id");
             if (conjoined) sql.Append(" and o.tenant_id = c.tenant_id");
             sql.Append(" where c.value = s.raw");
         }

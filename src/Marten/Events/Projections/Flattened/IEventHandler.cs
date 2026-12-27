@@ -17,4 +17,9 @@ internal interface IEventHandler
     void Handle(IDocumentOperations operations, IEvent e);
 
     void Compile(EventGraph events, Table table);
+
+    /// <summary>
+    ///     The name of the upsert function this handler writes through, or null when it has none
+    /// </summary>
+    string? UpsertFunctionName(Table table);
 }

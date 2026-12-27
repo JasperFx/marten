@@ -622,6 +622,12 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
             member = parent.FindMember(members[i]);
         }
 
+        // #6443: a duplicated member's MemberName joins its path ("PartName"); the JSON path is the inner member's
+        if (member is DuplicatedField duplicated)
+        {
+            member = duplicated.InnerMember;
+        }
+
         var segments = member.Ancestors
             .Select(x => x.MemberName)
             .Where(x => x.IsNotEmpty())
@@ -919,22 +925,48 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
 
     public DocumentForeignKey AddForeignKey(MemberInfo[] members, Type referenceType)
     {
-        var referenceMapping =
-            referenceType != DocumentType ? StoreOptions.Storage.MappingFor(referenceType) : this;
+        return AddForeignKeyIfDoesNotExist(BuildForeignKey(members, referenceType));
+    }
 
-        DocumentForeignKey foreignKey;
+    internal DocumentForeignKey BuildForeignKey(MemberInfo[] members, Type referenceType)
+    {
+        var referenceMapping =
+            referenceType != DocumentType ? StoreOptions.Storage.MappingForStorageTable(referenceType) : this;
+
         if (members.Contains(IdMember))
         {
-            foreignKey = new DocumentForeignKey("id", this, referenceMapping);
+            return new DocumentForeignKey("id", this, referenceMapping);
         }
-        else
-        {
-            var duplicateField = DuplicateField(members);
-            foreignKey = new DocumentForeignKey(duplicateField.ColumnName, this, referenceMapping);
-        }
-        ForeignKeys.Add(foreignKey);
 
-        return foreignKey;
+        var duplicateField = DuplicateField(members);
+        return new DocumentForeignKey(duplicateField.ColumnName, this, referenceMapping);
+    }
+
+    // #6449: a second foreign key with the same name used to be accepted here and fail much later, as an
+    // ArgumentException out of every schema check. Declaring the same key twice is harmless and ordinary in
+    // composed configuration, e.g. [ForeignKey] on the member plus ForeignKey() in a registry. Names are
+    // compared the way Weasel pairs them, ignoring case.
+    internal T AddForeignKeyIfDoesNotExist<T>(T foreignKey) where T : ForeignKey
+    {
+        var existing = ForeignKeys.FirstOrDefault(x => x.Name.EqualsIgnoreCase(foreignKey.Name));
+        if (existing == null)
+        {
+            ForeignKeys.Add(foreignKey);
+            return foreignKey;
+        }
+
+        if (existing is T same && existing.GetType() == foreignKey.GetType() && existing.Equals(foreignKey))
+        {
+            return same;
+        }
+
+        throw new InvalidOperationException(
+            $"Document type {DocumentType.FullNameInCode()} already has a foreign key named '{existing.Name}' that is configured differently. " +
+            $"Existing: {describe(existing)}. New: {describe(foreignKey)}. " +
+            "Declare the foreign key once with all of its settings, or give a genuinely second foreign key its own name with x => x.Name = \"...\"");
+
+        static string describe(ForeignKey key) =>
+            $"({key.ColumnNames.Join(", ")}) references {key.LinkedTable}({key.LinkedNames.Join(", ")}), on delete {key.DeleteAction}, on update {key.UpdateAction}";
     }
 
     private static string defaultDocumentAliasName(Type documentType)
@@ -985,6 +1017,8 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
         {
             duplicatedField.PgType = pgType;
         }
+
+        duplicatedField.SerializerSource = StoreOptions.Serializer;
 
         QueryMembers.ReplaceMember(member.Member, duplicatedField);
 
@@ -1045,6 +1079,7 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
         }
 
         parent.ReplaceMember(members.Last(), duplicatedField);
+        duplicatedField.SerializerSource = StoreOptions.Serializer;
 
         if (pgType.IsNotEmpty())
         {
@@ -1067,6 +1102,51 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
         Justification = "Uses Type.MakeGenericType / MethodInfo.MakeGenericMethod / Activator.CreateInstance / FastExpressionCompiler — runtime code generation. AOT consumers supply source-generator-backed serializer impls per the AOT publishing guide.")]
     [UnconditionalSuppressMessage("Trimming", "IL2026",
         Justification = "Consumes RUC-annotated members (ISerializer, JasperFx.Events aggregator graph, CloseAndBuildAs / GenericFactoryCache fallbacks, FastExpressionCompiler). Document/event/projection types flow in from StoreOptions / Schema.For<T>() / projection registration and are preserved per the AOT publishing guide; AOT consumers supply a source-generator-backed serializer + pre-generated codegen artifacts.")]
+    // #6443 / #6450: configurations that were accepted but gave a wrong table model, or one whose migration
+    // could only fail. Checked here, once the mapping's configuration is complete, so the order of the calls
+    // that built it does not matter.
+    private void validateDuplicatedFieldsAndIndexes()
+    {
+        foreach (var field in _duplicates)
+        {
+            if (field.ColumnName.EqualsIgnoreCase("id") ||
+                (field.Members.Length == 1 && IdMember != null && field.Members[0].Name == IdMember.Name &&
+                 field.Members[0].DeclaringType == IdMember.DeclaringType))
+            {
+                throw new InvalidDocumentException(
+                    $"{DocumentType.FullNameInCode()} cannot duplicate its identity member '{field.MemberName}': the identity is already the 'id' column of the document table. Remove the Duplicate() of it.");
+            }
+
+            if (field.MemberType == typeof(byte[]) && !field.PgType.EqualsIgnoreCase("bytea"))
+            {
+                throw new InvalidDocumentException(
+                    $"{DocumentType.FullNameInCode()} cannot duplicate the byte[] member '{field.MemberName}': a byte[] is serialized as one Base64 string, not a JSON array, so a '{field.PgType}' column could not be filled from the stored document. Index or query it through the JSON instead.");
+            }
+        }
+
+        var duplicateName = Indexes
+            .GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(x => x.Count() > 1);
+
+        if (duplicateName != null)
+        {
+            var described = duplicateName.Select(describeIndex).Join(" and ");
+            throw new InvalidDocumentException(
+                $"Document type {DocumentType.FullNameInCode()} has more than one index named '{duplicateName.Key}': {described}. " +
+                "Declare the index once, or give a genuinely second index its own name.");
+        }
+    }
+
+    private static string describeIndex(IndexDefinition index)
+    {
+        return index switch
+        {
+            ComputedIndex computed => $"a computed index over {computed.MemberPaths.Join(", ")}",
+            DocumentIndex document => $"an index over column(s) {document.Columns?.Join(", ")}",
+            _ => $"a {index.GetType().Name}"
+        };
+    }
+
     internal void CompileAndValidate()
     {
         if (IdMember == null)
@@ -1107,6 +1187,8 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
                     $"{binarySubClass.DocumentType.FullNameInCode()} implements {nameof(JasperFx.IBinaryDocument)}, but the root of its document hierarchy, {DocumentType.FullNameInCode()}, does not. The binary payload is stored in a column on the root's table, so implement {nameof(JasperFx.IBinaryDocument)} on {DocumentType.FullNameInCode()} instead.");
             }
         }
+
+        validateDuplicatedFieldsAndIndexes();
 
         if (UseNumericRevisions && UseOptimisticConcurrency)
         {
