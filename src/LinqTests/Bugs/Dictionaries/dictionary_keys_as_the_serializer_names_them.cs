@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Marten;
+using Marten.Exceptions;
 using Marten.Linq;
 using Marten.Newtonsoft;
 using Shouldly;
@@ -37,6 +38,13 @@ public class DocWithNamedKeys
     public Dictionary<string, string> Tags { get; set; } = new();
     public Dictionary<short, string> ByNumber { get; set; } = new();
     public Dictionary<DateTime, string> ByDate { get; set; } = new();
+    public Dictionary<string, NamedEntry> Entries { get; set; } = new();
+}
+
+public class NamedEntry
+{
+    public string Key { get; set; } = "";
+    public string Value { get; set; } = "";
 }
 
 [JsonSerializable(typeof(DocWithNamedKeys))]
@@ -73,7 +81,7 @@ public partial class dictionary_regressions
             {
                 Name = "two",
                 ByKey = { [RenamedKey.B] = "v" },
-                Tags = { ["it's"] = "v" },
+                Tags = { ["it's"] = "w" },
                 ByNumber = { [2] = "v" }
             },
             new DocWithNamedKeys { Name = "three", ByKey = { [RenamedKey.Plain] = "v" } });
@@ -144,7 +152,9 @@ public partial class dictionary_regressions
         { "Newtonsoft", opts => opts.UseNewtonsoftForSerialization() },
         { "Newtonsoft camel case", opts => opts.UseNewtonsoftForSerialization(casing: Casing.CamelCase) },
         { "Newtonsoft snake case", opts => opts.UseNewtonsoftForSerialization(casing: Casing.SnakeCase) },
+        { "System.Text.Json", opts => opts.UseSystemTextJsonForSerialization() },
         { "System.Text.Json camel case", opts => opts.UseSystemTextJsonForSerialization(casing: Casing.CamelCase) },
+        { "System.Text.Json snake case", opts => opts.UseSystemTextJsonForSerialization(casing: Casing.SnakeCase) },
         {
             "System.Text.Json key policy",
             opts => opts.UseSystemTextJsonForSerialization(configure: o =>
@@ -162,12 +172,31 @@ public partial class dictionary_regressions
             x => x.Tags.ContainsKey("FirstKey"),
             x => x.Tags.Keys.Contains("FirstKey"),
             x => x.Tags["FirstKey"] == "v",
+            x => x.Tags.Any(p => p.Key == "FirstKey"),
+            x => x.Tags.Any(p => p.Value == "v"),
+            x => x.ByNumber.Any(p => p.Key == 1),
             x => x.ByNumber.ContainsKey(1),
             x => x.ByNumber[1] == "v");
-        await shouldOnlyFindNamedAsync("two", x => x.Tags.ContainsKey("it's"), x => x.Tags["it's"] == "v");
+        await shouldOnlyFindNamedAsync("two",
+            x => x.Tags.ContainsKey("it's"),
+            x => x.Tags["it's"] == "w",
+            x => x.Tags.Any(p => p.Key == "it's"),
+            x => x.Tags.Any(p => p.Value == "w"));
 
         (await theSession.QueryAsync(new NamedKeysDocsByTag { Tag = "FirstKey" })).Single().Name.ShouldBe("one");
         (await theSession.QueryAsync(new NamedKeysDocsByTag { Tag = "it's" })).Single().Name.ShouldBe("two");
+    }
+
+    // These were taken for the key and the value of the pair, and searched the dictionary for them
+    [Fact]
+    public async Task a_key_or_value_inside_the_value_of_a_pair_is_refused()
+    {
+        StoreOptions(_ => { });
+
+        await Should.ThrowAsync<BadLinqExpressionException>(() =>
+            theSession.Query<DocWithNamedKeys>().Where(x => x.Entries.Any(p => p.Value.Key == "a")).ToListAsync());
+        await Should.ThrowAsync<BadLinqExpressionException>(() =>
+            theSession.Query<DocWithNamedKeys>().Where(x => x.Entries.Any(p => p.Value.Value == "a")).ToListAsync());
     }
 
     [Theory]

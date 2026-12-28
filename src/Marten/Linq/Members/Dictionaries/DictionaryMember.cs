@@ -177,12 +177,13 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
 
         if (whereClause.Fragment is MemberComparisonFilter filter)
         {
-            if (filter.Member.MemberName == "Key" && filter.Op == "=" && filter.Right is CommandParameter p)
+            // Not by name: the value can be an object that has a Key or a Value of its own
+            if (filter.Member == _members.Key && filter.Op == "=" && filter.Right is CommandParameter p)
             {
                 return new DictionaryContainsKeyFilter(this, p.Value);
             }
 
-            if (filter.Member.MemberName == "Value" && filter.Op == "=" && filter.Right is CommandParameter p1)
+            if (filter.Member == _members.Value && filter.Op == "=" && filter.Right is CommandParameter p1)
             {
                 return new DictionaryValuesContainFilter(this, _options.Serializer(), p1.Value);
             }
