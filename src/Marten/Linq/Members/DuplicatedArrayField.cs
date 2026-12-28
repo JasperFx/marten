@@ -32,8 +32,6 @@ internal class DuplicatedArrayField: DuplicatedField, ICollectionMember, IQuerya
         ExplodeLocator =
             $"UNNEST({ArrayLocator})";
 
-        _wholeDataMember = new WholeDataMember(ElementType);
-
         _innerPgType = PostgresqlProvider.Instance.GetDatabaseType(ElementType, EnumStorage.AsInteger);
         var pgType = PostgresqlProvider.Instance.HasTypeMapping(ElementType) ? _innerPgType + "[]" : "jsonb";
         Element = new SimpleElementMember(ElementType, pgType);
@@ -53,7 +51,6 @@ internal class DuplicatedArrayField: DuplicatedField, ICollectionMember, IQuerya
         NotEmpty = new ArrayIsNotEmptyFilter(this);
     }
 
-    private readonly WholeDataMember _wholeDataMember;
     private readonly ArrayLengthMember _count;
     private readonly string _innerPgType;
 
@@ -137,11 +134,7 @@ internal class DuplicatedArrayField: DuplicatedField, ICollectionMember, IQuerya
 
     public ISqlFragment ParseWhereForAll(MethodCallExpression body, IReadOnlyStoreOptions options)
     {
-        var constant = body.Arguments[1].ReduceToConstant();
-
-        if (constant.Value() == null) return new AllValuesAreNullFilter(this);
-
-        return new AllValuesEqualFilter(constant, this);
+        return ChildCollectionWhereClause.ParseAll(this, body, (StoreOptions)options);
     }
 
     public ISqlFragment ParseWhereForContains(MethodCallExpression body, IReadOnlyStoreOptions options)
@@ -151,6 +144,12 @@ internal class DuplicatedArrayField: DuplicatedField, ICollectionMember, IQuerya
 
     public IQueryableMember FindMember(MemberInfo member)
     {
+        // w.ToUpper() or w.Length inside Words.Any(w => ..)
+        if (member.DeclaringType == typeof(string))
+        {
+            return ((ValueCollectionMember)InnerMember).SelectManyUsage.FindMember(member);
+        }
+
         if (member.Name == "Count" || member.Name == "Length")
         {
             return _count;
@@ -175,7 +174,8 @@ internal class DuplicatedArrayField: DuplicatedField, ICollectionMember, IQuerya
             };
         }
 
-        return _wholeDataMember;
+        throw MartenErrorReference.BadLinq(
+            $"Marten does not (yet) support '{member.Name}' of an element of the collection '{MemberName}'");
     }
 
     public void ReplaceMember(MemberInfo member, IQueryableMember queryableMember)

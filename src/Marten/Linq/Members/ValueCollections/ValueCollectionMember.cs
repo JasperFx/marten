@@ -24,7 +24,6 @@ public class ValueCollectionMember: QueryableMember, ICollectionMember, IValueCo
     IExistsElementSource, IAggregateableCollection
 {
     private readonly IQueryableMember _count;
-    private readonly WholeDataMember _wholeDataMember;
     private readonly string? _explodedElementSource;
 
     public ValueCollectionMember(StoreOptions storeOptions, IQueryableMember parent, Casing casing, MemberInfo member): base(parent, casing,
@@ -64,8 +63,6 @@ public class ValueCollectionMember: QueryableMember, ICollectionMember, IValueCo
             $"UNNEST({ArrayLocator})";
 
         ExplodeLocator = LocatorForIncludedDocumentId;
-
-        _wholeDataMember = new WholeDataMember(ElementType);
 
         Element = new SimpleElementMember(ElementType, pgType);
 
@@ -116,34 +113,7 @@ public class ValueCollectionMember: QueryableMember, ICollectionMember, IValueCo
 
     public ISqlFragment ParseWhereForAll(MethodCallExpression expression, IReadOnlyStoreOptions options)
     {
-        // Try the jsonpath strategy first for predicates beyond simple equality
-        // (inequalities, string methods). Null comparisons throw during element
-        // parsing, so those fall through to the legacy constant-based filters below
-        if (expression.Arguments.Last() is LambdaExpression l)
-        {
-            try
-            {
-                var whereClause = new ChildCollectionWhereClause();
-                var parser = new WhereClauseParser((StoreOptions)options, this, whereClause);
-                parser.Visit(l.Body);
-
-                if (whereClause.Fragment != null && JsonPathExistsFilter.TryBuildForAll(whereClause.Fragment, this,
-                        options.Serializer(), out var jsonPath))
-                {
-                    return jsonPath;
-                }
-            }
-            catch (BadLinqExpressionException)
-            {
-                // fall through to the legacy parsing
-            }
-        }
-
-        var constant = expression.Arguments[1].ReduceToConstant();
-
-        if (constant.Value() == null) return new AllValuesAreNullFilter(this);
-
-        return new AllValuesEqualFilter(constant, this);
+        return ChildCollectionWhereClause.ParseAll(this, expression, (StoreOptions)options);
     }
 
     public ISqlFragment ParseWhereForContains(MethodCallExpression body, IReadOnlyStoreOptions options)
@@ -230,6 +200,12 @@ public class ValueCollectionMember: QueryableMember, ICollectionMember, IValueCo
 
     public override IQueryableMember FindMember(MemberInfo member)
     {
+        // w.ToUpper() or w.Length inside Words.Any(w => ..)
+        if (member.DeclaringType == typeof(string))
+        {
+            return SelectManyUsage.FindMember(member);
+        }
+
         if (member.Name == "Count" || member.Name == "Length")
         {
             return _count;
@@ -241,7 +217,8 @@ public class ValueCollectionMember: QueryableMember, ICollectionMember, IValueCo
                 ? StringMember.ForArrayIndex(this, indexMember)
                 : SimpleCastMember.ForArrayIndex(this, indexMember);
 
-        return _wholeDataMember;
+        throw MartenErrorReference.BadLinq(
+            $"Marten does not (yet) support '{member.Name}' of an element of the collection '{MemberName}'");
     }
 
     IEnumerator IEnumerable.GetEnumerator()

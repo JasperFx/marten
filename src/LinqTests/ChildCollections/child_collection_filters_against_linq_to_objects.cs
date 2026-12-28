@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Marten;
+using Marten.Exceptions;
 using Marten.Linq;
+using Marten.Schema;
 using Marten.Testing.Harness;
 using Shouldly;
 
@@ -23,6 +26,7 @@ public class PositionedChild
 public class PositionedDoc
 {
     public Guid Id { get; set; }
+    [DuplicateField] public List<string> DuplicatedWords { get; set; } = new();
     public List<PositionedChild> Children { get; set; } = new();
 }
 
@@ -48,6 +52,22 @@ public class PositionedDocsByDate: ICompiledListQuery<PositionedDoc>
 
     public Expression<Func<IMartenQueryable<PositionedDoc>, IEnumerable<PositionedDoc>>> QueryIs() =>
         q => q.Where(x => x.Children.All(c => c.Date >= Date));
+}
+
+public class PositionedDocsByUpperCaseName: ICompiledListQuery<PositionedDoc>
+{
+    public string Text { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<PositionedDoc>, IEnumerable<PositionedDoc>>> QueryIs() =>
+        q => q.Where(x => x.Children.Any(c => c.Name.ToUpper().Contains(Text)));
+}
+
+public class PositionedDocsByUpperCaseWords: ICompiledListQuery<PositionedDoc>
+{
+    public string Text { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<PositionedDoc>, IEnumerable<PositionedDoc>>> QueryIs() =>
+        q => q.Where(x => x.Children[0].Words.All(w => w.ToUpper() != Text));
 }
 
 public class PositionedDocsByKid: ICompiledListQuery<PositionedDoc>
@@ -90,7 +110,10 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
     private async Task storeAsync()
     {
         _docs = Enumerable.Range(0, 200)
-            .Select(_ => new PositionedDoc { Id = Guid.NewGuid(), Children = [child(2), child(2)] }).ToArray();
+            .Select(_ => new PositionedDoc
+            {
+                Id = Guid.NewGuid(), Children = [child(2), child(2)], DuplicatedWords = [letter(), new string('b', _random.Next(4))]
+            }).ToArray();
         theSession.Store(_docs);
         await theSession.SaveChangesAsync();
     }
@@ -175,6 +198,64 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
         x => x.Children.All(c => c.Name.ToUpper() != "A"),
         x => x.Children.All(c => c.Words[0].ToUpper() != "A"));
 
+    // ToUpper(), ToLower() and Trim() are not in the JSON, where a jsonpath looked for a member of that name
+    [Fact]
+    public Task a_changed_case_in_string_filters() => shouldMatchLinqToObjectsAsync(
+        x => x.Children.Any(c => c.Name.ToUpper().StartsWith("A")),
+        x => x.Children.Any(c => c.Name.ToUpper().Contains("A")),
+        x => x.Children.Any(c => c.Name.ToUpper().EndsWith("A")),
+        x => x.Children.Any(c => c.Name.Trim().StartsWith("a")),
+        x => x.Children.Any(c => c.Name.ToUpper().StartsWith("a", StringComparison.OrdinalIgnoreCase)),
+        x => x.Children.Any(c => Regex.IsMatch(c.Name.ToUpper(), "^A$")),
+        x => !x.Children.Any(c => c.Name.ToUpper().StartsWith("A")),
+        x => x.Children.Any(c => c.Name.ToUpper().StartsWith("A") && c.Numbers.Contains(3)),
+        x => x.Children.Any(c => c.Kids[0].Name.ToUpper().StartsWith("A")),
+        x => x.Children.Any(c => c.Kids.Any(k => k.Name.ToUpper().Contains("A"))),
+        x => x.Children.All(c => c.Name.ToUpper().StartsWith("A")),
+        x => x.Children.All(c => !c.Name.ToUpper().StartsWith("A")));
+
+    [Fact]
+    public Task a_changed_case_in_a_scalar_list() => shouldMatchLinqToObjectsAsync(
+        x => x.Children[0].Words.Any(w => w.ToUpper() == "A"),
+        x => x.Children[0].Words.Any(w => w.ToUpper() != "A"),
+        x => x.Children[0].Words.Any(w => w.ToUpper().StartsWith("A")),
+        x => x.Children[0].Words.Any(w => Regex.IsMatch(w.ToUpper(), "^A$")),
+        x => x.Children[0].Words.All(w => w.ToUpper() == "A"),
+        x => x.Children[0].Words.All(w => w.ToUpper() != "A"),
+        x => x.Children.Any(c => c.Words.Any(w => w.ToUpper() == "A")),
+        x => x.Children.Any(c => c.Name == "a" && c.Words.Any(w => w.ToLower() == "a")),
+        x => x.Children.All(c => c.Words.All(w => w.ToUpper() != "A")),
+        x => x.DuplicatedWords.Any(w => w.ToUpper() == "A"),
+        x => x.DuplicatedWords.Any(w => w.ToUpper().StartsWith("A")),
+        x => x.DuplicatedWords.Any(w => w.Length == 2),
+        x => x.DuplicatedWords.All(w => w.ToUpper() == "B"));
+
+    // These kept the value and dropped the rest of the predicate, or were refused
+    [Fact]
+    public Task all_with_other_predicates() => shouldMatchLinqToObjectsAsync(
+        x => x.DuplicatedWords.All(w => w == "b"),
+        x => x.DuplicatedWords.All(w => w != "b"),
+        x => x.DuplicatedWords.All(w => w.StartsWith("b")),
+        x => x.Children.All(c => c.Words.Contains("a")),
+        x => x.Children.All(c => !c.Words.Contains("a")),
+        x => x.Children.All(c => c.Kids[0].Name == "a" || c.Kids[1].Words.Contains("b")));
+
+    [Fact]
+    public async Task what_cannot_be_translated_is_refused()
+    {
+        foreach (var filter in new Expression<Func<PositionedDoc, bool>>[]
+                 {
+                     x => x.Children[0].Numbers.Any(n => n.ToString() == "3"),
+                     x => x.Children[0].Words.All(w => w != null),
+                     x => x.DuplicatedWords.All(w => w != null),
+                     x => x.Children.Count(c => c.Name.ToUpper().StartsWith("A")) == 1
+                 })
+        {
+            await Should.ThrowAsync<BadLinqExpressionException>(() =>
+                theSession.Query<PositionedDoc>().Where(filter).ToListAsync());
+        }
+    }
+
     [Fact]
     public Task all_over_dates() => shouldMatchLinqToObjectsAsync(
         x => x.Children.All(c => c.Date == _day),
@@ -207,6 +288,10 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
         await bindsAsync(new PositionedDocsWithoutWord { Word = "b" }, x => x.Children.Any(c => !c.Words.Contains("b")));
         await bindsAsync(new PositionedDocsByKid { Kid = "a" }, x => x.Children.Any(c => c.Kids[0].Name == "a"));
         await bindsAsync(new PositionedDocsByKid { Kid = "b" }, x => x.Children.Any(c => c.Kids[0].Name == "b"));
+        await bindsAsync(new PositionedDocsByUpperCaseName { Text = "A" }, x => x.Children.Any(c => c.Name == "a"));
+        await bindsAsync(new PositionedDocsByUpperCaseName { Text = "B" }, x => x.Children.Any(c => c.Name == "b"));
+        await bindsAsync(new PositionedDocsByUpperCaseWords { Text = "A" }, x => !x.Children[0].Words.Contains("a"));
+        await bindsAsync(new PositionedDocsByUpperCaseWords { Text = "B" }, x => !x.Children[0].Words.Contains("b"));
         await bindsAsync(new PositionedDocsByDate { Date = _day }, x => x.Children.All(c => c.Date >= _day));
         await bindsAsync(new PositionedDocsByDate { Date = _day.AddDays(1) },
             x => x.Children.All(c => c.Date >= _day.AddDays(1)));

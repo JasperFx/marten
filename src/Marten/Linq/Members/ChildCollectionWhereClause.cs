@@ -2,8 +2,11 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Linq.Expressions;
 using JasperFx.Core;
+using Marten.Exceptions;
 using Marten.Linq.Members.ValueCollections;
+using Marten.Linq.Parsing;
 using Marten.Linq.SqlGeneration.Filters;
 using Weasel.Postgresql.SqlGeneration;
 
@@ -101,6 +104,54 @@ internal class ChildCollectionWhereClause: IWhereFragmentHolder
         // Correlated EXISTS over the exploded elements beats the legacy explode-CTE +
         // ctid correlation by ~8x and composes at any nesting depth
         return ExistsCollectionFilter.ForElementsOf(collectionMember, _fragment);
+    }
+
+    /// <summary>
+    ///     <c>All(predicate)</c>: no element for which the predicate is not true. True for an empty collection, and an
+    ///     element with a null member fails a comparison.
+    /// </summary>
+    public static ISqlFragment ParseAll(ICollectionMember collection, MethodCallExpression expression,
+        StoreOptions options)
+    {
+        if (expression.Arguments.Last() is not LambdaExpression lambda)
+        {
+            throw MartenErrorReference.BadLinq(
+                $"Marten cannot derive a Collection.All() filter for expression '{expression}'");
+        }
+
+        var clause = new ChildCollectionWhereClause();
+        try
+        {
+            new WhereClauseParser(options, (IQueryableMemberCollection)collection, clause).Visit(lambda.Body);
+        }
+        catch (BadLinqExpressionException) when (collection is IValueCollectionMember &&
+                                                 lambda.Body.NodeType == ExpressionType.Equal &&
+                                                 lambda.ReduceToConstant().Value() == null)
+        {
+            return new AllValuesAreNullFilter(collection);
+        }
+
+        if (collection is ChildCollectionMember or ValueCollectionMember &&
+            JsonPathExistsFilter.TryBuildForAll(clause.Fragment, collection, options.Serializer(), out var jsonPath))
+        {
+            return jsonPath;
+        }
+
+        if (clause.Fragment is ElementComparisonFilter { Op: "=" } equality)
+        {
+            return new AllValuesEqualFilter(Expression.Constant(equality.Value), collection);
+        }
+
+        if (collection is IExistsElementSource { ExplodedElementSource: { } elementSource } &&
+            !GroupBySqlFragment.EnumerateFragments(clause.Fragment).OfType<ISubQueryFilter>().Any())
+        {
+            return new ExistsCollectionFilter(collection, new IsNotTrueFilter(clause.Fragment), elementSource)
+            {
+                Not = true
+            };
+        }
+
+        throw MartenErrorReference.BadLinq($"Marten can not (yet) parse the expression '{expression}'");
     }
 
     private static bool tryBuildContainmentPrefilter(ISqlFragment fragment, ICollectionMember collectionMember,

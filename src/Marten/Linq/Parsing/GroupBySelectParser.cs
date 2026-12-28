@@ -493,6 +493,7 @@ internal class GroupBySqlFragment: ISqlFragment
             CompoundWhereFragment compound => compound.Children.SelectMany(EnumerateFragments),
             ExistsCollectionFilter exists => EnumerateFragments(exists.Inner),
             NotWhereFragment negated => EnumerateFragments(negated.Inner),
+            IsNotTrueFilter negated => EnumerateFragments(negated.Inner),
             _ => Enumerable.Empty<ISqlFragment>()
         };
         foreach (var child in children)

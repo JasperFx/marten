@@ -479,6 +479,15 @@ public static class LinqInternalExtensions
         return member.IsPosition() || member.Ancestors.Any(IsPosition);
     }
 
+    /// <summary>
+    ///     Whether this is the result of ToUpper(), ToLower() or Trim(). It is not in the JSON, so neither containment
+    ///     nor a jsonpath can compare it, only SQL.
+    /// </summary>
+    internal static bool IsComputedString(this IQueryableMember member)
+    {
+        return member is StringMember { Member: MethodInfo };
+    }
+
     public static string WriteJsonPath(this IQueryableMember member)
     {
         // I judged it unnecessary to use a StringBuilder

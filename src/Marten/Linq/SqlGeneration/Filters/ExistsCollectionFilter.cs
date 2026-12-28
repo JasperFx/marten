@@ -79,3 +79,23 @@ internal class ExistsCollectionFilter: ISqlFragment, IReversibleWhereFragment
         return this;
     }
 }
+
+/// <summary>
+///     The predicate is false, or a null member leaves it unknown.
+/// </summary>
+internal class IsNotTrueFilter: ISqlFragment
+{
+    public IsNotTrueFilter(ISqlFragment inner)
+    {
+        Inner = inner;
+    }
+
+    public ISqlFragment Inner { get; }
+
+    public void Apply(ICommandBuilder builder)
+    {
+        builder.Append("(");
+        Inner.Apply(builder);
+        builder.Append(") is not true");
+    }
+}
