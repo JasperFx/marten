@@ -1,5 +1,7 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,6 +32,13 @@ namespace Marten.Schema;
 ///         is not inside a transaction while it waits or holds, so the gap liveness probe never counts it.
 ///         Disposing releases the lock; if that fails, the connection is gone and the server has released it.
 ///     </para>
+///     <para>
+///         #6510: the lock is waited for on one connection and the provisioning work then opens others from the same
+///         pool, so within one process the callers for a pool and schema take turns before any of them opens its
+///         connection. Otherwise every caller waiting for the lock holds a connection, and once they fill the pool the
+///         one holding the lock cannot get the connection it needs to finish, and everyone times out waiting for the
+///         pool. The advisory lock still serialises callers in different processes.
+///     </para>
 /// </remarks>
 internal sealed class TenantProvisioningLock: IAsyncDisposable
 {
@@ -38,14 +47,24 @@ internal sealed class TenantProvisioningLock: IAsyncDisposable
 
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
+    // #6510: one turn per pool and schema key in this process, taken before a connection is opened
+    private static readonly ConditionalWeakTable<NpgsqlDataSource, ConcurrentDictionary<int, SemaphoreSlim>> _turns =
+        new();
+
     private readonly NpgsqlConnection _connection;
     private readonly int _key;
+    private readonly SemaphoreSlim _turn;
 
-    private TenantProvisioningLock(NpgsqlConnection connection, int key)
+    private TenantProvisioningLock(NpgsqlConnection connection, int key, SemaphoreSlim turn)
     {
         _connection = connection;
         _key = key;
+        _turn = turn;
     }
+
+    private static SemaphoreSlim turnFor(PostgresqlDatabase database, int key)
+        => _turns.GetValue(database.DataSource, _ => new ConcurrentDictionary<int, SemaphoreSlim>())
+            .GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
 
     /// <summary>
     ///     The second key: a stable FNV-1a hash of the schema name, the same in every process and on every run.
@@ -74,10 +93,15 @@ internal sealed class TenantProvisioningLock: IAsyncDisposable
         CancellationToken token)
     {
         var key = KeyFor(schemaName);
-        var connection = database.CreateConnection();
 
+        // #6510: this process's turn first, waited for without a connection
+        var turn = turnFor(database, key);
+        await turn.WaitAsync(token).ConfigureAwait(false);
+
+        NpgsqlConnection? connection = null;
         try
         {
+            connection = database.CreateConnection();
             await connection.OpenAsync(token).ConfigureAwait(false);
 
             while (true)
@@ -88,7 +112,7 @@ internal sealed class TenantProvisioningLock: IAsyncDisposable
 
                 if (await cmd.ExecuteScalarAsync(token).ConfigureAwait(false) is true)
                 {
-                    return new TenantProvisioningLock(connection, key);
+                    return new TenantProvisioningLock(connection, key, turn);
                 }
 
                 await Task.Delay(PollInterval, token).ConfigureAwait(false);
@@ -96,7 +120,12 @@ internal sealed class TenantProvisioningLock: IAsyncDisposable
         }
         catch
         {
-            await connection.DisposeAsync().ConfigureAwait(false);
+            if (connection != null)
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+
+            turn.Release();
             throw;
         }
     }
@@ -112,7 +141,14 @@ internal sealed class TenantProvisioningLock: IAsyncDisposable
         }
         finally
         {
-            await _connection.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await _connection.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                _turn.Release();
+            }
         }
     }
 }
