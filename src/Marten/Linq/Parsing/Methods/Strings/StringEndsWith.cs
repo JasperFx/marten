@@ -63,6 +63,7 @@ internal class StringEndsWithFilter: ISqlFragment, ICompiledQueryAwareFilter, IC
         builder.AppendParameter(mask);
 
         ParameterName = builder.LastParameterName;
+        builder.ReportToPlan(this);
     }
 
     public bool TryMatchValue(object value, MemberInfo member)

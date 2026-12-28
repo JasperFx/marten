@@ -50,6 +50,7 @@ internal class StringEqualsIgnoreCaseFilter : ISqlFragment, ICompiledQueryAwareF
         builder.Append(StringComparisonParser.CaseInSensitiveLike);
         builder.AppendParameter(StringComparisonParser.EscapeValue(_rawValue));
         ParameterName = builder.LastParameterName;
+        builder.ReportToPlan(this);
     }
 
     public bool TryMatchValue(object value, MemberInfo member)

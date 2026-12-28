@@ -184,6 +184,8 @@ internal class JsonPathExistsFilter: ISqlFragment, ICollectionAwareFilter, IComp
         {
             builder.Append(")");
         }
+
+        builder.ReportToPlan(this);
     }
 
     private void writePredicate(ICommandBuilder builder, ISqlFragment fragment)
@@ -300,24 +302,30 @@ internal class JsonPathExistsFilter: ISqlFragment, ICollectionAwareFilter, IComp
         var usage = _usages.FirstOrDefault(x => x.Value.Equals(value));
         if (usage != null)
         {
-            // A compiled query member value that lands in a leaf whose rendering bakes
-            // the value into the jsonpath literal (like_regex) can never be re-bound —
-            // fail loudly at plan time instead of silently reusing the stale value
-            foreach (var leaf in collectLeaves(_predicate))
-            {
-                if (leaf is IInlinedJsonPathValueFilter { JsonPathValueIsInlined: true } &&
-                    leaf.Values().Any(v => v.Value.Equals(value)))
-                {
-                    throw Marten.Exceptions.MartenErrorReference.BadLinq(
-                        "string.Contains()/EndsWith() and case-insensitive string comparisons inside a collection predicate embed the search text in the SQL, so a compiled query cannot re-bind the value between executions. Use a case-sensitive StartsWith(), move the filter out of the compiled query, or query with session.Query<T>() instead.");
-                }
-            }
-
+            AssertCanRebind(collectLeaves(_predicate), value);
             usage.QueryMember = member;
             return true;
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     A compiled query member value that lands in a leaf whose rendering bakes the value into the jsonpath
+    ///     literal (like_regex) can never be re-bound — fail loudly at plan time instead of silently reusing the
+    ///     stale value
+    /// </summary>
+    internal static void AssertCanRebind(IEnumerable<ICollectionAware> leaves, object value)
+    {
+        foreach (var leaf in leaves)
+        {
+            if (leaf is IInlinedJsonPathValueFilter { JsonPathValueIsInlined: true } &&
+                leaf.Values().Any(v => v.Value.Equals(value)))
+            {
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
+                    "string.Contains()/EndsWith() and case-insensitive string comparisons inside a collection predicate embed the search text in the SQL, so a compiled query cannot re-bind the value between executions. Use a case-sensitive StartsWith(), move the filter out of the compiled query, or query with session.Query<T>() instead.");
+            }
+        }
     }
 
     private static IEnumerable<ICollectionAware> collectLeaves(ISqlFragment fragment)

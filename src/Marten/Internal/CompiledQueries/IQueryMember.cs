@@ -14,6 +14,7 @@ public interface IQueryMember
 
     void StoreValue(object query);
 
+    /// <param name="filters">The filter that wrote the parameter, or none when it holds a plain value</param>
     bool TryMatch(NpgsqlParameter parameter, StoreOptions options, ICompiledQueryAwareFilter[] filters,
         out ICompiledQueryAwareFilter filter);
 

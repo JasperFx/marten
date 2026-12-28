@@ -67,6 +67,8 @@ internal class ChildCollectionJsonPathCount: ISqlFragment, ICompiledQueryAwareFi
 
             builder.Append(")) ");
         }
+
+        builder.ReportToPlan(this);
     }
 
     public bool TryMatchValue(object value, MemberInfo member)
@@ -76,6 +78,7 @@ internal class ChildCollectionJsonPathCount: ISqlFragment, ICompiledQueryAwareFi
         var usage = _usages.FirstOrDefault(x => x.Value.Equals(value));
         if (usage != null)
         {
+            JsonPathExistsFilter.AssertCanRebind(_filters, value);
             usage.QueryMember = member;
             return true;
         }
@@ -108,7 +111,7 @@ internal class ChildCollectionJsonPathCount: ISqlFragment, ICompiledQueryAwareFi
 /// <c>Where(x =&gt; x.Children.Count(c =&gt; ...) &gt; n)</c>: the count expression above, compared to a
 /// constant.
 /// </summary>
-internal class ChildCollectionJsonPathCountFilter: ISqlFragment, ICompiledQueryAwareFilter
+internal class ChildCollectionJsonPathCountFilter: ISqlFragment
 {
     private readonly ConstantExpression _constant;
     private readonly ChildCollectionJsonPathCount _count;
@@ -130,10 +133,4 @@ internal class ChildCollectionJsonPathCountFilter: ISqlFragment, ICompiledQueryA
         builder.Append(" ");
         builder.AppendParameter(_constant.Value());
     }
-
-    public bool TryMatchValue(object value, MemberInfo member) => _count.TryMatchValue(value, member);
-
-    public Action<NpgsqlParameter, object> BuildSetter() => _count.BuildSetter();
-
-    public string ParameterName => _count.ParameterName;
 }

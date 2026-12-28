@@ -238,10 +238,9 @@ internal class QueryCompiler
                 $"Invalid compiled query type `{typeof(TDoc).FullNameInCode()}`. Its Select() projection cannot be translated to SQL, so Marten applies it on the client through a delegate that is compiled once per plan -- and it reads a value off the compiled query instance, which that delegate would freeze at plan time. Either simplify the projection so Marten can translate it (direct member access, and Count() over a child collection, both translate), or move the captured value into the Where() clause, or run this as a normal LINQ query instead of a compiled one.");
         }
 
-        // #5233: the select clause can render parameters of its own, and AllFilters() only walks
-        // WHERE clauses. Most select-list parameters re-bind anyway through QueryMember's direct
-        // value match, but one whose value is buried in a composite parameter (a jsonpath vars
-        // payload) has no scalar to match and needs its own filter to reach MatchParameters.
+        // Marten's own filters reported themselves to the plan while they rendered. This finds the ones
+        // of a custom method call parser, which cannot, in the WHERE of the first statement and in the
+        // select clause (#5233).
         var selectFragments = selectClause is IParameterBearingSelectClause parameterBearing
             ? parameterBearing.SelectFragments()
             : [];

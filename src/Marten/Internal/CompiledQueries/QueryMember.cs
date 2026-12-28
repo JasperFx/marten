@@ -56,7 +56,10 @@ internal abstract class QueryMember<T>: IQueryMember<T>, IArrayElementSource
     public bool TryMatch(NpgsqlParameter parameter, StoreOptions options, ICompiledQueryAwareFilter[] filters,
         out ICompiledQueryAwareFilter filter)
     {
-        return tryToFind(parameter, filters, comparableValue(options), out filter);
+        var value = comparableValue(options);
+        filter = filters.FirstOrDefault(x => x.TryMatchValue(value, Member));
+
+        return filter != null || (filters.Length == 0 && valuesAreEqual(value, parameter.Value));
     }
 
     public void MarkFilterUsages(StoreOptions options, ICompiledQueryAwareFilter[] filters)
@@ -133,28 +136,6 @@ internal abstract class QueryMember<T>: IQueryMember<T>, IArrayElementSource
             return true;
         }
 
-        return false;
-    }
-
-    private bool tryToFind(NpgsqlParameter parameter, ICompiledQueryAwareFilter[] filters,
-        object value, out ICompiledQueryAwareFilter? filterUsed)
-    {
-        if (filters.All(x => x.ParameterName != parameter.ParameterName) && valuesAreEqual(value, parameter.Value))
-        {
-            filterUsed = null;
-            return true;
-        }
-
-        foreach (var filter in filters)
-        {
-            if (filter.TryMatchValue(value, Member) && filter.ParameterName == parameter.ParameterName)
-            {
-                filterUsed = filter;
-                return true;
-            }
-        }
-
-        filterUsed = default;
         return false;
     }
 }

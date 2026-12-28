@@ -229,6 +229,8 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
         {
             builder.Append(")");
         }
+
+        builder.ReportToPlan(this);
     }
 
     public ISqlFragment Reverse()

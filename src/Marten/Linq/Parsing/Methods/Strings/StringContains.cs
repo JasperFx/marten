@@ -63,6 +63,7 @@ internal class StringContainsFilter: ISqlFragment, ICompiledQueryAwareFilter, IC
         builder.AppendParameter($"%{StringComparisonParser.EscapeValue(_rawValue)}%");
 
         ParameterName = builder.LastParameterName;
+        builder.ReportToPlan(this);
     }
 
     public bool TryMatchValue(object value, MemberInfo member)

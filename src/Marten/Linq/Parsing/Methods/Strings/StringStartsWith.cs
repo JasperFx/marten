@@ -54,6 +54,7 @@ internal class StringStartsWithFilter: ISqlFragment, ICompiledQueryAwareFilter, 
         builder.AppendParameter($"{StringComparisonParser.EscapeValue(_rawValue)}%");
 
         ParameterName = builder.LastParameterName!;
+        builder.ReportToPlan(this);
     }
 
     public string ParameterName { get; private set; }

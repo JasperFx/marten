@@ -68,6 +68,7 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
         builder.Append("}', ");
         builder.AppendParameter(_text);
         builder.Append(")");
+        builder.ReportToPlan(this);
     }
 
     // A compiled query binds a string key by its value. Any other key is there as text, which matches no member, and would
