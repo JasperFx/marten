@@ -76,8 +76,7 @@ public class WhereClauseParser: ExpressionVisitor
                 return null;
             }
 
-            // #5949: x.Children[0].IsActive reads an element by position, which MemberFinder cannot follow
-            registerIsTrue(node.HasElementIndex() ? _members.MemberForIndexedChain(node) : _members.MemberFor(node));
+            registerIsTrue(_members.MemberFor(node));
             return null;
         }
 

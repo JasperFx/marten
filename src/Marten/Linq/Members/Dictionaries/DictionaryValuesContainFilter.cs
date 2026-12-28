@@ -1,7 +1,10 @@
 #nullable enable
-using System.Collections.Generic;
+using System;
+using System.Reflection;
 using Marten.Exceptions;
-using Marten.Linq.SqlGeneration.Filters;
+using Marten.Internal.CompiledQueries;
+using Npgsql;
+using NpgsqlTypes;
 using Weasel.Postgresql;
 using CommandBuilder = Weasel.Postgresql.CommandBuilder;
 using ConstantExpression = System.Linq.Expressions.ConstantExpression;
@@ -9,75 +12,53 @@ using ConstantExpression = System.Linq.Expressions.ConstantExpression;
 
 namespace Marten.Linq.Members.Dictionaries;
 
-internal class DictionaryValuesContainFilter: ISqlFragment, ICollectionAware, ICollectionAwareFilter
+internal class DictionaryValuesContainFilter: ISqlFragment, ICompiledQueryAwareFilter
 {
     private readonly IDictionaryMember _member;
+    private readonly bool _isString;
     private readonly string _text;
 
     public DictionaryValuesContainFilter(IDictionaryMember member, ISerializer serializer, ConstantExpression constant)
+        : this(member, serializer, constant.Value)
     {
-        _member = member;
-
-        _text = constant.Value as string ?? serializer.ToCleanJson(constant.Value);
     }
 
-    public DictionaryValuesContainFilter(IDictionaryMember member, ISerializer serializer, object value)
+    public DictionaryValuesContainFilter(IDictionaryMember member, ISerializer serializer, object? value)
     {
         _member = member;
 
-        _text = value is string s ? s : serializer.ToCleanJson(value);
+        _isString = value is string;
+        _text = value as string ?? $"[{serializer.ToCleanJson(value)}]";
     }
 
     public void Apply(ICommandBuilder builder)
     {
         builder.Append("jsonb_path_query_array(");
         builder.Append(_member.TypedLocator);
-        builder.Append(", '$.*') ? ");
 
-
-        builder.AppendParameter(_text);
+        // The ? operator only finds strings, so any other value is compared as JSON (#6504)
+        builder.Append(_isString ? ", '$.*') ? " : ", '$.*') @> ");
+        builder.AppendParameter(_text, _isString ? NpgsqlDbType.Text : NpgsqlDbType.Jsonb);
         builder.Append(" = true");
     }
 
-    public bool CanReduceInChildCollection()
+    // A compiled query binds a string by its raw value. JSON has no raw value to match, and would be frozen at the
+    // value the plan was built with
+    public bool TryMatchValue(object value, MemberInfo member)
     {
-        return true;
+        return _isString ? false : throw notSupportedInCompiledQueries();
     }
 
-    public ICollectionAwareFilter BuildFragment(ICollectionMember member, ISerializer serializer)
+    public Action<NpgsqlParameter, object> BuildSetter()
     {
-        return this;
+        throw notSupportedInCompiledQueries();
     }
 
-    public bool SupportsContainment()
-    {
-        return false;
-    }
+    public string ParameterName => "NONE";
 
-    public void PlaceIntoContainmentFilter(ContainmentWhereFilter filter)
+    private static Exception notSupportedInCompiledQueries()
     {
-        throw new System.NotSupportedException();
-    }
-
-    public bool CanBeJsonPathFilter()
-    {
-        throw new System.NotSupportedException();
-    }
-
-    public void BuildJsonPathFilter(ICommandBuilder builder, Dictionary<string, object> parameters)
-    {
-        throw new System.NotSupportedException();
-    }
-
-    public IEnumerable<DictionaryValueUsage> Values()
-    {
-        throw Marten.Exceptions.MartenErrorReference.BadLinq(
+        return Marten.Exceptions.MartenErrorReference.BadLinq(
             "The Dictionary.Values.Contains() queries are not (yet) supported in compiled queries");
-    }
-
-    public ICollectionMember CollectionMember => _member;
-    public ISqlFragment MoveUnder(ICollectionMember ancestorCollection)
-    {
-        return this;
     }
 }

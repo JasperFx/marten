@@ -91,6 +91,12 @@ public static class LinqInternalExtensions
             return new RootMember(expression.Type);
         }
 
+        // #6504: MemberFinder drops a position, so x.Children[0].Tags came back as x.Children.Tags and matched nothing
+        if (collection is IQueryableMemberCollection queryable && expression.HasElementIndex())
+        {
+            return queryable.MemberForIndexedChain(expression);
+        }
+
         var members = MemberFinder.Determine(expression);
         if (members.Length == 0)
         {
@@ -444,29 +450,19 @@ public static class LinqInternalExtensions
     /// <param name="builder"></param>
     public static void WriteJsonPath(this IQueryableMember member, ICommandBuilder builder)
     {
-        foreach (var ancestor in member.Ancestors)
-        {
-            if (ancestor.JsonPathSegment.IsNotEmpty())
-            {
-                builder.Append(ancestor.JsonPathSegment);
-                builder.Append(".");
-            }
-        }
-
-        builder.Append(member.JsonPathSegment);
+        builder.Append(member.WriteJsonPath());
     }
 
+    /// <summary>
+    ///     The path from the document to this member as the text[] of PostgreSQL's #> operator, "Children", "0", "Tags"
+    /// </summary>
     public static IEnumerable<string> JsonPathSegments(this IQueryableMember member)
     {
-        foreach (var ancestor in member.Ancestors)
-        {
-            if (ancestor.JsonPathSegment.IsNotEmpty())
-            {
-                yield return ancestor.JsonPathSegment;
-            }
-        }
-
-        yield return member.JsonPathSegment;
+        return member.Ancestors.Append(member)
+            .Where(x => x.JsonPathSegment.IsNotEmpty())
+            .Select(x => x is QueryableMember { Member: ArrayIndexMember position }
+                ? position.Index.ToString()
+                : x.JsonPathSegment.Replace("[*]", ""));
     }
 
     public static string WriteJsonPath(this IQueryableMember member)
@@ -477,13 +473,20 @@ public static class LinqInternalExtensions
         {
             if (ancestor.JsonPathSegment.IsNotEmpty())
             {
-                jsonPath += ancestor.JsonPathSegment;
+                jsonPath = appendSegment(jsonPath, ancestor);
                 jsonPath += ".";
             }
         }
 
-        jsonPath += member.JsonPathSegment;
-        return jsonPath;
+        return appendSegment(jsonPath, member);
+    }
+
+    // The element at a position replaces the wildcard of its collection: "Children[*]." becomes "Children[0]"
+    private static string appendSegment(string jsonPath, IQueryableMember member)
+    {
+        return member is QueryableMember { Member: ArrayIndexMember position }
+            ? $"{jsonPath.TrimEnd('.').Replace("[*]", "")}[{position.Index}]"
+            : jsonPath + member.JsonPathSegment;
     }
 
     public static string AddJsonPathParameter(this IDictionary<string, object> dict, object value)

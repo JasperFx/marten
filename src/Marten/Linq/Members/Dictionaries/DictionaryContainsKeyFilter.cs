@@ -25,8 +25,9 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
 
     public DictionaryContainsKeyFilter(IDictionaryMember member, ISerializer serializer, object? value)
     {
+        // Any(p => p.Key == SomeEnum.A) hands over the number, but the key is stored by name
         _key = value is not (null or string) && member.KeyType.IsEnum ? Enum.ToObject(member.KeyType, value) : value;
-        _text = KeyFor(serializer, value);
+        _text = KeyFor(serializer, _key);
         _serializer = serializer;
         _member = member;
     }
@@ -64,12 +65,13 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
     public void Apply(ICommandBuilder builder)
     {
         // jsonb_exists(d.data #> '{Outer, Tags}', :key). The path segments are member names; the key is data, so it
-        // goes in as a parameter rather than into the literal
-        builder.Append("jsonb_exists(d.data #> '{");
+        // goes in as a parameter rather than into the literal. The function is null when the dictionary is missing from
+        // the JSON, and so would its negation be
+        builder.Append("coalesce(jsonb_exists(d.data #> '{");
         builder.Append(string.Join(", ", _member.JsonPathSegments()));
         builder.Append("}', ");
         builder.AppendParameter(_text);
-        builder.Append(")");
+        builder.Append("), false)");
         builder.ReportToPlan(this);
     }
 

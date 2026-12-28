@@ -121,11 +121,7 @@ public class SelectorVisitor: ExpressionVisitor
 
     public void ToScalar(Expression selectClauseSelector)
     {
-        // #5949: MemberFinder cannot follow an index, so x.Values[1] or x.Children[0].Name resolves the way the
-        // same chain does in a Where() comparison. Every other chain resolves exactly as before.
-        var member = selectClauseSelector.HasElementIndex()
-            ? _collection.MemberForIndexedChain(selectClauseSelector)
-            : _collection.MemberFor(selectClauseSelector);
+        var member = _collection.MemberFor(selectClauseSelector);
 
         if (member.MemberType == typeof(string))
         {

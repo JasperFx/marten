@@ -353,6 +353,13 @@ internal class SimpleExpression: ExpressionVisitor
             {
                 Members.Insert(0, LinqConstants.ArrayLength);
 
+                // #6504: MemberFinder drops a position, x.Children[0].Tags.Count()
+                if (node.Arguments[0].HasElementIndex())
+                {
+                    Visit(node.Arguments[0]);
+                    return null;
+                }
+
                 // 9.0 (#4390): pooled MemberFinder via thread-static; see MemberFinder.Rent/Return.
                 var finder = MemberFinder.Rent();
                 try

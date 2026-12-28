@@ -33,7 +33,7 @@ internal class ChildDocumentAtIndex: QueryableMember, IQueryableMemberCollection
         // #5949: what Select(x => x.Children[0]) deserializes the element into
         MemberType = elementType;
 
-        RawLocator = TypedLocator = $"{parent.TypedLocator} -> {member.Index}";
+        RawLocator = TypedLocator = JSONBLocator = $"{parent.TypedLocator} -> {member.Index}";
         NullTestLocator = RawLocator;
     }
 
