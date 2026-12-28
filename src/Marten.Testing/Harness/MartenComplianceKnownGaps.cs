@@ -41,21 +41,12 @@ public static class MartenComplianceKnownGaps
     };
 
     /// <summary>
-    ///     jasperfx#1502 facts of DocumentConjoinedTenancyCompliance that Marten fails.
+    ///     JasperFx 3.41.0 StrongTypedIdentityCompliance facts that assert more than the shared contract.
     /// </summary>
-    public static readonly IReadOnlyDictionary<string, string> DocumentTenantViews = new Dictionary<string, string>
+    public static readonly IReadOnlyDictionary<string, string> StrongTypedIdentity = new Dictionary<string, string>
     {
-        ["each_tenant_view_keeps_its_own_identity_map"] =
-            "found adopting JasperFx 3.39 (marten#6477): the fact stores a second instance of a document a tenant view's identity map already holds, which Marten's identity map refuses on purpose (Store the instance the session handed you, or Eject)"
-    };
-
-    /// <summary>
-    ///     marten#6501 facts of SubscriptionCompliance that the tenant-partitioned enrolment cannot pass as written.
-    /// </summary>
-    public static readonly IReadOnlyDictionary<string, string> PartitionedSubscriptions = new Dictionary<string, string>
-    {
-        ["a_timeout_inside_the_subscription_pauses_the_shard_as_a_transient_failure"] =
-            "found adopting JasperFx 3.40 (marten#6501): the fact waits for the store-wide shard identity (ComplianceSubscription:All), but under tenant-partitioned events the shard runs per tenant (ComplianceSubscription:All:<tenant>), so the wait cannot match. Not yet shown whether the per-tenant shard pauses"
+        ["fetch_for_writing_by_the_strong_typed_id_itself_and_an_expected_version"] =
+            "found adopting JasperFx 3.41 (marten#6412): the fact asserts the exact EventStreamUnexpectedMaxEventIdException for a stale expected version, where Marten throws its base ConcurrencyException, the type FetchForWritingCompliance's remarks say the facts assert; the fact is to be relaxed in JasperFx"
     };
 
     /// <summary>

@@ -156,16 +156,10 @@ public class partitioned_fetch_latest_compliance
     }
 }
 
+// marten#6501: the subscription-timeout fact waits for the shard by ComplianceShardNames.RunsAs since JasperFx 3.41.0
+// (jasperfx#1553), so it finds the per-tenant shard here and runs like the rest.
 public class partitioned_subscription_compliance
-    : SubscriptionCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6501: a fact that waits for the store-wide shard name, skipped by name, see MartenComplianceKnownGaps
-    public override async System.Threading.Tasks.ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.PartitionedSubscriptions);
-    }
-}
+    : SubscriptionCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class partitioned_dcb_tag_query_and_consistency_compliance
     : DcbTagQueryAndConsistencyCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
