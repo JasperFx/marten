@@ -101,6 +101,8 @@ public partial class MartenDocumentComplianceFixture
     /// <summary>PostgreSQL sorts a missing element, a NULL, after every value in ascending order.</summary>
     public override ComplianceMissingValueOrder MissingArrayElementsSort => ComplianceMissingValueOrder.Last;
 
+    // marten#6477: jasperfx#1523 asked Marten to try the three below, which Marten had never tested. All three are on
+    // and every fact they gate passes on Marten, so none is a flag decision or a bug to file.
     public override bool SupportsIndexedEnumTimestampAndGuidElements => true;
 
     public override bool SupportsIndexingACollectionOfAnIndexedChild => true;

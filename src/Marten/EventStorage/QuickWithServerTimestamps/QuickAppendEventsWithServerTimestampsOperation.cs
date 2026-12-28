@@ -68,8 +68,18 @@ internal sealed class QuickAppendEventsWithServerTimestampsOperation: QuickAppen
         // the per-event timestamp array.
         writeTimestamps(pb);
 
-        if (_descriptor.HasTagWrites) writeAllTagValues(pb);
-        else if (writesHstoreTags) writeHstoreTagValues(pb);
+        // #6490: the tag arrays, and so every argument after them, are bound by name, because the order of the
+        // tag types is not fixed between programs. A positional call against a function another program
+        // generated would put one tag type's values into another's table.
+        if (_descriptor.HasTagWrites)
+        {
+            writeAllTagValuesByName(builder);
+            writeExpectedVersionByName(builder, _descriptor.UseBigIntEvents);
+            builder.Append(")");
+            return;
+        }
+
+        if (writesHstoreTags) writeHstoreTagValues(pb);
 
         // #4614 / #4765: trailing optimistic-concurrency parameter, now always
         // on the function signature (default NULL) and always bound. See

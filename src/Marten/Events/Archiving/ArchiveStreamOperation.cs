@@ -116,7 +116,9 @@ internal class ArchiveStreamOperation: IStorageOperation, IExceptionTransform
             }
             else
             {
-                npgsqlParameters[i].Value = tenantId;
+                // #6485: conjoined, the stream's tenant everywhere. Otherwise the one tenant parameter is the
+                // version rows', which are *DEFAULT*'s.
+                npgsqlParameters[i].Value = DcbTagVersionKeys.TenantFor(_events, tenantId);
                 npgsqlParameters[i].NpgsqlDbType = NpgsqlDbType.Varchar;
             }
         }

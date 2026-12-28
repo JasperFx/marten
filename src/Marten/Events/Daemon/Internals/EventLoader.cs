@@ -1,4 +1,5 @@
 using System;
+using System.Data.Common;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,9 +32,42 @@ namespace Marten.Events.Daemon.Internals;
 /// 2. Skip-ahead: find the first seq_id matching the type filter, then fetch from there
 /// 3. Window-step: advance through the sequence in fixed windows until events are found
 /// </summary>
+/// <remarks>
+/// <para>
+/// This does not derive from <c>Weasel.Storage.EventLoaderBase</c>, which Polecat and Fisher use (marten#6471).
+/// The base could host the strategies above: its <c>LoadAsync</c> is virtual, its protected reads are this class's
+/// normal, skip-ahead and window-step reads, and <c>EventLoaderOptions.TenantId</c> carries the per-tenant rebuild
+/// scope (#4596). The reason it is not used is where the command runs.
+/// </para>
+/// <para>
+/// The base opens a <c>DbConnection</c> and executes the command itself. This class reads every page through a
+/// <see cref="QuerySession"/>, which gives it three things the base would not: a read from the primary (#5888),
+/// because the page is read against a high-water mark taken there; the store's resilience pipeline, which is the
+/// only retry on a page read since #5587 emptied the pipeline handed to <c>ResilientEventLoader</c>; and the
+/// session's connection lifetime, which the stored-tag hydration (#6003) uses too. The base's page parameters
+/// also carry a <c>DbType</c> only, where the filters here bind an <c>NpgsqlDbType</c>.
+/// </para>
+/// <para>
+/// Keep this class in step with the base by hand: when a fix lands there, check whether it applies here. It has
+/// the base's window ceiling (#5239), LIMIT 1 probe (#5277), page floor (#5501) and skipped-batch ceiling
+/// (jasperfx#667, below). Moving onto the base means first deciding where page-read retries live.
+/// </para>
+/// <para>
+/// Every row the loader reads and does not keep, whether it is parked or skipped under
+/// <c>SkipUnknownEvents</c> or <c>SkipSerializationErrors</c>, sets
+/// <see cref="EventPage.LastObservedSequence" /> from the row's own <c>seq_id</c> column. When a whole
+/// batch is skipped the page has no event to take its ceiling from, and without that value
+/// <see cref="EventPage.CalculateCeiling" /> falls back to the high-water mark (or the window ceiling),
+/// claiming progress past rows the LIMIT stopped the query from reading (jasperfx#667). The sequence is
+/// read from the reader rather than the exception, because <see cref="UnknownEventTypeException" />
+/// reports <c>-1</c> when its throw site had no row in hand. JasperFx ignores a value at or below the
+/// page floor, so a sequence that cannot be read leaves the old behaviour for that page.
+/// </para>
+/// </remarks>
 internal sealed class EventLoader: IEventLoader
 {
     private readonly int _aggregateIndex;
+    private readonly int _sequenceIndex;
     private readonly int _batchSize;
     private readonly NpgsqlParameter _ceiling;
     private readonly NpgsqlCommand _command;
@@ -171,6 +205,7 @@ internal sealed class EventLoader: IEventLoader
 
         _command = builder.Compile();
         _aggregateIndex = _storage.SelectFields().Length;
+        _sequenceIndex = Array.IndexOf(_storage.SelectFields(), "seq_id");
     }
 
     public IMartenDatabase Database { get; }
@@ -300,6 +335,7 @@ internal sealed class EventLoader: IEventLoader
                     if (request.ErrorOptions.SkipUnknownEvents)
                     {
                         runtime.Logger.EventUnknown(e.EventTypeName);
+                        await observeSkippedRowAsync(page, reader, token).ConfigureAwait(false);
                         skippedEvents++;
                     }
                     else
@@ -320,6 +356,7 @@ internal sealed class EventLoader: IEventLoader
                         runtime.Logger.EventDeserializationException(e.InnerException!.GetType().Name!, e.Sequence);
                         runtime.Logger.EventDeserializationExceptionDebug(e);
                         await runtime.RecordDeadLetterEventAsync(e.ToDeadLetterEvent(request.Name)).ConfigureAwait(false);
+                        await observeSkippedRowAsync(page, reader, token).ConfigureAwait(false);
                         skippedEvents++;
                     }
                     else
@@ -529,6 +566,7 @@ internal sealed class EventLoader: IEventLoader
                         if (request.ErrorOptions.SkipUnknownEvents)
                         {
                             request.Runtime.Logger.EventUnknown(e.EventTypeName);
+                            await observeSkippedRowAsync(page, reader, token).ConfigureAwait(false);
                             skippedEvents++;
                         }
                         else { throw; }
@@ -545,6 +583,7 @@ internal sealed class EventLoader: IEventLoader
                         {
                             request.Runtime.Logger.EventDeserializationException(e.InnerException!.GetType().Name!, e.Sequence);
                             await request.Runtime.RecordDeadLetterEventAsync(e.ToDeadLetterEvent(request.Name)).ConfigureAwait(false);
+                            await observeSkippedRowAsync(page, reader, token).ConfigureAwait(false);
                             skippedEvents++;
                         }
                         else { throw; }
@@ -608,6 +647,25 @@ internal sealed class EventLoader: IEventLoader
         page.AddUnreadable(new UnreadableEvent(e.Sequence, e.StreamId == Guid.Empty ? null : e.StreamId,
             e.StreamKey, e.TenantId, e.EventTypeName, e));
         page.LastObservedSequence = e.Sequence;
+    }
+
+    // jasperfx#667: a skipped row still counts as read, so a batch skipped from end to end can claim the
+    // last row it read instead of the high-water mark. The sequence comes from the row, not the exception
+    // (see the remarks on this class). Best effort: this runs on a failure path, and a sequence that
+    // cannot be read leaves the page as it was, which JasperFx answers with the old fallback.
+    private async Task observeSkippedRowAsync(EventPage page, DbDataReader reader, CancellationToken token)
+    {
+        if (_sequenceIndex < 0) return;
+
+        try
+        {
+            page.LastObservedSequence =
+                await reader.GetFieldValueAsync<long>(_sequenceIndex, token).ConfigureAwait(false);
+        }
+        catch (Exception) when (!token.IsCancellationRequested)
+        {
+            // Leave LastObservedSequence where it was rather than replace the skip with a new failure
+        }
     }
 
     // internal (not private) so the #4720 regression test can assert the chain-walking directly.
