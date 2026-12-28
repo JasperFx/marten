@@ -297,6 +297,12 @@ public async Task querying_dictionaries(IQuerySession session)
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/LinqTests/ChildCollections/child_collections_documentation_samples.cs#L88-L115' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_querying_dictionaries' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+`ContainsKey()`, `Keys.Contains()` and `Any(p => p.Key == key)` send the key to PostgreSQL as a parameter, as
+`jsonb_exists(d.data #> '{StringDict}', :key)`, so any key is found as it is stored <Badge type="tip" text="10.8" />.
+Before 10.8, under System.Text.Json, these three matched no documents when the key held a character the serializer
+escapes, such as `+`, `&`, `<`, a quote or a non-ASCII letter. The indexer was not affected, and neither was
+Newtonsoft.
+
 ## IsOneOf {#isoneof}
 
 `IsOneOf()` extension can be used to query for documents having
