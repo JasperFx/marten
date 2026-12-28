@@ -19,6 +19,19 @@ namespace Marten.Events.Schema;
             _events = events;
         }
 
+        /// <summary>
+        /// #6490: the name of a tag type's <c>varchar[]</c> parameter. The quick append operations bind the tag
+        /// arrays by this name rather than by position, because the order of the tag types is not fixed between
+        /// programs (discovered tag types follow <c>Type</c> hash codes).
+        /// </summary>
+        internal static string TagParameterName(ITagTypeRegistration tagType) => $"tag_{tagType.TableSuffix}_values";
+
+        /// <summary>
+        /// #6490: the name of the trailing optimistic-concurrency parameter. Once the tag arrays are bound by name,
+        /// every argument after them has to be named too.
+        /// </summary>
+        internal const string ExpectedVersionParameterName = "expected_version";
+
         public override void WriteCreateStatement(Migrator migrator, TextWriter writer)
         {
             var streamIdType = _events.GetStreamIdDBType();
@@ -102,7 +115,7 @@ namespace Marten.Events.Schema;
             {
                 foreach (var tagType in _events.TagTypes)
                 {
-                    var paramName = $"tag_{tagType.TableSuffix}_values";
+                    var paramName = TagParameterName(tagType);
                     tagParameters += $", {paramName} varchar[]";
 
                     if (tenancyStyle == TenancyStyle.Conjoined)
@@ -212,7 +225,7 @@ namespace Marten.Events.Schema;
 
             var expectedVersionParamType = _events.EnableBigIntEvents ? "bigint" : "integer";
             var expectedVersionParameter =
-                $", expected_version {expectedVersionParamType} DEFAULT NULL::{expectedVersionParamType}";
+                $", {ExpectedVersionParameterName} {expectedVersionParamType} DEFAULT NULL::{expectedVersionParamType}";
             // #6066: the stream row is locked when its version is read, before any event is inserted, on
             // every append. Without it, each appender's event INSERT took a FOR KEY SHARE lock on the row
             // through the mt_events foreign key and only then asked for the row lock in the trailing UPDATE.

@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Threading.Tasks;
 using Marten.Internal;
 using Marten.Testing.Documents;
 using Shouldly;
@@ -164,4 +166,24 @@ public class VersionTrackerTests
             .ShouldBe(stringVersion);
     }
 
+    /// <summary>
+    ///     #6471: the async daemon applies several slices of a tenant group at once against one session, so one
+    ///     tracker can be written from several threads. Unsynchronized writes to its dictionaries lose entries or
+    ///     corrupt them.
+    /// </summary>
+    [Fact]
+    public void concurrent_writes_from_many_threads_keep_every_version()
+    {
+        var tracker = new VersionTracker();
+        var ids = Enumerable.Range(0, 20_000).ToArray();
+
+        Parallel.ForEach(ids, new ParallelOptions { MaxDegreeOfParallelism = 16 }, id =>
+        {
+            tracker.StoreVersion<IntDoc, int>(id, Guid.NewGuid());
+            tracker.StoreRevision<LongDoc, long>(id, id + 1);
+        });
+
+        ids.Count(id => tracker.VersionFor<IntDoc, int>(id).HasValue).ShouldBe(ids.Length);
+        ids.Count(id => tracker.RevisionFor<LongDoc, long>(id) == id + 1).ShouldBe(ids.Length);
+    }
 }

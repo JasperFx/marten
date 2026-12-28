@@ -616,9 +616,11 @@ workload, and watch for plan regressions on your most skewed columns rather than
 
 Marten translates the errors PostgreSQL reports before you see them. A serialization failure (`40001`) becomes a
 `ConcurrentUpdateException`, and anything else from Npgsql becomes a `MartenCommandException` carrying the failing SQL.
-If your own SQL raises errors of its own, such as a guard function queued with `QueueSqlCommand` that refuses a write
-with a custom SQLSTATE, register a transform so your callers receive a typed exception instead of digging through
-`InnerException`:
+If your own SQL raises errors of its own, such as a guard procedure queued with `QueueSqlCommand` (`call my_guard(?)`)
+that refuses a write with a custom SQLSTATE, register a transform so your callers receive a typed exception instead of
+digging through `InnerException`. Queue a guard as a procedure run with `call` rather than a function run with `select`:
+[queued SQL must not return rows](/documents/execute-custom-sql#queued-sql-must-not-return-rows), and a `select` of a
+function returns one even when the function returns `void`.
 
 ```cs
 var store = DocumentStore.For(opts =>

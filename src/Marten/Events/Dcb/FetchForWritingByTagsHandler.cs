@@ -116,7 +116,8 @@ internal class FetchForWritingByTagsHandler<T>: IQueryHandler<IEventBoundary<T>>
 
         _versionTargets = targets;
 
-        var tenantId = session.TenantId;
+        // #6485: *DEFAULT*'s rows when the events are not conjoined
+        var tenantId = DcbTagVersionKeys.TenantFor(_store.Events, session.TenantId);
 
         // No StartNewCommand here -- this is the handler's FIRST statement, and the
         // batched-query path (CommandExtensions.BuildCommand) already opens a command
@@ -194,7 +195,10 @@ internal class FetchForWritingByTagsHandler<T>: IQueryHandler<IEventBoundary<T>>
 
         var lastSeenSequence = events.Count > 0 ? events.Max(e => e.Sequence) : 0;
 
-        var capturedVersions = buildEntries(capturedByKey, lastSeenSequence, session.TenantId);
+        // #6485: the rows' tenant, which is *DEFAULT* when the events are not conjoined. The event reads only use
+        // it under conjoined tenancy, where it is the session's.
+        var versionTenant = DcbTagVersionKeys.TenantFor(_store.Events, session.TenantId);
+        var capturedVersions = buildEntries(capturedByKey, lastSeenSequence, versionTenant);
 
         T? aggregate = default;
         if (events.Count > 0)
@@ -219,7 +223,7 @@ internal class FetchForWritingByTagsHandler<T>: IQueryHandler<IEventBoundary<T>>
         // #6035: a boundary that read events under a tag with no row also hands over what it read, for the
         // save to count again.
         docSession.CaptureDcbBoundary(capturedVersions,
-            DcbBoundaryRead.For(capturedVersions, session.TenantId, events.Count, _eventTypeNames));
+            DcbBoundaryRead.For(capturedVersions, versionTenant, events.Count, _eventTypeNames));
 
         // jasperfx#1044: the shared boundary appends through the operations it is handed, which stamp the
         // tenant of the session this fetch ran on (a ForTenant session's own). Marten's former copy put a
