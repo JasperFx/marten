@@ -123,7 +123,7 @@ await session.SaveChangesAsync();
 
 ## Adding Your Own Operations to the Unit of Work
 
-`SaveChangesAsync()` sends every queued operation in one batch and one transaction. For plain SQL, use
+`SaveChangesAsync()` sends every queued operation in one batch and one transaction. For plain SQL that returns no rows, use
 [`QueueSqlCommand()`](/documents/execute-custom-sql). When you need more control, implement
 `Marten.Internal.Operations.IStorageOperation` and queue it with `IDocumentOperations.QueueOperation()`. Marten calls
 `ConfigureCommand()` to write the statement into the batch, and an operation whose statement returns rows reads them in
