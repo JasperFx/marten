@@ -15,7 +15,6 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
 {
     private readonly object? _key;
     private readonly IDictionaryMember _member;
-    private readonly ISerializer _serializer;
     private readonly string _text;
 
     public DictionaryContainsKeyFilter(IDictionaryMember member, ISerializer serializer, ConstantExpression constant)
@@ -28,7 +27,6 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
         // Any(p => p.Key == SomeEnum.A) hands over the number, but the key is stored by name
         _key = value is not (null or string) && member.KeyType.IsEnum ? Enum.ToObject(member.KeyType, value) : value;
         _text = KeyFor(serializer, _key);
-        _serializer = serializer;
         _member = member;
     }
 
@@ -79,7 +77,7 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
     // be frozen at the value the plan was built with
     public bool TryMatchValue(object value, MemberInfo member)
     {
-        return _key is not string && CompiledQueryMemberReader.IsPlannedValue(_key, value, _serializer)
+        return _key is not string && CompiledQueryMemberReader.IsPlannedValue(_key, value, _member.Serializer)
             ? throw notSupportedInCompiledQueries()
             : false;
     }

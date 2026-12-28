@@ -57,6 +57,64 @@ public class Bug6504DocsWithGuidValue: ICompiledListQuery<Bug6504EntriesDoc>
         q => q.Where(x => x.Guids.Values.Contains(Value));
 }
 
+public class Bug6504DocsByKey: ICompiledListQuery<Bug6504EntriesDoc>
+{
+    public string Key { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<Bug6504EntriesDoc>, IEnumerable<Bug6504EntriesDoc>>> QueryIs() =>
+        q => q.Where(x => x.Tags.ContainsKey(Key));
+}
+
+public class Bug6504DocsWithoutKey: ICompiledListQuery<Bug6504EntriesDoc>
+{
+    public string Key { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<Bug6504EntriesDoc>, IEnumerable<Bug6504EntriesDoc>>> QueryIs() =>
+        q => q.Where(x => !x.Tags.ContainsKey(Key));
+}
+
+public class Bug6504DocsWithoutTagValue: ICompiledListQuery<Bug6504EntriesDoc>
+{
+    public string Value { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<Bug6504EntriesDoc>, IEnumerable<Bug6504EntriesDoc>>> QueryIs() =>
+        q => q.Where(x => !x.Tags.Values.Contains(Value));
+}
+
+public class Bug6504DocsWithoutGuidValue: ICompiledListQuery<Bug6504EntriesDoc>
+{
+    public Guid Value { get; set; }
+
+    public Expression<Func<IMartenQueryable<Bug6504EntriesDoc>, IEnumerable<Bug6504EntriesDoc>>> QueryIs() =>
+        q => q.Where(x => !x.Guids.Values.Contains(Value));
+}
+
+public class Bug6504DocsWithoutColorKey: ICompiledListQuery<Bug6504EntriesDoc>
+{
+    public Bug6504Color Color { get; set; }
+
+    public Expression<Func<IMartenQueryable<Bug6504EntriesDoc>, IEnumerable<Bug6504EntriesDoc>>> QueryIs() =>
+        q => q.Where(x => !x.ByColor.ContainsKey(Color));
+}
+
+public class Bug6504DocsWithoutColorValue: ICompiledListQuery<Bug6504EntriesDoc>
+{
+    public Bug6504Color Color { get; set; }
+
+    public Expression<Func<IMartenQueryable<Bug6504EntriesDoc>, IEnumerable<Bug6504EntriesDoc>>> QueryIs() =>
+        q => q.Where(x => !x.Colors.Values.Contains(Color));
+}
+
+public class Bug6504NamedDocsWithConstants: ICompiledListQuery<Bug6504EntriesDoc>
+{
+    public string Name { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<Bug6504EntriesDoc>, IEnumerable<Bug6504EntriesDoc>>> QueryIs() =>
+        q => q.Where(x => x.Name == Name
+                          && x.ByColor.ContainsKey(Bug6504Color.Green) && !x.ByColor.ContainsKey(Bug6504Color.Red)
+                          && x.Numbers.Values.Contains(5) && !x.Numbers.Values.Contains(6));
+}
+
 /// <summary>
 ///     marten#6504: dictionary filters that matched no rows, without an error, although the document held the key or
 ///     the value.
@@ -251,5 +309,53 @@ public partial class dictionary_regressions
 
         await Should.ThrowAsync<BadLinqExpressionException>(() =>
             theSession.QueryAsync(new Bug6504DocsWithGuidValue { Value = Guid.NewGuid() }));
+    }
+
+    [Fact]
+    public async Task bug_6504_compiled_query_binds_a_string_key()
+    {
+        await useSerializerAsync(true);
+        await storeAsync(
+            new Bug6504EntriesDoc { Name = "one", Tags = { ["a+b"] = "1" } },
+            new Bug6504EntriesDoc { Name = "two", Tags = { ["c"] = "2" } });
+
+        (await theSession.QueryAsync(new Bug6504DocsByKey { Key = "a+b" })).Single().Name.ShouldBe("one");
+        (await theSession.QueryAsync(new Bug6504DocsByKey { Key = "c" })).Single().Name.ShouldBe("two");
+
+        (await theSession.QueryAsync(new Bug6504DocsWithoutKey { Key = "a+b" })).Single().Name.ShouldBe("two");
+        (await theSession.QueryAsync(new Bug6504DocsWithoutKey { Key = "c" })).Single().Name.ShouldBe("one");
+
+        (await theSession.QueryAsync(new Bug6504DocsWithoutTagValue { Value = "1" })).Single().Name.ShouldBe("two");
+        (await theSession.QueryAsync(new Bug6504DocsWithoutTagValue { Value = "2" })).Single().Name.ShouldBe("one");
+    }
+
+    [Theory]
+    [InlineData(EnumStorage.AsInteger)]
+    [InlineData(EnumStorage.AsString)]
+    public async Task bug_6504_compiled_query_refuses_a_negated_key_or_value_it_cannot_bind(EnumStorage enumStorage)
+    {
+        await useSerializerAsync(true, enumStorage);
+
+        await Should.ThrowAsync<BadLinqExpressionException>(() =>
+            theSession.QueryAsync(new Bug6504DocsWithoutGuidValue { Value = Guid.NewGuid() }));
+        await Should.ThrowAsync<BadLinqExpressionException>(() =>
+            theSession.QueryAsync(new Bug6504DocsWithoutColorKey { Color = Bug6504Color.Green }));
+        await Should.ThrowAsync<BadLinqExpressionException>(() =>
+            theSession.QueryAsync(new Bug6504DocsWithoutColorValue { Color = Bug6504Color.Green }));
+    }
+
+    // Only a key or a value read from the query object is refused, not a constant beside a member that binds
+    [Fact]
+    public async Task bug_6504_compiled_query_keeps_constant_keys_and_values_beside_a_member()
+    {
+        await useSerializerAsync(true);
+        await storeAsync(
+            new Bug6504EntriesDoc { Name = "one", ByColor = { [Bug6504Color.Green] = "v" }, Numbers = { ["k"] = 5 } },
+            new Bug6504EntriesDoc { Name = "two", ByColor = { [Bug6504Color.Green] = "v" }, Numbers = { ["k"] = 5 } },
+            new Bug6504EntriesDoc { Name = "three", ByColor = { [Bug6504Color.Red] = "v" }, Numbers = { ["k"] = 5 } });
+
+        (await theSession.QueryAsync(new Bug6504NamedDocsWithConstants { Name = "one" })).Single().Name.ShouldBe("one");
+        (await theSession.QueryAsync(new Bug6504NamedDocsWithConstants { Name = "two" })).Single().Name.ShouldBe("two");
+        (await theSession.QueryAsync(new Bug6504NamedDocsWithConstants { Name = "three" })).ShouldBeEmpty();
     }
 }

@@ -15,8 +15,8 @@ namespace Marten.Linq.Members.Dictionaries;
 internal class DictionaryValuesContainFilter: ISqlFragment, ICompiledQueryAwareFilter
 {
     private readonly IDictionaryMember _member;
-    private readonly bool _isString;
     private readonly string _text;
+    private readonly object? _value;
 
     public DictionaryValuesContainFilter(IDictionaryMember member, ISerializer serializer, ConstantExpression constant)
         : this(member, serializer, constant.Value)
@@ -26,8 +26,8 @@ internal class DictionaryValuesContainFilter: ISqlFragment, ICompiledQueryAwareF
     public DictionaryValuesContainFilter(IDictionaryMember member, ISerializer serializer, object? value)
     {
         _member = member;
+        _value = value;
 
-        _isString = value is string;
         _text = value as string ?? $"[{serializer.ToCleanJson(value)}]";
     }
 
@@ -37,8 +37,8 @@ internal class DictionaryValuesContainFilter: ISqlFragment, ICompiledQueryAwareF
         builder.Append(_member.TypedLocator);
 
         // The ? operator only finds strings, so any other value is compared as JSON (#6504)
-        builder.Append(_isString ? ", '$.*') ? " : ", '$.*') @> ");
-        builder.AppendParameter(_text, _isString ? NpgsqlDbType.Text : NpgsqlDbType.Jsonb);
+        builder.Append(_value is string ? ", '$.*') ? " : ", '$.*') @> ");
+        builder.AppendParameter(_text, _value is string ? NpgsqlDbType.Text : NpgsqlDbType.Jsonb);
         builder.Append(" = true");
     }
 
@@ -46,7 +46,9 @@ internal class DictionaryValuesContainFilter: ISqlFragment, ICompiledQueryAwareF
     // value the plan was built with
     public bool TryMatchValue(object value, MemberInfo member)
     {
-        return _isString ? false : throw notSupportedInCompiledQueries();
+        return _value is not string && CompiledQueryMemberReader.IsPlannedValue(_value, value, _member.Serializer)
+            ? throw notSupportedInCompiledQueries()
+            : false;
     }
 
     public Action<NpgsqlParameter, object> BuildSetter()
@@ -59,6 +61,6 @@ internal class DictionaryValuesContainFilter: ISqlFragment, ICompiledQueryAwareF
     private static Exception notSupportedInCompiledQueries()
     {
         return Marten.Exceptions.MartenErrorReference.BadLinq(
-            "The Dictionary.Values.Contains() queries are not (yet) supported in compiled queries");
+            "Marten does not (yet) support Dictionary.Values.Contains() in compiled queries with a value that is not a string");
     }
 }

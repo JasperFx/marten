@@ -41,6 +41,8 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
 
     public DictionaryCountMember Count { get; }
 
+    public ISerializer Serializer => _options.Serializer();
+
     public Type ValueType => typeof(TValue);
     public Type KeyType => typeof(TKey);
 
