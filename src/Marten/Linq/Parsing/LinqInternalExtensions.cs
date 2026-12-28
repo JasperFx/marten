@@ -91,8 +91,8 @@ public static class LinqInternalExtensions
             return new RootMember(expression.Type);
         }
 
-        // #6504: MemberFinder drops a position, so x.Children[0].Tags came back as x.Children.Tags and matched nothing
-        if (collection is IQueryableMemberCollection queryable && expression.HasElementIndex())
+        // #6504: MemberFinder drops an indexer, so x.Children[0].Tags came back as x.Children.Tags and matched nothing
+        if (collection is IQueryableMemberCollection queryable && expression.HasIndexer())
         {
             return queryable.MemberForIndexedChain(expression);
         }
@@ -255,11 +255,20 @@ public static class LinqInternalExtensions
     }
 
     /// <summary>
-    ///     #5949: does the member chain <paramref name="expression" /> read a collection element by position,
-    ///     <c>x.Values[1]</c>, <c>x.Grid[1][0]</c> or <c>x.Children[0].Name</c>? MemberFinder cannot follow an
-    ///     index, so such a chain is resolved by <see cref="MemberForIndexedChain" /> instead.
+    ///     Is <paramref name="call" /> a read of a dictionary by its key, <c>x.Tags["a"]</c>?
     /// </summary>
-    internal static bool HasElementIndex(this Expression? expression)
+    internal static bool IsDictionaryIndexer(this MethodCallExpression call)
+    {
+        return call is { Method.Name: "get_Item", Object: not null } && call.Method.DeclaringType.IsDictionaryType();
+    }
+
+    /// <summary>
+    ///     #5949: does the member chain <paramref name="expression" /> read a collection element by position,
+    ///     <c>x.Values[1]</c>, <c>x.Grid[1][0]</c> or <c>x.Children[0].Name</c>, or a dictionary by its key,
+    ///     <c>x.Tags["a"].Length</c>? MemberFinder cannot follow an indexer, so such a chain is resolved by
+    ///     <see cref="MemberForIndexedChain" /> instead.
+    /// </summary>
+    internal static bool HasIndexer(this Expression? expression)
     {
         while (expression != null)
         {
@@ -268,7 +277,7 @@ public static class LinqInternalExtensions
                 case BinaryExpression { NodeType: ExpressionType.ArrayIndex }:
                     return true;
 
-                case MethodCallExpression call when call.IsElementIndexer():
+                case MethodCallExpression call when call.IsElementIndexer() || call.IsDictionaryIndexer():
                     return true;
 
                 case MethodCallExpression call:
@@ -296,7 +305,7 @@ public static class LinqInternalExtensions
     }
 
     /// <summary>
-    ///     #5949: resolve a member chain that reads collection elements by position. It goes through the same
+    ///     #5949: resolve a member chain that reads collection elements by position or by key. It goes through the same
     ///     SimpleExpression walk a Where() comparison has always used for <c>x.Values[1] == 3</c>, so an index
     ///     resolves to the same member wherever it appears.
     /// </summary>
@@ -312,6 +321,17 @@ public static class LinqInternalExtensions
         return simple.Member ??
                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                    $"Marten cannot translate '{expression}' to a member of the document");
+    }
+
+    /// <summary>
+    ///     The member for a collection in the document. A collection inside a dictionary value, <c>x.Lists["a"]</c>, has none.
+    /// </summary>
+    internal static T CollectionFor<T>(this IQueryableMemberCollection collection, Expression expression)
+        where T : class, ICollectionMember
+    {
+        return collection.MemberFor(expression) as T ??
+               throw Marten.Exceptions.MartenErrorReference.BadLinq(
+                   $"Marten does not (yet) support searching the collection '{expression}'");
     }
 
     public static ISqlFragment ReduceToValue(this IQueryableMemberCollection collection, Expression expression)

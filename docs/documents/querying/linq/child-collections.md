@@ -262,6 +262,11 @@ A dictionary member is stored as a JSON object. Marten translates `ContainsKey()
 `Contains()` or `Any()`, `Any()` over the entries, `Count`, and the indexer, in `Where()` and in `OrderBy()`.
 `SelectMany()` can flatten the keys or the values.
 
+A string that the indexer reads can be changed and measured like any other string member,
+`x.Tags["color"].ToUpper() == "RED"` or `x.Tags["color"].Length > 3`. The members of a value that is an object, a list
+or another dictionary, `x.Parts["door"].Name`, have no translation: `Where()` and `OrderBy()` refuse them with a
+`BadLinqExpressionException`.
+
 A member declared as `IReadOnlyDictionary<TKey, TValue>` is translated the same way <Badge type="tip" text="10.7" />.
 Before 10.7 most of these operators threw for such a member, and the indexer matched no documents:
 

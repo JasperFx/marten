@@ -28,9 +28,9 @@ internal class DictionaryContainsKey: IMethodCallParser
     public ISqlFragment Parse(IQueryableMemberCollection memberCollection, IReadOnlyStoreOptions options,
         MethodCallExpression expression)
     {
-        var member = memberCollection.MemberFor(expression.Object);
+        var member = memberCollection.CollectionFor<IDictionaryMember>(expression.Object!);
         var constant = expression.Arguments.Single().ReduceToConstant();
 
-        return new DictionaryContainsKeyFilter((IDictionaryMember)member, constant.Value);
+        return new DictionaryContainsKeyFilter(member, constant.Value);
     }
 }

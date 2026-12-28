@@ -16,7 +16,7 @@ internal class IsEmpty: IMethodCallParser
     public ISqlFragment Parse(IQueryableMemberCollection memberCollection, IReadOnlyStoreOptions options,
         MethodCallExpression expression)
     {
-        var member = (ICollectionMember)memberCollection.MemberFor(expression.Arguments[0]);
+        var member = memberCollection.CollectionFor<ICollectionMember>(expression.Arguments[0]);
         return member.IsEmpty;
     }
 }

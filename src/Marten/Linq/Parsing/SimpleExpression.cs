@@ -81,9 +81,17 @@ internal class SimpleExpression: ExpressionVisitor
         {
             Members.Clear();
         }
-        else if (Comparable != null || Member != null)
+        else if (Comparable != null)
         {
             return;
+        }
+        else if (Member != null)
+        {
+            // What follows a dictionary indexer, x.Tags["a"].ToUpper(), belongs to the item it reads
+            if (Members.Count > 0)
+            {
+                Member = ((IHasChildrenMembers)Member).MemberFor(Members.ToArray());
+            }
         }
         else if (!FoundParameterAtStart)
         {
@@ -353,8 +361,8 @@ internal class SimpleExpression: ExpressionVisitor
             {
                 Members.Insert(0, LinqConstants.ArrayLength);
 
-                // #6504: MemberFinder drops a position, x.Children[0].Tags.Count()
-                if (node.Arguments[0].HasElementIndex())
+                // #6504: MemberFinder drops an indexer, x.Children[0].Tags.Count()
+                if (node.Arguments[0].HasIndexer())
                 {
                     Visit(node.Arguments[0]);
                     return null;
@@ -376,7 +384,7 @@ internal class SimpleExpression: ExpressionVisitor
                 return null;
             }
 
-            var collection = (ICollectionMember)_queryableMembers.MemberFor(node.Arguments[0]);
+            var collection = _queryableMembers.CollectionFor<ICollectionMember>(node.Arguments[0]);
 
             Comparable = collection.ParseComparableForCount(node.Arguments.Last());
             return null;
@@ -417,9 +425,9 @@ internal class SimpleExpression: ExpressionVisitor
             return null;
         }
 
-        if (node.Method.Name == "get_Item" && node.Method.DeclaringType.IsDictionaryType())
+        if (node.IsDictionaryIndexer())
         {
-            var dictMember = (IDictionaryMember)_queryableMembers.MemberFor(node.Object);
+            var dictMember = _queryableMembers.CollectionFor<IDictionaryMember>(node.Object);
             var key = node.Arguments[0].Value();
             Member = dictMember.MemberForKey(key);
             return null;

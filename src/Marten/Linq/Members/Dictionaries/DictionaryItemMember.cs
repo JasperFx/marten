@@ -1,5 +1,7 @@
 #nullable enable
 using System.Linq.Expressions;
+using System.Reflection;
+using JasperFx.Core.Reflection;
 using Marten.Exceptions;
 using Marten.Linq.Parsing;
 using Weasel.Core;
@@ -36,6 +38,33 @@ internal class DictionaryItemMember<TKey, TValue>: QueryableMember, IComparableM
 
     public DictionaryMember<TKey, TValue> Parent { get; }
     public TKey Key { get; }
+
+    public override IQueryableMember FindMember(MemberInfo member)
+    {
+        // The text of a string is the string itself, and CreateComparison() reads an object as the type it is compared with
+        if (member.Name == nameof(ToString) && (typeof(TValue) == typeof(string) || typeof(TValue) == typeof(object)))
+        {
+            return this;
+        }
+
+        // ToUpper(), ToLower(), Trim() and Length
+        if (typeof(TValue) == typeof(string))
+        {
+            return new StringMember(this, Casing.Default, member)
+            {
+                RawLocator = RawLocator, TypedLocator = TypedLocator
+            }.FindMember(member);
+        }
+
+        // Value and HasValue, which the base class would take for the ones of a nullable on any other type too
+        if (typeof(TValue).IsNullable())
+        {
+            return base.FindMember(member);
+        }
+
+        throw Marten.Exceptions.MartenErrorReference.BadLinq(
+            $"Marten does not (yet) support member {typeof(TValue).ShortNameInCode()}.{member.Name} of a dictionary value");
+    }
 
     public override ISqlFragment CreateComparison(string op, ConstantExpression constant)
     {
