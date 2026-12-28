@@ -4,6 +4,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using Marten.Linq.Members;
+using Marten.Linq.SqlGeneration.Filters;
 using NpgsqlTypes;
 using Weasel.Postgresql.SqlGeneration;
 using System.Diagnostics.CodeAnalysis;
@@ -29,7 +30,8 @@ internal class IsSupersetOf: IMethodCallParser
         var values = expression.Arguments.Last().Value();
 
         var json = options.Serializer().ToJson(values);
-        return new CustomizableWhereFragment($"{locator} @> ?", "?", new CommandParameter(json, NpgsqlDbType.Jsonb));
+        return new LocatorFragment($"{locator} @> {LocatorFragment.Parameter}",
+            new CommandParameter(json, NpgsqlDbType.Jsonb));
     }
 
     private static bool isMartenLinqExtension(MethodInfo method)

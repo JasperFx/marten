@@ -6,6 +6,7 @@ using System.Text.Json;
 using JasperFx.Core.Reflection;
 using Marten.Exceptions;
 using Marten.Linq.Parsing;
+using Marten.Linq.SqlGeneration.Filters;
 using Weasel.Core;
 using Weasel.Postgresql;
 using Weasel.Postgresql.SqlGeneration;
@@ -90,7 +91,10 @@ internal class DictionaryItemMember<TKey, TValue>: QueryableMember, IComparableM
             }
 
             var pgType = PostgresqlProvider.Instance.GetDatabaseType(valueType, EnumStorage.AsInteger);
-            return new WhereFragment($"CAST({TypedLocator} as {pgType}) {op} ?", value);
+
+            // A number is cast from JSON, where 1.0 is an integer as well. The text of a string is not JSON
+            var locator = valueType.IsNumeric() || valueType == typeof(bool) ? TypedLocator : RawLocator;
+            return new LocatorFragment($"CAST({locator} as {pgType}) {op} {LocatorFragment.Parameter}", value);
         }
 
         var enumType = Nullable.GetUnderlyingType(typeof(TValue)) ?? typeof(TValue);

@@ -119,8 +119,8 @@ public class WhereClauseParser: ExpressionVisitor
             return null;
         }
 
-        // #5949: a bool element read by position, Where(x => x.Flags[1]) over a List<bool>
-        if (node.Type == typeof(bool) && node.IsElementIndexer())
+        // #5949: a bool read by position or by key, Where(x => x.Flags[1]) over a List<bool>
+        if (node.Type == typeof(bool) && (node.IsElementIndexer() || node.IsDictionaryIndexer()))
         {
             registerIsTrue(_members.MemberForIndexedChain(node));
             return null;

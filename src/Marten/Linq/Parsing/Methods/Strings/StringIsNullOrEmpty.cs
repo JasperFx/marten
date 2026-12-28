@@ -2,6 +2,7 @@
 using System.Linq.Expressions;
 using Marten.Linq.Members;
 using Marten.Linq.SqlGeneration.Filters;
+using Marten.Linq.SqlGeneration.Filters;
 using Weasel.Postgresql.SqlGeneration;
 
 namespace Marten.Linq.Parsing.Methods.Strings;
@@ -27,6 +28,6 @@ internal class StringIsNullOrEmpty: IMethodCallParser
 
         var locator = memberCollection.MemberFor(expression.Arguments[0]).RawLocator;
 
-        return new WhereFragment($"({locator} IS NULL OR {locator} = '')");
+        return new LocatorFragment($"({locator} IS NULL OR {locator} = '')");
     }
 }

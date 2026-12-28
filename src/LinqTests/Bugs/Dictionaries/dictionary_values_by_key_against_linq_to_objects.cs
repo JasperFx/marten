@@ -22,6 +22,7 @@ public class KeyedChild
 {
     public string Name { get; set; } = "";
     public Dictionary<string, string> Tags { get; set; } = new();
+    public Dictionary<string, bool> Flags { get; set; } = new();
     public Dictionary<string, KeyedItem> Items { get; set; } = new();
 }
 
@@ -33,6 +34,8 @@ public class KeyedDoc
     public Dictionary<string, int> Numbers { get; set; } = new();
     public Dictionary<string, int?> Maybe { get; set; } = new();
     public Dictionary<string, DateTime> Dates { get; set; } = new();
+    public Dictionary<string, bool> Flags { get; set; } = new();
+    public Dictionary<string, object> Objects { get; set; } = new();
     public Dictionary<string, KeyedItem> Items { get; set; } = new();
     public Dictionary<string, List<string>> Lists { get; set; } = new();
     public Dictionary<string, Dictionary<string, string>> Nested { get; set; } = new();
@@ -46,6 +49,8 @@ public class KeyedDoc
 public class dictionary_values_by_key_against_linq_to_objects: IntegrationContext
 {
     private readonly Random _random = new(20261228);
+    private static readonly Guid _someId = Guid.NewGuid();
+    private static readonly HashSet<string> _someTexts = ["a", "b"];
     private KeyedDoc[] _docs = [];
 
     public dictionary_values_by_key_against_linq_to_objects(DefaultStoreFixture fixture): base(fixture)
@@ -68,17 +73,28 @@ public class dictionary_values_by_key_against_linq_to_objects: IntegrationContex
         {
             Id = Guid.NewGuid(),
             Name = text(),
-            Tags = { ["k"] = text(), ["k2"] = text() },
+            Tags = { ["k"] = text(), ["k2"] = text(), ["a?b"] = text(), ["empty?"] = _random.Next(2) == 0 ? "" : " " },
             Numbers = { ["k"] = _random.Next(4) },
             Maybe = { ["k"] = _random.Next(3) == 0 ? null : _random.Next(3) },
             Dates = { ["k"] = new DateTime(2026, 12, 28) },
+            Flags = { ["k"] = _random.Next(2) == 0, ["a?b"] = _random.Next(2) == 0 },
+            Objects =
+            {
+                ["text"] = text(), ["number?"] = _random.Next(4), ["double"] = _random.Next(4) / 2.0,
+                ["flag"] = _random.Next(2) == 0, ["guid"] = _random.Next(2) == 0 ? _someId : Guid.NewGuid(),
+                ["date"] = new DateTime(2026, 12, _random.Next(1, 4))
+            },
             Items = { ["k"] = item(), ["k2"] = item() },
-            Lists = { ["k"] = [..Enumerable.Repeat("a", _random.Next(4))] },
+            Lists = { ["k"] = [..Enumerable.Repeat("a", _random.Next(4))], ["a?b"] = [text(), text()] },
             Nested = { ["k"] = new() { ["j"] = text() } },
             Children =
             [
-                new() { Name = text(), Tags = { ["k"] = text() }, Items = { ["k"] = item() } },
-                new() { Name = text(), Tags = { ["k"] = text() } }
+                new()
+                {
+                    Name = text(), Tags = { ["k"] = text() }, Flags = { ["k"] = _random.Next(2) == 0 },
+                    Items = { ["k"] = item() }
+                },
+                new() { Name = text(), Tags = { ["k"] = text() }, Flags = { ["k"] = _random.Next(2) == 0 } }
             ]
         }).ToArray();
         theSession.Store(_docs);
@@ -155,6 +171,49 @@ public class dictionary_values_by_key_against_linq_to_objects: IntegrationContex
         x => x.Children.All(c => c.Tags["k"].ToUpper() == "A"));
 
     [Fact]
+    public Task a_bool_as_the_condition() => shouldMatchLinqToObjectsAsync(
+        x => x.Flags["k"],
+        x => !x.Flags["k"],
+        x => x.Flags["a?b"] && x.Name == "a",
+        x => x.Flags["k"] == false,
+        x => x.Children[0].Flags["k"],
+        x => x.Children.Any(c => c.Flags["k"]),
+        x => x.Children.Any(c => !c.Flags["k"]),
+        x => x.Children.Any(c => c.Flags["k"] && c.Name == "a"),
+        x => x.Children.All(c => c.Flags["k"]));
+
+    [Fact]
+    public Task an_object_compared_as_the_type_it_holds() => shouldMatchLinqToObjectsAsync(
+        x => (string)x.Objects["text"] == "a",
+        x => (string)x.Objects["text"] != "a",
+        x => !((string)x.Objects["text"] == "a"),
+        x => x.Objects["text"].ToString() == "a",
+        x => (int)x.Objects["number?"] == 1,
+        x => (int)x.Objects["number?"] > 1,
+        x => !((int)x.Objects["number?"] == 1),
+        x => (double)x.Objects["double"] == 1.0,
+        x => (double)x.Objects["double"] < 1.5,
+        x => (bool)x.Objects["flag"] == true,
+        x => (Guid)x.Objects["guid"] == _someId,
+        x => (DateTime)x.Objects["date"] == new DateTime(2026, 12, 2),
+        x => (DateTime)x.Objects["date"] > new DateTime(2026, 12, 2));
+
+    [Fact]
+    public Task a_question_mark_in_the_key() => shouldMatchLinqToObjectsAsync(
+        x => x.Tags["a?b"] == "a",
+        x => x.Tags["a?b"].ToUpper() == "A",
+        x => x.Tags["a?b"].StartsWith("a"),
+        x => x.Tags["a?b"].IsOneOf("a", "b"),
+        x => !x.Tags["a?b"].IsOneOf("a", "b"),
+        x => _someTexts.Contains(x.Tags["a?b"]),
+        x => string.IsNullOrEmpty(x.Tags["empty?"]),
+        x => !string.IsNullOrEmpty(x.Tags["empty?"]),
+        x => string.IsNullOrWhiteSpace(x.Tags["empty?"]) && x.Name == "a",
+        x => x.Lists["a?b"].IsSubsetOf(new[] { "a", "b", "A" }),
+        x => !x.Lists["a?b"].IsSubsetOf(new[] { "a", "b", "A" }),
+        x => x.Lists["a?b"].IsSupersetOf(new[] { "a" }));
+
+    [Fact]
     public Task a_nullable_value() => shouldMatchLinqToObjectsAsync(
         x => x.Maybe["k"].HasValue,
         x => !x.Maybe["k"].HasValue,
@@ -187,6 +246,28 @@ public class dictionary_values_by_key_against_linq_to_objects: IntegrationContex
         var upper = (await theSession.Query<KeyedDoc>().OrderBy(x => x.Tags["k"].ToUpper()).ToListAsync())
             .Select(x => x.Tags["k"].ToUpper()).ToArray();
         upper.Where((x, i) => i == 0 || upper[i - 1] != x).ShouldBeUnique();
+    }
+
+    [Fact]
+    public async Task selects_the_value_alone()
+    {
+        await storeAsync();
+        var docs = theSession.Query<KeyedDoc>();
+
+        (await docs.Select(x => x.Tags["a?b"]).ToListAsync()).ShouldBe(_docs.Select(x => x.Tags["a?b"]), true);
+        (await docs.Select(x => x.Numbers["k"]).ToListAsync()).ShouldBe(_docs.Select(x => x.Numbers["k"]), true);
+        (await docs.Select(x => x.Flags["k"]).ToListAsync()).ShouldBe(_docs.Select(x => x.Flags["k"]), true);
+        (await docs.Select(x => x.Dates["k"]).ToListAsync()).ShouldBe(_docs.Select(x => x.Dates["k"]), true);
+        (await docs.Select(x => x.Maybe["k"]).ToListAsync()).ShouldBe(_docs.Select(x => x.Maybe["k"]), true);
+        (await docs.Select(x => x.Lists["a?b"]).ToListAsync()).Select(x => string.Join(",", x))
+            .ShouldBe(_docs.Select(x => string.Join(",", x.Lists["a?b"])), true);
+        (await docs.Select(x => x.Items["k"]).ToListAsync()).Select(x => x.Name)
+            .ShouldBe(_docs.Select(x => x.Items["k"].Name), true);
+        (await docs.SumAsync(x => x.Maybe["k"])).ShouldBe(_docs.Sum(x => x.Maybe["k"]));
+        (await docs.Select(x => x.Numbers["k"]).Distinct().ToListAsync())
+            .ShouldBe(_docs.Select(x => x.Numbers["k"]).Distinct(), true);
+        (await docs.Select(x => x.Children[0].Tags["k"]).ToListAsync())
+            .ShouldBe(_docs.Select(x => x.Children[0].Tags["k"]), true);
     }
 
     // What has no SQL is read on the client
