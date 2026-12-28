@@ -70,7 +70,7 @@ in the JasperFx documentation.
 
 * [Unique index per tenant](/documents/indexing/unique#unique-index-per-tenant)
 * [Bulk appending events](/events/bulk-appending#multi-tenancy)
-* [Multi-stream projections under conjoined tenancy](/events/projections/multi-stream-projections#under-conjoined-tenancy) and [rollups by tenant](/events/projections/multi-stream-projections#rollup-by-tenant-id)
+* [Multi-stream projections under conjoined tenancy](/events/projections/multi-stream-recipes#under-conjoined-tenancy) and [rollups by tenant](/events/projections/multi-stream-projections#rollup-by-tenant-id)
 * [EF Core projections](/events/projections/efcore#conjoined-multi-tenancy)
 * [Daemon memory with many tenants](/events/async-daemon/tuning#bounding-daemon-memory-with-per-tenant-agents)
 * [Creating tenant databases](/schema/#create-database)

@@ -20,6 +20,10 @@ namespace EventSourcingTests;
 /// where it was and the pass reported success. Every assertion here reads the stored row with SQL, because
 /// the read under test is the thing that could not see it.
 /// </summary>
+/// <remarks>
+/// Kept beside the shared masking facts (jasperfx#1534, marten#6477) on purpose: those check that the rule reached
+/// the subject through the store's own reads, while these read the stored rows, archived partitions included.
+/// </remarks>
 public class masking_archived_events: OneOffConfigurationsContext
 {
     private const string Secret = "alice@example.com";

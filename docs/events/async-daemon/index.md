@@ -229,6 +229,28 @@ in the Wolverine docs for the details.
 To monitor and manage projections and subscriptions across the whole fleet, use
 [CritterWatch](https://critterwatch.jasperfx.net). Wolverine-managed distribution works without CritterWatch too.
 
+### A Shard Stopped by ProgressionProgressOutOfOrderException {#a-shard-stopped-out-of-order}
+
+`ProgressionProgressOutOfOrderException` means a shard tried to commit progress that another process had already
+moved past. That usually means two processes ran the same shard for a while, for example while nodes were starting
+or stopping, or after the database restarted and two nodes both believed they held a leadership lock.
+
+The shard that loses stops. **Under HotCold, Marten does not restart it**
+([#6056](https://github.com/JasperFx/marten/issues/6056)). If the stopped shard is on the node that keeps the
+leadership lock, nothing runs that shard any more, and `AsyncDaemonHealthCheck` reports it as unhealthy until that
+process stops and another node takes the lock. With HotCold, restarting the process that holds the lock is the way
+out.
+
+Recovery from this error is part of [Wolverine-managed distribution](#distributing-work-with-wolverine), not of
+Marten's own HotCold coordinator. With Marten 10 and Wolverine 7.4.1 or later, Wolverine restarts a shard that stopped
+this way once every other live node confirms that it is not running it. CritterWatch alerts on a shard in this state
+and lets an operator restart it from the console.
+
+::: tip
+Wolverine's check between nodes is most reliable today with `opts.UseTcpForControlEndpoint()`. In our tests over the
+default database control queue, a shard sometimes stayed stopped for more than a minute.
+:::
+
 ## PgBouncer
 
 If you use Marten's async daemon feature *and* [PgBouncer](https://www.pgbouncer.org/), make sure you're aware of some 

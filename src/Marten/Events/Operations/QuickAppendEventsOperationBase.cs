@@ -462,6 +462,30 @@ public abstract class QuickAppendEventsOperationBase : IStorageOperation, IExcep
     /// route through the rich per-event InsertStream + UpdateStreamVersion in
     /// <c>QuickEventAppender.registerOperationsForStreams</c>.
     /// </remarks>
+    /// <summary>
+    /// #6490: <see cref="writeExpectedVersion"/> in named notation, for a call whose tag arrays were bound by name
+    /// with <see cref="writeAllTagValuesByName"/>.
+    /// </summary>
+    protected void writeExpectedVersionByName(ICommandBuilder builder, bool useBigInt)
+    {
+        var dbType = useBigInt ? NpgsqlDbType.Bigint : NpgsqlDbType.Integer;
+        builder.Append(", ");
+        builder.Append(QuickAppendEventFunction.ExpectedVersionParameterName);
+        builder.Append(" => ");
+
+        if (Stream.ExpectedVersionOnServer is { } expected)
+        {
+            object value = useBigInt ? expected : (object)checked((int)expected);
+            var param = builder.AppendParameter(value);
+            param.NpgsqlDbType = dbType;
+        }
+        else
+        {
+            var param = builder.AppendParameter<object>(DBNull.Value);
+            param.NpgsqlDbType = dbType;
+        }
+    }
+
     protected void writeExpectedVersion(IGroupedParameterBuilder builder, bool useBigInt)
     {
         var dbType = useBigInt ? NpgsqlDbType.Bigint : NpgsqlDbType.Integer;
@@ -491,42 +515,65 @@ public abstract class QuickAppendEventsOperationBase : IStorageOperation, IExcep
 
     protected void writeAllTagValues(IGroupedParameterBuilder builder)
     {
-        var tagTypes = Events.TagTypes;
+        foreach (var registration in Events.TagTypes)
+        {
+            var param = builder.AppendParameter<IList<string?>>(tagValuesFor(registration));
+            param.NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Varchar;
+        }
+    }
+
+    /// <summary>
+    /// #6490: binds each tag type's array to <c>mt_quick_append_events</c> in named notation
+    /// (<c>tag_{suffix}_values => $n</c>) instead of by position. The order of <c>Events.TagTypes</c> is not
+    /// fixed between programs, so a positional call against a function another program generated could put one
+    /// tag type's values into another's table without any error. Call it after the positional arguments; every
+    /// argument after it has to be named, so follow it with <see cref="writeExpectedVersionByName"/>.
+    /// </summary>
+    protected void writeAllTagValuesByName(ICommandBuilder builder)
+    {
+        foreach (var registration in Events.TagTypes)
+        {
+            builder.Append(", ");
+            builder.Append(QuickAppendEventFunction.TagParameterName(registration));
+            builder.Append(" => ");
+            var param = builder.AppendParameter<IList<string?>>(tagValuesFor(registration));
+            param.NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Varchar;
+        }
+    }
+
+    private PooledList<string?> tagValuesFor(ITagTypeRegistration registration)
+    {
         var events = Stream.Events;
         var count = events.Count;
 
-        foreach (var registration in tagTypes)
+        var values = rentColumn<string?>(count);
+        for (int i = 0; i < count; i++)
         {
-            var values = rentColumn<string?>(count);
-            for (int i = 0; i < count; i++)
-            {
-                // #5569: this is the one column writer that doesn't have a value for every
-                // event, so it has to null the slot itself. The buffer comes from
-                // ArrayPool<string>.Shared, which is process-wide and hands back whatever the
-                // previous renter left behind -- and the pool's contract allows returning
-                // without clearing. A leftover string reaches mt_quick_append_events as a
-                // non-null tag value, where it is cast to the tag's type: either a 22P02 that
-                // fails the whole append, or, if the leftover happens to parse, a silent tag
-                // row for an id the event was never tagged with.
-                values[i] = null;
+            // #5569: this is the one column writer that doesn't have a value for every
+            // event, so it has to null the slot itself. The buffer comes from
+            // ArrayPool<string>.Shared, which is process-wide and hands back whatever the
+            // previous renter left behind -- and the pool's contract allows returning
+            // without clearing. A leftover string reaches mt_quick_append_events as a
+            // non-null tag value, where it is cast to the tag's type: either a 22P02 that
+            // fails the whole append, or, if the leftover happens to parse, a silent tag
+            // row for an id the event was never tagged with.
+            values[i] = null;
 
-                var tags = events[i].Tags;
-                if (tags != null)
+            var tags = events[i].Tags;
+            if (tags != null)
+            {
+                foreach (var tag in tags)
                 {
-                    foreach (var tag in tags)
+                    if (tag.TagType == registration.TagType)
                     {
-                        if (tag.TagType == registration.TagType)
-                        {
-                            values[i] = registration.ExtractValue(tag.Value) is { } raw ? TagValueStringifier.Stringify(raw) : null;
-                            break;
-                        }
+                        values[i] = registration.ExtractValue(tag.Value) is { } raw ? TagValueStringifier.Stringify(raw) : null;
+                        break;
                     }
                 }
             }
-
-            var param = builder.AppendParameter<IList<string?>>(values);
-            param.NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Varchar;
         }
+
+        return values;
     }
 
     /// <summary>
