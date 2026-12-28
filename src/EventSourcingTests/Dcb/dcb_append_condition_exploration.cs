@@ -220,13 +220,17 @@ public class dcb_append_condition_exploration: OneOffConfigurationsContext
         await Should.ThrowAsync<DcbConcurrencyException>(() => decision.SaveChangesAsync());
     }
 
+    // #6412: the TagValueAndEventType rows of the three raced theories below run in the shared
+    // DcbAppendConditionCompliance suite, over tag tables (dcb_append_condition_compliance) and HStore
+    // (hstore_dcb_append_condition_compliance), with write retries off. No shared fixture sets
+    // DcbConflictScope.TagValue, so those rows stay here.
+    //
     // dcb.events "unique username" example, raced. One tag value, several selected types, and a
     // stream of events of an UNSELECTED type (look-ups) on the same tag value landing throughout.
     // Never more than one claim, and nothing but a DcbConcurrencyException is ever thrown.
     [Theory]
     [InlineData(DcbConflictScope.TagValue, DcbStorageMode.TagTables)]
     [InlineData(DcbConflictScope.TagValue, DcbStorageMode.HStore)]
-    [InlineData(DcbConflictScope.TagValueAndEventType, DcbStorageMode.HStore)]
     public async Task a_raced_username_is_claimed_exactly_once(DcbConflictScope scope, DcbStorageMode mode)
     {
         var store = Use(scope, mode);
@@ -302,7 +306,6 @@ public class dcb_append_condition_exploration: OneOffConfigurationsContext
     [Theory]
     [InlineData(DcbConflictScope.TagValue, DcbStorageMode.TagTables)]
     [InlineData(DcbConflictScope.TagValue, DcbStorageMode.HStore)]
-    [InlineData(DcbConflictScope.TagValueAndEventType, DcbStorageMode.HStore)]
     public async Task concurrently_allocated_invoice_numbers_are_gapless_and_unique(DcbConflictScope scope,
         DcbStorageMode mode)
     {
@@ -374,7 +377,6 @@ public class dcb_append_condition_exploration: OneOffConfigurationsContext
     [Theory]
     [InlineData(DcbConflictScope.TagValue, DcbStorageMode.TagTables)]
     [InlineData(DcbConflictScope.TagValue, DcbStorageMode.HStore)]
-    [InlineData(DcbConflictScope.TagValueAndEventType, DcbStorageMode.HStore)]
     public async Task raced_course_subscriptions_respect_both_limits(DcbConflictScope scope, DcbStorageMode mode)
     {
         var store = Use(scope, mode);

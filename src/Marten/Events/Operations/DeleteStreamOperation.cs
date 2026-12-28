@@ -216,10 +216,11 @@ internal class DeleteStreamOperation: IStorageOperation, NoDataReturnedCall
 
     /// <summary>
     /// #6087: which tenant's <c>mt_dcb_tag_version</c> rows are the stream's. Under conjoined tenancy, the stream's
-    /// tenant. Otherwise the database holds one stream per id whatever tenant wrote it, and the rows carry the
-    /// tenant of the session that appended (the real tenant id in a database-per-tenant store, not
-    /// <c>*DEFAULT*</c>), so the rows are the stream's by tag alone. Matching on the tenant there missed them
-    /// whenever the delete ran without the right tenant, which <c>DeleteSingleEventStreamAsync(id)</c> always does.
+    /// tenant. Otherwise the database holds one stream per id whatever tenant wrote it, so the rows are the
+    /// stream's by tag alone. Since #6485 those rows are <c>*DEFAULT*</c>'s, but a store written before it also
+    /// has rows under the tenant of the session that appended (the real tenant id in a database-per-tenant store),
+    /// and matching on the tenant missed them whenever the delete ran without the right tenant, which
+    /// <c>DeleteSingleEventStreamAsync(id)</c> always does.
     /// </summary>
     private static void appendVersionRowTenant(StringBuilder sql, List<bool> parameters, bool conjoined)
     {
