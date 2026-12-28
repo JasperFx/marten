@@ -14,3 +14,5 @@
 /events/multitenancy.html                     /multi-tenancy/events    301!
 /scenarios/copy-and-transform-stream          /events/copy-and-transform-stream    301!
 /scenarios/copy-and-transform-stream.html     /events/copy-and-transform-stream    301!
+/events/projections/custom-aggregates         /events/projections/explicit    301!
+/events/projections/custom-aggregates.html    /events/projections/explicit    301!
