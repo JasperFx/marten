@@ -393,7 +393,8 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
                 }
             }
 
-            foreach (var stale in staleTenants) x = x.Remove(stale);
+            // Without(), not Remove(): ImTools 4.0.0's Remove() can lose other keys too (dadhi/ImTools#66, #6503)
+            foreach (var stale in staleTenants) x = x.Without(stale);
             return x;
         });
     }

@@ -124,6 +124,70 @@ public class disabling_a_tenant_of_a_sharded_store_keeps_the_others(ShardedTenan
     }
 }
 
+/// <summary>
+///     The same as <see cref="disabling_a_tenant_of_a_sharded_store_keeps_the_others" />, when the tenant is disabled
+///     by another node and this one only learns of it when it reads the assignments again.
+/// </summary>
+/// <inheritdoc cref="a_daemon_that_leaves_the_coordinator_leaves_the_others" />
+[Collection("sharded-tenancy")]
+public class a_tenant_disabled_by_another_node_leaves_the_others(ShardedTenancyFixture fixture): IAsyncLifetime
+{
+    public async ValueTask InitializeAsync()
+    {
+        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
+        await conn.OpenAsync();
+        await conn.DropSchemaAsync("sharded");
+
+        foreach (var connectionString in fixture.ConnectionStrings.Values)
+        {
+            await using var database = new NpgsqlConnection(connectionString);
+            await database.OpenAsync();
+            await database.DropSchemaAsync("tenants");
+            await ShardedTenancyFixture.cleanMartenObjectsInPublicSchema(database);
+        }
+    }
+
+    public ValueTask DisposeAsync() => default;
+
+    private DocumentStore buildStore() => DocumentStore.For(opts => opts.MultiTenantedWithShardedDatabases(x =>
+    {
+        x.ConnectionString = ConnectionSource.ConnectionString;
+        x.SchemaName = "sharded";
+        x.PartitionSchemaName = "tenants";
+        foreach (var (name, connectionString) in fixture.ConnectionStrings) x.AddDatabase(name, connectionString);
+    }));
+
+    [Fact]
+    public async Task every_other_tenant_stays_active_on_this_node()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var tenants = NamesThatRemoveLoses.Find();
+
+        await using var other = buildStore();
+        var otherSource = (IDynamicTenantSource<string>)other.Options.Tenancy;
+        foreach (var name in tenants.Names) await otherSource.AddTenantAsync(name, token);
+
+        await using var store = buildStore();
+        var tenancy = (ShardedTenancy)store.Options.Tenancy;
+        var source = (IDynamicTenantSource<string>)tenancy;
+        foreach (var name in tenants.Names) await tenancy.GetTenantAsync(name);
+
+        foreach (var name in tenants.Removals)
+        {
+            await otherSource.DisableTenantAsync(name);
+
+            // Reads the assignments again, and lets go of the tenant the other node disabled
+            await tenancy.DescribeDatabasesAsync(token);
+
+            source.AllActiveByTenant().Select(x => x.TenantId)
+                .ShouldBe(tenants.Names.Where(x => x != name), ignoreOrder: true, $"after {name} was disabled");
+
+            await otherSource.EnableTenantAsync(name);
+            await tenancy.DescribeDatabasesAsync(token);
+        }
+    }
+}
+
 internal record NamesThatRemoveLoses(string[] Names, string[] Removals)
 {
     /// <summary>
