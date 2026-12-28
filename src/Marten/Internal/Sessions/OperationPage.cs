@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using JasperFx.Core.Exceptions;
 using JasperFx.Core.Reflection;
 using Marten.Events.Daemon.Progress;
+using Marten.Exceptions;
 using Marten.Internal.Operations;
 using Marten.Services;
 using Microsoft.Extensions.Logging;
@@ -107,6 +108,12 @@ public class OperationPage
         // to one of them and to nobody else, so it is never offered to the operation the reader just LEFT.
         int windowStart = 0, windowEnd = -1;
 
+        // marten#6502: count the result sets while queued SQL sits ahead of a statement whose answer is read
+        var watchesResultSets = hasQueuedSqlBeforeAnAnswer();
+        var resultSets = watchesResultSets && reader.FieldCount > 0 ? 1 : 0;
+        var advancedOntoMore = false;
+        var advanced = false;
+
         try
         {
             // 9.0 (#4375): indexed loop avoids the SkipIterator + List enumerator allocations
@@ -146,11 +153,26 @@ public class OperationPage
                 // set -- the NoDataReturnedCall statements in between have none -- and it is one of THOSE
                 // that raised anything thrown here. This used to be offered to operation i.
                 (windowStart, windowEnd) = (i + 1, nextResultSetOwner(i));
-                await reader.NextResultAsync(token).ConfigureAwait(false);
+                advancedOntoMore = await reader.NextResultAsync(token).ConfigureAwait(false);
+                advanced = true;
+                if (advancedOntoMore) resultSets++;
             }
         }
         catch (Exception e)
         {
+            // marten#6502: an operation that read a queued statement's row as its own answer can fail on it, an
+            // InvalidCastException over a void column for one. Name the queued SQL rather than the symptom.
+            if (watchesResultSets && e is not DbException)
+            {
+                var (surplus, _) = await surplusResultSetsAsync(reader, resultSets, token).ConfigureAwait(false);
+                if (surplus > 0)
+                {
+                    var refused = new QueuedSqlReturnedRowsException(queuedSqlThatCanReturnRows(), surplus, e);
+                    markAttributed(refused);
+                    throw refused;
+                }
+            }
+
             if (tryTransform(e, windowStart, windowEnd, out var transformed))
             {
                 throw transformed;
@@ -159,7 +181,104 @@ public class OperationPage
             throw;
         }
 
+        // marten#6502: the last advance found another result set, or the batch had no answers to read and the reader
+        // opened on one anyway: queued SQL returned rows, and every answer read after it was another statement's
+        if (watchesResultSets && (advanced ? advancedOntoMore : resultSets > 0))
+        {
+            var (surplus, _) = await surplusResultSetsAsync(reader, resultSets, token).ConfigureAwait(false);
+            var refused = new QueuedSqlReturnedRowsException(queuedSqlThatCanReturnRows(), Math.Max(surplus, 1));
+            markAttributed(refused);
+            throw refused;
+        }
+
         await assertRecordsAffectedAsync(reader, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     marten#6502: whether SQL queued with <c>QueueSqlCommand</c> comes before an operation whose answer is
+    ///     read. Queued SQL is a <see cref="NoDataReturnedCall" />, so the walk never steps over a result set of its
+    ///     own: one it does return is read by the next operation that has an answer, and every answer after that
+    ///     moves by one. Queued SQL after the last such operation can return rows harmlessly, as it always could.
+    /// </summary>
+    private bool hasQueuedSqlBeforeAnAnswer()
+    {
+        var lastAnswer = lastAnsweringOperation();
+        for (var i = 0; i < lastAnswer; i++)
+        {
+            if (_operations[i] is Weasel.Storage.QueuedSqlOperation) return true;
+        }
+
+        return false;
+    }
+
+    private int lastAnsweringOperation()
+    {
+        for (var i = _operations.Count - 1; i >= 0; i--)
+        {
+            if (_operations[i] is not NoDataReturnedCall) return i;
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    ///     marten#6502: read the rest of the reader and compare every result set it held with the operations that
+    ///     declare one. Best effort: a reader that will not advance reports what it counted so far.
+    /// </summary>
+    private async Task<(int Surplus, int ResultSets)> surplusResultSetsAsync(DbDataReader reader, int resultSets,
+        CancellationToken token)
+    {
+        try
+        {
+            while (await reader.NextResultAsync(token).ConfigureAwait(false))
+            {
+                resultSets++;
+            }
+        }
+        catch (Exception)
+        {
+            // The count so far is all there is
+        }
+
+        var declared = 0;
+        foreach (var operation in _operations)
+        {
+            if (operation is not NoDataReturnedCall) declared++;
+        }
+
+        return (resultSets - declared, resultSets);
+    }
+
+    /// <summary>
+    ///     marten#6502: the queued SQL ahead of the last answer, narrowed to the statements PostgreSQL reported as a
+    ///     SELECT (or FETCH) or that carry a RETURNING clause when any do. Npgsql reports no more than the kind of
+    ///     statement, so a statement of another kind that returns rows (SHOW, EXPLAIN) is named with the rest.
+    /// </summary>
+    private IReadOnlyList<string> queuedSqlThatCanReturnRows()
+    {
+        var lastAnswer = lastAnsweringOperation();
+        var all = new List<string>();
+        var likely = new List<string>();
+
+        for (var i = 0; i < lastAnswer; i++)
+        {
+            if (_operations[i] is not Weasel.Storage.QueuedSqlOperation queued) continue;
+
+            all.Add(queued.CommandText);
+
+            var statementType = _completionIsReadable && _compiled != null && i < _lastStatements.Count &&
+                                _lastStatements[i] < _compiled.BatchCommands.Count
+                ? _compiled.BatchCommands[_lastStatements[i]].StatementType
+                : StatementType.Unknown;
+
+            if (statementType is StatementType.Select or StatementType.Fetch ||
+                queued.CommandText.Contains("returning", StringComparison.OrdinalIgnoreCase))
+            {
+                likely.Add(queued.CommandText);
+            }
+        }
+
+        return likely.Count > 0 ? likely : all;
     }
 
     /// <summary>

@@ -124,17 +124,11 @@ public class guid_optimistic_concurrency_compliance
  * explicit forwarders added to IDocumentStore in this change -- without them the suite calls the
  * contract's throwing defaults on tenancy that is entirely correct.
  */
+// marten#6477: each_tenant_view_keeps_its_own_identity_map ran as a known gap until JasperFx 3.41.0 split it (Q14):
+// it now stores the same instance again, and a separate fact accepts Marten's refusal of a second instance.
 [Collection(DocumentComplianceCollection.Name)]
 public class document_conjoined_tenancy_compliance
-    : DocumentConjoinedTenancyCompliance<MartenDocumentComplianceFixture>
-{
-    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
-    public override async System.Threading.Tasks.ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.DocumentTenantViews);
-    }
-}
+    : DocumentConjoinedTenancyCompliance<MartenDocumentComplianceFixture>;
 
 /*
  * #5543 (jasperfx#870/#927). The tenth suite, 32 facts, and the first cross-store coverage of the

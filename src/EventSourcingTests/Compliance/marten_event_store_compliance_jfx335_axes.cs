@@ -156,6 +156,8 @@ public class partitioned_fetch_latest_compliance
     }
 }
 
+// marten#6501: the subscription-timeout fact waits for the shard by ComplianceShardNames.RunsAs since JasperFx 3.41.0
+// (jasperfx#1553), so it finds the per-tenant shard here and runs like the rest.
 public class partitioned_subscription_compliance
     : SubscriptionCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
 
