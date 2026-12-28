@@ -38,6 +38,17 @@ internal class ExistsCollectionFilter: ISqlFragment, IReversibleWhereFragment
         _elementSource = elementSource;
     }
 
+    /// <summary>
+    ///     Tests <paramref name="inner" /> against each element of the collection: a correlated EXISTS, or the
+    ///     sub-query strategy for a member that has no element source.
+    /// </summary>
+    public static ISqlFragment ForElementsOf(ICollectionMember member, ISqlFragment inner)
+    {
+        return member is IExistsElementSource { ExplodedElementSource: { } elementSource }
+            ? new ExistsCollectionFilter(member, inner, elementSource)
+            : new SubQueryFilter(member, inner);
+    }
+
     public ICollectionMember Member { get; }
     public ISqlFragment Inner { get; }
 

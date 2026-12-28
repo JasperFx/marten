@@ -1,6 +1,7 @@
 #nullable enable
 using System.Collections.Generic;
 using System.Linq.Expressions;
+using System.Reflection;
 using JasperFx.Core.Reflection;
 using Marten.Linq.Members;
 using Marten.Linq.Parsing;
@@ -18,9 +19,13 @@ public class MemberComparisonFilter: ComparisonFilter, ICollectionAware
 
     public IQueryableMember Member { get; }
 
+    // The result of ToUpper(), ToLower() or Trim() is not in the JSON, so only SQL can compare it
+    private bool comparesStoredValue =>
+        Right is CommandParameter && Member is not StringMember { Member: MethodInfo };
+
     public bool CanReduceInChildCollection()
     {
-        return Op == "=" && Right is CommandParameter;
+        return Op == "=" && comparesStoredValue && !Member.IsBehindPosition();
     }
 
     public ICollectionAwareFilter BuildFragment(ICollectionMember member, ISerializer serializer)
@@ -35,7 +40,7 @@ public class MemberComparisonFilter: ComparisonFilter, ICollectionAware
 
     public bool SupportsContainment()
     {
-        return Op == "=" && Right is CommandParameter;
+        return CanReduceInChildCollection();
     }
 
     public void PlaceIntoContainmentFilter(ContainmentWhereFilter filter)
@@ -45,7 +50,7 @@ public class MemberComparisonFilter: ComparisonFilter, ICollectionAware
 
     public bool CanBeJsonPathFilter()
     {
-        return Right is CommandParameter;
+        return comparesStoredValue;
     }
 
     public void BuildJsonPathFilter(ICommandBuilder builder, Dictionary<string, object> parameters)

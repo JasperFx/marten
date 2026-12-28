@@ -465,6 +465,20 @@ public static class LinqInternalExtensions
                 : x.JsonPathSegment.Replace("[*]", ""));
     }
 
+    internal static bool IsPosition(this IQueryableMember member)
+    {
+        return member is QueryableMember { Member: ArrayIndexMember };
+    }
+
+    /// <summary>
+    ///     Whether this member is the element at a position, Children[1], or is reached through one. JSONB
+    ///     containment matches an element wherever it is in its array, so its payload cannot say the position.
+    /// </summary>
+    internal static bool IsBehindPosition(this IQueryableMember member)
+    {
+        return member.IsPosition() || member.Ancestors.Any(IsPosition);
+    }
+
     public static string WriteJsonPath(this IQueryableMember member)
     {
         // I judged it unnecessary to use a StringBuilder

@@ -122,8 +122,8 @@ against a child collection, in this order:
 | Aggregates in predicates, e.g. `x.Lines.Sum(l => l.Number) > 100` (also `Min`/`Max`/`Average`, and parameterless overloads on scalar collections) | Correlated scalar subquery: `(SELECT COALESCE(SUM(...), 0) FROM ... ) > :arg`. `Sum()` over an empty collection is 0 like LINQ-to-objects; `Min`/`Max`/`Average` over an empty collection simply fail the comparison (C# would throw) | No |
 | `Count(predicate)`, e.g. `x.Lines.Count(l => l.IsActive) > 2` | JSONPath: `jsonb_array_length(jsonb_path_query_array(d.data, '$.Lines[*] ? (...)', :params))`. The same expression is available inside a `Select()` projection — see [Counting a Child Collection](/documents/querying/linq/projections#counting-a-child-collection) | No |
 | `All(predicate)` for any jsonpath-capable predicate | `NOT jsonb_path_exists(d.data, '$.Lines[*] ? (!(...))')` — vacuously true on empty collections, and elements with null/missing members fail string predicates just like in LINQ-to-objects | No |
-| Indexing into a collection, e.g. `x.Lines[0].Name == "x"`, `x.Lines.ElementAt(1).Number > 5` | Plain JSON path navigation: `data -> 'Lines' -> 0 ->> 'Name'`. Out-of-range indexes yield SQL NULL and simply don't match | Via computed/duplicated indexes only |
-| Anything else (member-to-member comparisons, `DateTime` values) | Correlated `EXISTS (SELECT 1 FROM ...)` over the exploded elements | No |
+| Indexing into a collection, e.g. `x.Lines[0].Name == "x"`, `x.Lines.ElementAt(1).Number > 5` | Plain JSON path navigation: `data -> 'Lines' -> 0 ->> 'Name'`. Out-of-range indexes yield SQL NULL and simply don't match. A `Contains()` behind the index is containment from that element: `d.data -> 'Lines' -> 0 @> '{"Tags":["x"]}'` | Via computed/duplicated indexes only |
+| Anything else (member-to-member comparisons, `DateTime` values, `ToUpper()`/`ToLower()` comparisons, a negated `Contains()` or one behind an index inside `Any()`) | Correlated `EXISTS (SELECT 1 FROM ...)` over the exploded elements | No |
 
 A couple of practical notes:
 

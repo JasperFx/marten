@@ -274,12 +274,7 @@ internal class JsonPathExistsFilter: ISqlFragment, ICollectionAwareFilter, IComp
         // where this fragment renders correctly against the exploded element.
         if (IsNot || _negatePredicate)
         {
-            if (ancestorCollection is IExistsElementSource { ExplodedElementSource: not null } source)
-            {
-                return new ExistsCollectionFilter(ancestorCollection, this, source.ExplodedElementSource!);
-            }
-
-            return new SubQueryFilter(ancestorCollection, this);
+            return ExistsCollectionFilter.ForElementsOf(ancestorCollection, this);
         }
 
         // An existence test over a doubly-nested collection flattens cleanly:

@@ -213,7 +213,7 @@ public class ChildCollectionMember: QueryableMember, ICollectionMember, IQueryab
             case MemberComparisonFilter { Right: CommandParameter } comparison:
                 return CompoundWhereFragment.Or(new IsNullFilter(comparison.Member),
                     new ComparisonFilter(comparison.Member, comparison.Right,
-                        ComparisonFilter.OppositeOperators[comparison.Op]));
+                        ComparisonFilter.NotOperators[comparison.Op]));
 
             case IsNullFilter isNull:
                 return new IsNotNullFilter(isNull.Member);

@@ -1,0 +1,220 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Linq.Expressions;
+using System.Threading.Tasks;
+using Marten;
+using Marten.Linq;
+using Marten.Testing.Harness;
+using Shouldly;
+
+namespace LinqTests.ChildCollections;
+
+public class PositionedChild
+{
+    public string Name { get; set; } = "";
+    public List<string> Words { get; set; } = new();
+    public List<int> Numbers { get; set; } = new();
+    public DateTimeOffset Date { get; set; }
+    public List<PositionedChild> Kids { get; set; } = new();
+    public Dictionary<string, string> Tags { get; set; } = new();
+}
+
+public class PositionedDoc
+{
+    public Guid Id { get; set; }
+    public List<PositionedChild> Children { get; set; } = new();
+}
+
+public class PositionedDocsByWord: ICompiledListQuery<PositionedDoc>
+{
+    public string Word { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<PositionedDoc>, IEnumerable<PositionedDoc>>> QueryIs() =>
+        q => q.Where(x => x.Children[1].Words.Contains(Word));
+}
+
+public class PositionedDocsWithoutWord: ICompiledListQuery<PositionedDoc>
+{
+    public string Word { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<PositionedDoc>, IEnumerable<PositionedDoc>>> QueryIs() =>
+        q => q.Where(x => x.Children.Any(c => !c.Words.Contains(Word)));
+}
+
+public class PositionedDocsByDate: ICompiledListQuery<PositionedDoc>
+{
+    public DateTimeOffset Date { get; set; }
+
+    public Expression<Func<IMartenQueryable<PositionedDoc>, IEnumerable<PositionedDoc>>> QueryIs() =>
+        q => q.Where(x => x.Children.All(c => c.Date >= Date));
+}
+
+public class PositionedDocsByKid: ICompiledListQuery<PositionedDoc>
+{
+    public string Kid { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<PositionedDoc>, IEnumerable<PositionedDoc>>> QueryIs() =>
+        q => q.Where(x => x.Children.Any(c => c.Kids[0].Name == Kid));
+}
+
+/// <summary>
+///     Runs each filter in the database and in memory over the same documents: these shapes used to return the
+///     wrong documents without an error.
+/// </summary>
+public class child_collection_filters_against_linq_to_objects: IntegrationContext
+{
+    private static readonly DateTimeOffset _day = new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero);
+    private readonly Random _random = new(20261228);
+    private PositionedDoc[] _docs = [];
+
+    public child_collection_filters_against_linq_to_objects(DefaultStoreFixture fixture): base(fixture)
+    {
+    }
+
+    protected override IEnumerable<Type> ClearedBeforeEachTest => [typeof(PositionedDoc)];
+
+    // Every position a filter below reads exists, so that LINQ to Objects can run the same expression
+    private PositionedChild child(int depth) => new()
+    {
+        Name = letter(),
+        Words = [letter(), letter()],
+        Numbers = [_random.Next(5), _random.Next(5)],
+        Date = _day.AddDays(_random.Next(-1, 2)),
+        Tags = { [letter()] = letter() },
+        Kids = depth == 0 ? [] : [child(depth - 1), child(depth - 1)]
+    };
+
+    private string letter() => ((char)('a' + _random.Next(5))).ToString();
+
+    private async Task storeAsync()
+    {
+        _docs = Enumerable.Range(0, 200)
+            .Select(_ => new PositionedDoc { Id = Guid.NewGuid(), Children = [child(2), child(2)] }).ToArray();
+        theSession.Store(_docs);
+        await theSession.SaveChangesAsync();
+    }
+
+    private async Task shouldMatchLinqToObjectsAsync(params Expression<Func<PositionedDoc, bool>>[] filters)
+    {
+        await storeAsync();
+
+        var wrong = new List<string>();
+        foreach (var filter in filters)
+        {
+            var expected = _docs.Where(filter.Compile()).Select(x => x.Id).ToHashSet();
+            expected.Count.ShouldBeInRange(1, _docs.Length - 1, filter.ToString());
+
+            try
+            {
+                var actual = await theSession.Query<PositionedDoc>().Where(filter).Select(x => x.Id).ToListAsync();
+                if (!expected.SetEquals(actual))
+                {
+                    wrong.Add($"{filter}: {actual.Count} documents instead of {expected.Count}");
+                }
+            }
+            catch (Exception e)
+            {
+                wrong.Add($"{filter}: {e.GetType().Name} {e.Message}");
+            }
+        }
+
+        wrong.ShouldBeEmpty();
+    }
+
+    // Containment matches an element wherever it is in its array, so it cannot say the position
+    [Fact]
+    public Task a_collection_behind_a_position() => shouldMatchLinqToObjectsAsync(
+        x => x.Children[1].Words.Contains("a"),
+        x => !x.Children[1].Words.Contains("a"),
+        x => x.Children[1].Words.Any(w => w == "a"),
+        x => x.Children.ElementAt(1).Words.Contains("a"),
+        x => x.Children[1].Numbers.Contains(3),
+        x => x.Children[1].Kids[0].Words.Contains("a"),
+        x => x.Children[1].Kids.Any(k => k.Words.Contains("a")),
+        x => x.Children[1].Kids.Any(k => k.Name == "a" && k.Words.Contains("b")),
+        x => x.Children[1].Tags.Contains(new KeyValuePair<string, string>("a", "b")),
+        x => x.Children[0].Words.Contains("a") && x.Children[1].Words.Contains("b"));
+
+    [Fact]
+    public Task a_position_inside_any() => shouldMatchLinqToObjectsAsync(
+        x => x.Children.Any(c => c.Kids[0].Name == "a"),
+        x => !x.Children.Any(c => c.Kids[0].Name == "a"),
+        x => x.Children.Any(c => c.Words[0] == "a"),
+        x => x.Children.Any(c => c.Numbers[1] == 3),
+        x => x.Children.Any(c => c.Name == "a" && c.Kids[0].Name == "b"),
+        x => x.Children.Any(c => c.Name == "a" || c.Words[1] == "b"),
+        x => x.Children.Any(c => c.Kids[0].Words.Contains("a")),
+        x => x.Children.Any(c => c.Name == "a" && c.Kids[0].Words.Contains("b")),
+        x => x.Children.Any(c => c.Name == "a" || c.Kids[0].Words.Contains("b")),
+        x => x.Children.Any(c => c.Kids[0].Kids.Any(k => k.Name == "a")),
+        x => x.Children.Any(c => c.Kids.Any(k => k.Kids[1].Name == "a")),
+        x => x.Children.Any(c => c.Kids.Any(k => k.Kids[1].Words.Contains("a"))),
+        x => x.Children[1].Kids.Any(k => k.Kids[0].Words.Contains("a")),
+        x => x.Children.Count(c => c.Kids[0].Name == "a") == 1,
+        x => x.Children.All(c => c.Kids[0].Name != "a"));
+
+    [Fact]
+    public Task a_negated_contains_inside_any() => shouldMatchLinqToObjectsAsync(
+        x => x.Children.Any(c => !c.Words.Contains("a")),
+        x => !x.Children.Any(c => !c.Words.Contains("a")),
+        x => x.Children.Any(c => c.Name == "a" && !c.Words.Contains("b")),
+        x => x.Children.Any(c => c.Name == "a" || !c.Words.Contains("b")),
+        x => x.Children.Any(c => !c.Kids[0].Words.Contains("a")),
+        x => x.Children.Any(c => c.Kids.Any(k => k.Name == "a" && !k.Words.Contains("b"))),
+        x => x.Children.Any(c => !c.Words.Any(w => w == "a")),
+        x => x.Children.Any(c => !c.Kids.Any(k => k.Name == "a")));
+
+    [Fact]
+    public Task a_changed_case_inside_any_and_all() => shouldMatchLinqToObjectsAsync(
+        x => x.Children.Any(c => c.Name.ToUpper() == "A"),
+        x => x.Children.Any(c => c.Name.ToUpper() == "A" && c.Numbers.Contains(3)),
+        x => x.Children.Any(c => c.Words[0].ToUpper() == "A"),
+        x => x.Children.Any(c => c.Kids[0].Name.ToUpper() == "A"),
+        x => x.Children.All(c => c.Name.ToUpper() == "A"),
+        x => x.Children.All(c => c.Name.ToUpper() != "A"),
+        x => x.Children.All(c => c.Words[0].ToUpper() != "A"));
+
+    [Fact]
+    public Task all_over_dates() => shouldMatchLinqToObjectsAsync(
+        x => x.Children.All(c => c.Date == _day),
+        x => x.Children.All(c => c.Date != _day),
+        x => x.Children.All(c => c.Date > _day),
+        x => x.Children.All(c => c.Date >= _day),
+        x => x.Children.All(c => c.Date < _day),
+        x => x.Children.All(c => c.Date <= _day),
+        x => !x.Children.All(c => c.Date <= _day));
+
+    [Fact]
+    public async Task a_whole_element_behind_a_position()
+    {
+        await storeAsync();
+        var kid = _docs[3].Children[1].Kids[0];
+
+        var found = await theSession.Query<PositionedDoc>().Where(x => x.Children[1].Kids.Contains(kid)).ToListAsync();
+
+        found.ShouldHaveSingleItem().Id.ShouldBe(_docs[3].Id);
+    }
+
+    [Fact]
+    public async Task compiled_queries_bind_each_value()
+    {
+        await storeAsync();
+
+        await bindsAsync(new PositionedDocsByWord { Word = "a" }, x => x.Children[1].Words.Contains("a"));
+        await bindsAsync(new PositionedDocsByWord { Word = "b" }, x => x.Children[1].Words.Contains("b"));
+        await bindsAsync(new PositionedDocsWithoutWord { Word = "a" }, x => x.Children.Any(c => !c.Words.Contains("a")));
+        await bindsAsync(new PositionedDocsWithoutWord { Word = "b" }, x => x.Children.Any(c => !c.Words.Contains("b")));
+        await bindsAsync(new PositionedDocsByKid { Kid = "a" }, x => x.Children.Any(c => c.Kids[0].Name == "a"));
+        await bindsAsync(new PositionedDocsByKid { Kid = "b" }, x => x.Children.Any(c => c.Kids[0].Name == "b"));
+        await bindsAsync(new PositionedDocsByDate { Date = _day }, x => x.Children.All(c => c.Date >= _day));
+        await bindsAsync(new PositionedDocsByDate { Date = _day.AddDays(1) },
+            x => x.Children.All(c => c.Date >= _day.AddDays(1)));
+    }
+
+    private async Task bindsAsync(ICompiledListQuery<PositionedDoc> query, Func<PositionedDoc, bool> expected)
+    {
+        var found = await theSession.QueryAsync(query);
+        found.Select(x => x.Id).ShouldBe(_docs.Where(expected).Select(x => x.Id), ignoreOrder: true);
+    }
+}
