@@ -116,14 +116,15 @@ against a child collection, in this order:
 | Equalities combined with `&&`, e.g. `x.Lines.Any(l => l.Name == "a" && l.Number == 2)` | JSONB containment: `data -> 'Lines' @> '[{"Name":"a","Number":2}]'` | Yes |
 | Equalities combined with `\|\|`, e.g. `x.Lines.Any(l => l.Name == "a" \|\| l.Name == "b")` | OR of containment filters (`BitmapOr` over the index) | Yes |
 | `Contains()` of a whole element, e.g. `x.Lines.Contains(line)` | JSONB containment: `d.data @> '{"Lines":[{...serialized element...}]}'`. Note: matches elements *containing* every serialized member of the argument, so documents written with extra/evolved properties still match | Yes, including whole-document `GinIndexJsonData()` indexes |
-| Other comparisons (`>`, `<`, `>=`, `<=`, `!=`) and mixes, e.g. `x.Lines.Any(l => l.Name == "a" && l.Number > 5)` | JSONPath: `jsonb_path_exists(d.data, '$.Lines[*] ? (@.Name == $val1 && @.Number > $val2)', :params)` | No, but a single scan with a cheap per-row predicate |
+| Other comparisons (`>`, `<`, `>=`, `<=`, `!=`), an inner collection that is empty or not (`x.Lines.Any(l => l.Tags.Any())`), and mixes, e.g. `x.Lines.Any(l => l.Name == "a" && l.Number > 5)` | JSONPath: `jsonb_path_exists(d.data, '$.Lines[*] ? (@.Name == $val1 && @.Number > $val2)', :params)` | No, but a single scan with a cheap per-row predicate |
 | Case-sensitive `StartsWith()` | JSONPath `starts with $var` — fully parameterized, works in compiled queries | No |
 | `Contains()`/`EndsWith()` on strings and case-insensitive comparisons | JSONPath `like_regex` with the (escaped) search text embedded in the SQL. **Not usable in compiled queries** — the value cannot be re-bound, and Marten fails loudly if you try | No |
 | Aggregates in predicates, e.g. `x.Lines.Sum(l => l.Number) > 100` (also `Min`/`Max`/`Average`, and parameterless overloads on scalar collections) | Correlated scalar subquery: `(SELECT COALESCE(SUM(...), 0) FROM ... ) > :arg`. `Sum()` over an empty collection is 0 like LINQ-to-objects; `Min`/`Max`/`Average` over an empty collection simply fail the comparison (C# would throw) | No |
 | `Count(predicate)`, e.g. `x.Lines.Count(l => l.IsActive) > 2` | JSONPath: `jsonb_array_length(jsonb_path_query_array(d.data, '$.Lines[*] ? (...)', :params))`. The same expression is available inside a `Select()` projection — see [Counting a Child Collection](/documents/querying/linq/projections#counting-a-child-collection) | No |
 | `All(predicate)` for any jsonpath-capable predicate | `NOT jsonb_path_exists(d.data, '$.Lines[*] ? (!(...))')` — vacuously true on empty collections, and elements with null/missing members fail string predicates just like in LINQ-to-objects | No |
-| Indexing into a collection, e.g. `x.Lines[0].Name == "x"`, `x.Lines.ElementAt(1).Number > 5` | Plain JSON path navigation: `data -> 'Lines' -> 0 ->> 'Name'`. Out-of-range indexes yield SQL NULL and simply don't match | Via computed/duplicated indexes only |
-| Anything else (member-to-member comparisons, `DateTime` values) | Correlated `EXISTS (SELECT 1 FROM ...)` over the exploded elements | No |
+| `All(predicate)` for any other predicate | `NOT EXISTS (SELECT 1 FROM ... WHERE (predicate) is not true)` over the exploded elements, with the same rules for empty collections and null members | No |
+| Indexing into a collection, e.g. `x.Lines[0].Name == "x"`, `x.Lines.ElementAt(1).Number > 5` | Plain JSON path navigation: `data -> 'Lines' -> 0 ->> 'Name'`. Out-of-range indexes yield SQL NULL and simply don't match. A `Contains()` behind the index is containment from that element: `d.data -> 'Lines' -> 0 @> '{"Tags":["x"]}'` | Via computed/duplicated indexes only |
+| Anything else (member-to-member comparisons, `DateTime` values, a member or element changed with `ToUpper()`, `ToLower()` or `Trim()`, a negated `Contains()` or one behind an index inside `Any()`, `Any()` over a duplicated array field or over the `Keys` or `Values` of a dictionary) | Correlated `EXISTS (SELECT 1 FROM ...)` over the exploded elements | No |
 
 A couple of practical notes:
 
@@ -260,6 +261,11 @@ work differently from LINQ to Objects:
 A dictionary member is stored as a JSON object. Marten translates `ContainsKey()`, `Keys` and `Values` with
 `Contains()` or `Any()`, `Any()` over the entries, `Count`, and the indexer, in `Where()` and in `OrderBy()`.
 `SelectMany()` can flatten the keys or the values.
+
+A string that the indexer reads can be changed and measured like any other string member,
+`x.Tags["color"].ToUpper() == "RED"` or `x.Tags["color"].Length > 3`. The members of a value that is an object, a list
+or another dictionary, `x.Parts["door"].Name`, have no translation: `Where()` and `OrderBy()` refuse them with a
+`BadLinqExpressionException`.
 
 A member declared as `IReadOnlyDictionary<TKey, TValue>` is translated the same way <Badge type="tip" text="10.7" />.
 Before 10.7 most of these operators threw for such a member, and the indexer matched no documents:
@@ -399,7 +405,7 @@ var users = session.Query<SuperUser>()
 
 ## IsEmpty {#isempty}
 
-Marten's `IsEmpty()` extension method, in the `Marten` namespace, matches documents whose collection is empty or `null`.
+Marten's `IsEmpty()` extension method, in the `Marten` namespace, matches documents whose collection is empty, `null`, or missing from the stored JSON.
 It works on child collections of objects and on value collections, and can be negated:
 
 ```cs

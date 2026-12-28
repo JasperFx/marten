@@ -18,7 +18,7 @@ internal class IsNotOneOf: IMethodCallParser
     public ISqlFragment Parse(IQueryableMemberCollection memberCollection, IReadOnlyStoreOptions options,
         MethodCallExpression expression)
     {
-        var queryableMember = memberCollection.MemberFor(expression);
+        var queryableMember = memberCollection.MemberFor(expression.Arguments[0]);
         var locator = queryableMember.TypedLocator;
         var values = expression.Arguments.Last().Value();
 

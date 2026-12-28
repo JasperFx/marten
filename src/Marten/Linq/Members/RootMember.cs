@@ -7,55 +7,6 @@ using Weasel.Postgresql;
 
 namespace Marten.Linq.Members;
 
-internal class WholeDataMember: IQueryableMember
-{
-    public WholeDataMember(Type sourceType)
-    {
-        MemberType = sourceType;
-    }
-
-    public IQueryableMember[] Ancestors { get; } = Array.Empty<IQueryableMember>();
-
-    public void Apply(ICommandBuilder builder)
-    {
-        builder.Append("data");
-    }
-
-    public string MemberName => string.Empty;
-
-    public string JsonPathSegment => string.Empty;
-    public string NullTestLocator => RawLocator;
-
-    public string SelectorForDuplication(string pgType)
-    {
-        throw new NotSupportedException();
-    }
-
-    public Type MemberType { get; }
-    public string TypedLocator => "data";
-    public string RawLocator => "data";
-    public string JSONBLocator { get; set; } = "data";
-
-    public string BuildOrderingExpression(Ordering ordering, CasingRule casingRule)
-    {
-        return "data";
-    }
-
-    Dictionary<string, object> IQueryableMember.FindOrPlaceChildDictionaryForContainment(
-        Dictionary<string, object> dict)
-    {
-        throw new NotSupportedException();
-    }
-
-    void IQueryableMember.PlaceValueInDictionaryForContainment(Dictionary<string, object> dict,
-        ConstantExpression constant)
-    {
-        throw new NotSupportedException();
-    }
-
-    string IQueryableMember.LocatorForIncludedDocumentId => throw new NotSupportedException();
-}
-
 internal class RootMember: IQueryableMember
 {
     public RootMember(Type sourceType)

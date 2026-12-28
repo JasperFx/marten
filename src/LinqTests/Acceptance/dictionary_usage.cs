@@ -48,7 +48,7 @@ public class dictionary_usage: IntegrationContext
 
 
         var results = await theSession.Query<Target>().Where(x => x.GuidDict.ContainsKey(guid)).ToListAsync();
-        results.All(r => r.GuidDict.ContainsKey(guid)).ShouldBeTrue();
+        results.Select(r => r.Id).ShouldBe([target.Id]);
     }
 
     [Fact]

@@ -338,10 +338,19 @@ internal class SelectParser: ExpressionVisitor
         }
 
         // #5949: x.Children[0].Name reads an element by position, which MemberFinder cannot follow. The chain is
-        // resolved whole, so its parts are not visited again.
-        if (node.HasElementIndex())
+        // resolved whole, so its parts are not visited again. What has no SQL, x.Lists["a"].Count, is read on the client,
+        // as x.Lists["a"] is.
+        if (node.HasIndexer())
         {
-            NewObject.Members[_currentField] = _members.MemberForIndexedChain(node);
+            try
+            {
+                NewObject.Members[_currentField] = _members.MemberForIndexedChain(node);
+            }
+            catch (BadLinqExpressionException)
+            {
+                throw new SelectProjectionNotSimpleException();
+            }
+
             _currentField = null;
             return null;
         }

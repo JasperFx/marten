@@ -68,7 +68,7 @@ internal class AnySubQueryParser: IMethodCallParser
             {
                 // Any(filter)
                 memberExpression = expression.Object ?? expression.Arguments[0];
-                member = (ICollectionMember)memberCollection.MemberFor(memberExpression);
+                member = memberCollection.CollectionFor<ICollectionMember>(memberExpression);
                 return member.NotEmpty;
             }
         }
@@ -83,7 +83,7 @@ internal class AnySubQueryParser: IMethodCallParser
 
         body ??= expression.Arguments.Last();
 
-        member = (ICollectionMember)memberCollection.MemberFor(memberExpression);
+        member = memberCollection.CollectionFor<ICollectionMember>(memberExpression);
         if (body is LambdaExpression l)
         {
             body = l.Body;

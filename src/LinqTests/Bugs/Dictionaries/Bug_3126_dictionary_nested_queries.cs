@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Marten;
-using Marten.Exceptions;
 using Marten.Testing.Harness;
 using Shouldly;
 namespace LinqTests.Bugs;
@@ -36,12 +35,9 @@ public partial class dictionary_regressions: IntegrationContext
 
         await theStore.BulkInsertDocumentsAsync([o, main]);
 
-        await Should.ThrowAsync<BadLinqExpressionException>(async () =>
-        {
-            await theSession.Query<DictObject>()
-                .Where(x => x.NestedObject.Values.Any(s => s.Id == id)).ToListAsync();
-        });
+        var results = await theSession.Query<DictObject>()
+            .Where(x => x.NestedObject.Values.Any(s => s.Id == id)).ToListAsync();
 
-
+        results.ShouldHaveSingleItem().Id.ShouldBe(main.Id);
     }
 }

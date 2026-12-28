@@ -67,7 +67,7 @@ public class all_exists_migration: OneOffConfigurationsContext
             .Where(x => x.Lines.All(l => l.ItemName == null))
             .ToCommand().CommandText;
         sql.ShouldContain("NOT(EXISTS (SELECT 1 FROM");
-        sql.ShouldContain("is not null");
+        sql.ShouldContain("is null) is not true");
         sql.ShouldNotContain("ctid");
 
         // vacuously true for the empty-Lines doc, like LINQ-to-objects
@@ -104,8 +104,7 @@ public class all_exists_migration: OneOffConfigurationsContext
         sql.ShouldContain("NOT(EXISTS (SELECT 1 FROM");
         sql.ShouldNotContain("ctid");
 
-        // a null At fails the comparison on both sides, and the null-safe failing
-        // predicate (is null OR >=) keeps that semantic in SQL
+        // a null At fails the comparison on both sides: in SQL it is unknown, which is not true
         await assertMatchesInMemory(
             x => x.Lines.All(l => l.At < pivot),
             x => x.Lines.All(l => l.At.HasValue && l.At < pivot));

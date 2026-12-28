@@ -8,6 +8,7 @@ using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using Marten.Internal.CompiledQueries;
 using Marten.Linq.Members;
+using Marten.Linq.Members.ValueCollections;
 using Marten.Linq.Parsing;
 using Npgsql;
 using NpgsqlTypes;
@@ -71,10 +72,13 @@ internal class JsonPathExistsFilter: ISqlFragment, ICollectionAwareFilter, IComp
         // ChildCollectionMember's segment is "Member[*]", but scalar value collections
         // write a bare "Member" — normalize so the filter always iterates elements
         // explicitly instead of leaning on lax-mode array unwrapping
-        _collectionPath = collection.WriteJsonPath();
-        if (!_collectionPath.EndsWith("[*]"))
+        var path = collection.WriteJsonPath();
+        _collectionPath = path.EndsWith("[*]") ? $".{path}" : $".{path}[*]";
+
+        // jsonpath reads a list that is null as one null element, which differs from any value
+        if (!negatePredicate && collectLeaves(predicate).Any(x => x is ElementComparisonFilter { Op: "!=" }))
         {
-            _collectionPath += "[*]";
+            _collectionPath = $" ? (@.{path}.type() == \"array\"){_collectionPath}";
         }
 
         _documentColumn = collection.Ancestors[0].RawLocator;
@@ -155,7 +159,7 @@ internal class JsonPathExistsFilter: ISqlFragment, ICollectionAwareFilter, IComp
 
         builder.Append("jsonb_path_exists(");
         builder.Append(_documentColumn);
-        builder.Append(", '$.");
+        builder.Append(", '$");
         builder.Append(_collectionPath);
         builder.Append(" ? (");
 
@@ -274,17 +278,12 @@ internal class JsonPathExistsFilter: ISqlFragment, ICollectionAwareFilter, IComp
         // where this fragment renders correctly against the exploded element.
         if (IsNot || _negatePredicate)
         {
-            if (ancestorCollection is IExistsElementSource { ExplodedElementSource: not null } source)
-            {
-                return new ExistsCollectionFilter(ancestorCollection, this, source.ExplodedElementSource!);
-            }
-
-            return new SubQueryFilter(ancestorCollection, this);
+            return ExistsCollectionFilter.ForElementsOf(ancestorCollection, this);
         }
 
         // An existence test over a doubly-nested collection flattens cleanly:
         // exists(middle.bottoms[*] ? pred) == '$.Middles[*].Bottoms[*] ? pred'
-        _collectionPath = ancestorCollection.WriteJsonPath() + "." + _collectionPath;
+        _collectionPath = "." + ancestorCollection.WriteJsonPath() + _collectionPath;
         _documentColumn = ancestorCollection.Ancestors[0].RawLocator;
         return this;
     }

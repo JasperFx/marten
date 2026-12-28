@@ -6,6 +6,7 @@ using Marten.Exceptions;
 using Marten.Linq.Parsing;
 using Marten.Linq.Parsing.Operators;
 using Marten.Util;
+using Weasel.Core;
 using Weasel.Postgresql;
 using Weasel.Postgresql.SqlGeneration;
 
@@ -13,6 +14,8 @@ namespace Marten.Linq.Members.ValueCollections;
 
 public class SimpleElementMember: IQueryableMember, IComparableMember
 {
+    private readonly Func<object, string>? _enumName;
+
     public SimpleElementMember(Type memberType, string pgType)
     {
         MemberType = memberType;
@@ -21,16 +24,26 @@ public class SimpleElementMember: IQueryableMember, IComparableMember
         MemberName = "Element";
     }
 
+    /// <param name="serializer">Asked for the name of an enum element that it stores as a string</param>
+    internal SimpleElementMember(Type memberType, string pgType, ISerializer serializer): this(memberType, pgType)
+    {
+        var elementType = Nullable.GetUnderlyingType(memberType) ?? memberType;
+        if (elementType.IsEnum && serializer.EnumStorage == EnumStorage.AsString)
+        {
+            _enumName = value => EnumMemberNames.Of(serializer, elementType, value);
+        }
+    }
+
     public string PgType { get; }
 
-    public ISqlFragment CreateComparison(string op, ConstantExpression constant)
+    public virtual ISqlFragment CreateComparison(string op, ConstantExpression constant)
     {
         if (constant.Value == null)
         {
             throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten cannot search for null values in collections");
         }
 
-        return new ElementComparisonFilter(constant.Value(), op);
+        return new ElementComparisonFilter(_enumName?.Invoke(constant.Value) ?? constant.Value(), op);
     }
 
     public string MemberName { get; }

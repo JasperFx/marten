@@ -1,15 +1,19 @@
 #nullable enable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Marten.Exceptions;
 using Marten.Internal;
 using Marten.Linq.Parsing;
 using Marten.Linq.SqlGeneration;
 using Marten.Linq.SqlGeneration.Filters;
+using Marten.Services;
 using Weasel.Postgresql.SqlGeneration;
 
 namespace Marten.Linq.Members.Dictionaries;
@@ -39,6 +43,8 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
 
     }
 
+    public ISerializer Serializer => _options.Serializer();
+
     public DictionaryCountMember Count { get; }
 
     public Type ValueType => typeof(TValue);
@@ -67,6 +73,55 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
     {
         var key = (TKey)keyValue;
         return new DictionaryItemMember<TKey, TValue>(this, key);
+    }
+
+    public string StoredKey(object key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+
+        var serializer = Serializer;
+
+        // Any(p => p.Key == SomeEnum.A) hands over the number of the enum member, or the name it is stored by
+        if (typeof(TKey).IsEnum && key is not string)
+        {
+            key = Enum.ToObject(typeof(TKey), key);
+        }
+
+        // p.Key == 1 hands over an int for a short key, and a strong typed id can arrive as the value it wraps
+        if (key is not TKey typed)
+        {
+            return key as string ?? EnumMemberNames.Decode(serializer.ToCleanJson(key));
+        }
+
+        var buffer = new ArrayBufferWriter<byte>();
+        if (serializer is SystemTextJsonSerializer { WriteOptions: var options })
+        {
+            // Through the key's converter, because a source-generated resolver may know no Dictionary of this key
+            var converter = (JsonConverter<TKey>)options.GetTypeInfo(typeof(TKey)).Converter;
+
+            using var writer = new Utf8JsonWriter(buffer);
+            writer.WriteStartObject();
+            converter.WriteAsPropertyName(writer, typed, options);
+            writer.WriteNullValue();
+            writer.WriteEndObject();
+        }
+        else
+        {
+            serializer.WriteToCleanJson(buffer, new Dictionary<TKey, bool> { [typed] = true });
+        }
+
+        // The last name, since Newtonsoft can be configured to write a $id first
+        var name = "";
+        var reader = new Utf8JsonReader(buffer.WrittenSpan);
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.PropertyName)
+            {
+                name = reader.GetString()!;
+            }
+        }
+
+        return name;
     }
 
     public override void PlaceValueInDictionaryForContainment(Dictionary<string, object> dict,
@@ -122,12 +177,13 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
 
         if (whereClause.Fragment is MemberComparisonFilter filter)
         {
-            if (filter.Member.MemberName == "Key" && filter.Op == "=" && filter.Right is CommandParameter p)
+            // Not by name: the value can be an object that has a Key or a Value of its own
+            if (filter.Member == _members.Key && filter.Op == "=" && filter.Right is CommandParameter p)
             {
-                return new DictionaryContainsKeyFilter(this, _options.Serializer(), p.Value);
+                return new DictionaryContainsKeyFilter(this, p.Value);
             }
 
-            if (filter.Member.MemberName == "Value" && filter.Op == "=" && filter.Right is CommandParameter p1)
+            if (filter.Member == _members.Value && filter.Op == "=" && filter.Right is CommandParameter p1)
             {
                 return new DictionaryValuesContainFilter(this, _options.Serializer(), p1.Value);
             }

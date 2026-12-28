@@ -99,7 +99,7 @@ internal class RegexIsMatchFilter: ISqlFragment, ICollectionAware, IInlinedJsonP
         throw new NotSupportedException();
     }
 
-    public bool CanBeJsonPathFilter() => true;
+    public bool CanBeJsonPathFilter() => !_member.IsComputedString();
 
     public void BuildJsonPathFilter(ICommandBuilder builder, Dictionary<string, object> parameters)
     {

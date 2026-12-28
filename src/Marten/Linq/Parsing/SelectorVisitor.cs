@@ -72,8 +72,8 @@ public class SelectorVisitor: ExpressionVisitor
             return null;
         }
 
-        // #5949: Select(x => x.List[1]) or Select(x => x.Values.ElementAt(1))
-        if (node.IsElementIndexer())
+        // #5949: Select(x => x.List[1]), Select(x => x.Values.ElementAt(1)) or Select(x => x.Dictionary["key"])
+        if (node.IsElementIndexer() || (node.IsDictionaryIndexer() && node.Type != typeof(object)))
         {
             ToScalar(node);
             return null;
@@ -121,25 +121,24 @@ public class SelectorVisitor: ExpressionVisitor
 
     public void ToScalar(Expression selectClauseSelector)
     {
-        // #5949: MemberFinder cannot follow an index, so x.Values[1] or x.Children[0].Name resolves the way the
-        // same chain does in a Where() comparison. Every other chain resolves exactly as before.
-        var member = selectClauseSelector.HasElementIndex()
-            ? _collection.MemberForIndexedChain(selectClauseSelector)
-            : _collection.MemberFor(selectClauseSelector);
+        var member = _collection.MemberFor(selectClauseSelector);
 
-        if (member.MemberType == typeof(string))
+        // A list of nullables is read as a list of the underlying type, see SelectClauseResolvers. The member of a
+        // property already has that type, the one of a value read by position or by key has not
+        var memberType = Nullable.GetUnderlyingType(member.MemberType) ?? member.MemberType;
+
+        if (memberType == typeof(string))
         {
             _statement.SelectClause =
                 new NewScalarStringSelectClause(member.RawLocator, _statement.SelectClause.FromObject);
         }
-        else if (member.MemberType.IsSimple() || member.MemberType == typeof(Guid) ||
-                 member.MemberType == typeof(decimal) ||
-                 member.MemberType == typeof(DateTimeOffset) || member.MemberType == typeof(DateTime) ||
-                 member.MemberType == typeof(DateOnly) || member.MemberType == typeof(TimeOnly))
+        else if (memberType.IsSimple() || memberType == typeof(Guid) || memberType == typeof(decimal) ||
+                 memberType == typeof(DateTimeOffset) || memberType == typeof(DateTime) ||
+                 memberType == typeof(DateOnly) || memberType == typeof(TimeOnly))
         {
             // DateOnly/TimeOnly read their native date/time TypedLocator here; the
             // DataSelectClause fallback would JSON-deserialize the raw ->> text and fail.
-            _statement.SelectClause = SelectClauseResolvers.NewScalar(member.MemberType, member,
+            _statement.SelectClause = SelectClauseResolvers.NewScalar(memberType, member,
                 _statement.SelectClause.FromObject);
         }
         else

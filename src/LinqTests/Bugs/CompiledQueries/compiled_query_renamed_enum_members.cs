@@ -115,6 +115,18 @@ public class compiled_query_renamed_enum_members: OneOffConfigurationsContext
             q => q.Where(x => x.Children.Any(c => c.Color != Color));
     }
 
+    public class WithAnyColor: ByColor
+    {
+        public override Expression<Func<IMartenQueryable<RepaintedDoc>, IEnumerable<RepaintedDoc>>> QueryIs() =>
+            q => q.Where(x => x.Colors.Any(c => c == Color));
+    }
+
+    public class WithAnyOtherColor: ByColor
+    {
+        public override Expression<Func<IMartenQueryable<RepaintedDoc>, IEnumerable<RepaintedDoc>>> QueryIs() =>
+            q => q.Where(x => x.Colors.Any(c => c != Color));
+    }
+
     public class WithChildWithColorInList: ByColor
     {
         public override Expression<Func<IMartenQueryable<RepaintedDoc>, IEnumerable<RepaintedDoc>>> QueryIs() =>
@@ -216,6 +228,8 @@ public class compiled_query_renamed_enum_members: OneOffConfigurationsContext
                          (new WithColorInList(), [paint]),
                          (new WithChildOfColor(), [paint]),
                          (new WithChildWithoutColor(), others),
+                         (new WithAnyColor(), [paint]),
+                         (new WithAnyOtherColor(), others),
                          (new WithChildWithColorInList(), [paint]),
                          (new WithOneChildOfColor(), [paint])
                      })

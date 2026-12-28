@@ -91,6 +91,12 @@ public static class LinqInternalExtensions
             return new RootMember(expression.Type);
         }
 
+        // #6504: MemberFinder drops an indexer, so x.Children[0].Tags came back as x.Children.Tags and matched nothing
+        if (collection is IQueryableMemberCollection queryable && expression.HasIndexer())
+        {
+            return queryable.MemberForIndexedChain(expression);
+        }
+
         var members = MemberFinder.Determine(expression);
         if (members.Length == 0)
         {
@@ -249,11 +255,20 @@ public static class LinqInternalExtensions
     }
 
     /// <summary>
-    ///     #5949: does the member chain <paramref name="expression" /> read a collection element by position,
-    ///     <c>x.Values[1]</c>, <c>x.Grid[1][0]</c> or <c>x.Children[0].Name</c>? MemberFinder cannot follow an
-    ///     index, so such a chain is resolved by <see cref="MemberForIndexedChain" /> instead.
+    ///     Is <paramref name="call" /> a read of a dictionary by its key, <c>x.Tags["a"]</c>?
     /// </summary>
-    internal static bool HasElementIndex(this Expression? expression)
+    internal static bool IsDictionaryIndexer(this MethodCallExpression call)
+    {
+        return call is { Method.Name: "get_Item", Object: not null } && call.Method.DeclaringType.IsDictionaryType();
+    }
+
+    /// <summary>
+    ///     #5949: does the member chain <paramref name="expression" /> read a collection element by position,
+    ///     <c>x.Values[1]</c>, <c>x.Grid[1][0]</c> or <c>x.Children[0].Name</c>, or a dictionary by its key,
+    ///     <c>x.Tags["a"].Length</c>? MemberFinder cannot follow an indexer, so such a chain is resolved by
+    ///     <see cref="MemberForIndexedChain" /> instead.
+    /// </summary>
+    internal static bool HasIndexer(this Expression? expression)
     {
         while (expression != null)
         {
@@ -262,7 +277,7 @@ public static class LinqInternalExtensions
                 case BinaryExpression { NodeType: ExpressionType.ArrayIndex }:
                     return true;
 
-                case MethodCallExpression call when call.IsElementIndexer():
+                case MethodCallExpression call when call.IsElementIndexer() || call.IsDictionaryIndexer():
                     return true;
 
                 case MethodCallExpression call:
@@ -290,7 +305,7 @@ public static class LinqInternalExtensions
     }
 
     /// <summary>
-    ///     #5949: resolve a member chain that reads collection elements by position. It goes through the same
+    ///     #5949: resolve a member chain that reads collection elements by position or by key. It goes through the same
     ///     SimpleExpression walk a Where() comparison has always used for <c>x.Values[1] == 3</c>, so an index
     ///     resolves to the same member wherever it appears.
     /// </summary>
@@ -306,6 +321,17 @@ public static class LinqInternalExtensions
         return simple.Member ??
                throw Marten.Exceptions.MartenErrorReference.BadLinq(
                    $"Marten cannot translate '{expression}' to a member of the document");
+    }
+
+    /// <summary>
+    ///     The member for a collection in the document. A collection inside a dictionary value, <c>x.Lists["a"]</c>, has none.
+    /// </summary>
+    internal static T CollectionFor<T>(this IQueryableMemberCollection collection, Expression expression)
+        where T : class, ICollectionMember
+    {
+        return collection.MemberFor(expression) as T ??
+               throw Marten.Exceptions.MartenErrorReference.BadLinq(
+                   $"Marten does not (yet) support searching the collection '{expression}'");
     }
 
     public static ISqlFragment ReduceToValue(this IQueryableMemberCollection collection, Expression expression)
@@ -444,29 +470,42 @@ public static class LinqInternalExtensions
     /// <param name="builder"></param>
     public static void WriteJsonPath(this IQueryableMember member, ICommandBuilder builder)
     {
-        foreach (var ancestor in member.Ancestors)
-        {
-            if (ancestor.JsonPathSegment.IsNotEmpty())
-            {
-                builder.Append(ancestor.JsonPathSegment);
-                builder.Append(".");
-            }
-        }
-
-        builder.Append(member.JsonPathSegment);
+        builder.Append(member.WriteJsonPath());
     }
 
+    /// <summary>
+    ///     The path from the document to this member as the text[] of PostgreSQL's #> operator, "Children", "0", "Tags"
+    /// </summary>
     public static IEnumerable<string> JsonPathSegments(this IQueryableMember member)
     {
-        foreach (var ancestor in member.Ancestors)
-        {
-            if (ancestor.JsonPathSegment.IsNotEmpty())
-            {
-                yield return ancestor.JsonPathSegment;
-            }
-        }
+        return member.Ancestors.Append(member)
+            .Where(x => x.JsonPathSegment.IsNotEmpty())
+            .Select(x => x is QueryableMember { Member: ArrayIndexMember position }
+                ? position.Index.ToString()
+                : x.JsonPathSegment.Replace("[*]", ""));
+    }
 
-        yield return member.JsonPathSegment;
+    internal static bool IsPosition(this IQueryableMember member)
+    {
+        return member is QueryableMember { Member: ArrayIndexMember };
+    }
+
+    /// <summary>
+    ///     Whether this member is the element at a position, Children[1], or is reached through one. JSONB
+    ///     containment matches an element wherever it is in its array, so its payload cannot say the position.
+    /// </summary>
+    internal static bool IsBehindPosition(this IQueryableMember member)
+    {
+        return member.IsPosition() || member.Ancestors.Any(IsPosition);
+    }
+
+    /// <summary>
+    ///     Whether this is the result of ToUpper(), ToLower() or Trim(). It is not in the JSON, so neither containment
+    ///     nor a jsonpath can compare it, only SQL.
+    /// </summary>
+    internal static bool IsComputedString(this IQueryableMember member)
+    {
+        return member is StringMember { Member: MethodInfo };
     }
 
     public static string WriteJsonPath(this IQueryableMember member)
@@ -477,13 +516,20 @@ public static class LinqInternalExtensions
         {
             if (ancestor.JsonPathSegment.IsNotEmpty())
             {
-                jsonPath += ancestor.JsonPathSegment;
+                jsonPath = appendSegment(jsonPath, ancestor);
                 jsonPath += ".";
             }
         }
 
-        jsonPath += member.JsonPathSegment;
-        return jsonPath;
+        return appendSegment(jsonPath, member);
+    }
+
+    // The element at a position replaces the wildcard of its collection: "Children[*]." becomes "Children[0]"
+    private static string appendSegment(string jsonPath, IQueryableMember member)
+    {
+        return member is QueryableMember { Member: ArrayIndexMember position }
+            ? $"{jsonPath.TrimEnd('.').Replace("[*]", "")}[{position.Index}]"
+            : jsonPath + member.JsonPathSegment;
     }
 
     public static string AddJsonPathParameter(this IDictionary<string, object> dict, object value)

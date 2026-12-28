@@ -4,10 +4,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
-using Marten.Exceptions;
 using Marten.Internal.CompiledQueries;
 using Marten.Linq.Members;
-using Marten.Linq.Members.Dictionaries;
+using Marten.Linq.Parsing;
 using Npgsql;
 using NpgsqlTypes;
 using Weasel.Postgresql;
@@ -25,6 +24,7 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
 {
     private string _locator;
     private readonly ISerializer _serializer;
+    private readonly bool _isBehindPosition;
     private Dictionary<string, object> _data = new();
     private readonly List<DictionaryValueUsage> _usages = new();
 
@@ -35,22 +35,23 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
 
     public ContainmentWhereFilter(IQueryableMember member, ConstantExpression constant, ISerializer serializer)
     {
-        _locator = member.Ancestors[0].RawLocator;
+        // From the document, or from the last array position on the way: the payload cannot say a position
+        var anchor = Math.Max(0, Array.FindLastIndex(member.Ancestors, x => x.IsPosition()));
+
+        _locator = member.Ancestors[anchor].RawLocator;
         _serializer = serializer;
+        _isBehindPosition = member.IsBehindPosition();
 
         _usages.Add(new DictionaryValueUsage(constant.Value));
 
-        PlaceMemberValue(member, constant);
+        placeMemberValue(member, constant, anchor + 1);
     }
 
     public ContainmentWhereFilter(ICollectionMember collection, ISerializer serializer)
     {
-        if (collection is DictionaryValuesMember)
-            throw Marten.Exceptions.MartenErrorReference.BadLinq(
-                "Marten cannot (yet) support sub query filters against Dictionary<,>.Values. You will have to revert to using MatchesSql()");
-
         _locator = collection.JSONBLocator;
         _serializer = serializer;
+        _isBehindPosition = collection.IsBehindPosition();
         CollectionMember = collection;
     }
 
@@ -70,7 +71,10 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
     /// </remarks>
     public ISqlFragment MoveUnder(ICollectionMember ancestorCollection)
     {
-        assertCanCarryContainment(ancestorCollection);
+        if (!canNest)
+        {
+            return ExistsCollectionFilter.ForElementsOf(ancestorCollection, this);
+        }
 
         // One level only: CompileFragment runs at every enclosing Any(), so a filter nested
         // n deep is moved up n times rather than walking the ancestors here. Walking them
@@ -87,19 +91,11 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
     }
 
     /// <summary>
-    ///     A dictionary has no JSON key standing for "some value", so there is no containment payload
-    ///     that reaches through one. The same refusal the constructor already makes for a
-    ///     <c>Dictionary&lt;,&gt;.Values</c> sub-query, made here for anything moved under one.
+    ///     Whether the payload can be nested in the one of an enclosing collection. Not behind an array position,
+    ///     which the payload would lose, nor negated: "no element contains it" is stronger than "an element does
+    ///     not contain it".
     /// </summary>
-    private static void assertCanCarryContainment(ICollectionMember ancestorCollection)
-    {
-        if (ancestorCollection is DictionaryValuesMember or IDictionaryMember ||
-            ancestorCollection.Ancestors.Any(x => x is DictionaryValuesMember or IDictionaryMember))
-        {
-            throw Marten.Exceptions.MartenErrorReference.BadLinq(
-                "Marten cannot (yet) support a sub query filter nested inside a dictionary member. You may need to resort to MatchesSql(), and using the PostgreSQL '#>' JSONPath operator. See https://www.postgresql.org/docs/current/functions-json.html");
-        }
-    }
+    private bool canNest => !_isBehindPosition && !IsNot;
 
     /// <summary>
     ///     This filter's payload expressed relative to one element of the collection it is anchored
@@ -136,7 +132,7 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
 
     bool ICollectionAware.CanReduceInChildCollection()
     {
-        return true;
+        return canNest;
     }
 
     ICollectionAwareFilter ICollectionAware.BuildFragment(ICollectionMember member, ISerializer serializer)
@@ -153,7 +149,7 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
 
     bool ICollectionAware.SupportsContainment()
     {
-        return true;
+        return canNest;
     }
 
     void ICollectionAware.PlaceIntoContainmentFilter(ContainmentWhereFilter filter)
@@ -241,10 +237,15 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
 
     public void PlaceMemberValue(IQueryableMember member, ConstantExpression constant)
     {
+        placeMemberValue(member, constant, 1);
+    }
+
+    private void placeMemberValue(IQueryableMember member, ConstantExpression constant, int firstAncestor)
+    {
         _usages.Add(new DictionaryValueUsage(constant.Value!));
 
         var dict = _data;
-        for (var i = 1; i < member.Ancestors.Length; i++)
+        for (var i = firstAncestor; i < member.Ancestors.Length; i++)
         {
             dict = member.Ancestors[i].FindOrPlaceChildDictionaryForContainment(dict);
         }

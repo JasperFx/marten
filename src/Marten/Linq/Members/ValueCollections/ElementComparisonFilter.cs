@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using JasperFx.Core.Reflection;
-using Marten.Exceptions;
 using Marten.Linq.Parsing;
 using Marten.Linq.SqlGeneration.Filters;
 using Weasel.Postgresql;
@@ -28,9 +27,9 @@ internal class ElementComparisonFilter: ISqlFragment, ICollectionAware
 
     bool ICollectionAware.CanReduceInChildCollection()
     {
-        // Only = and != can become containment filters; other operators flow on
-        // to the jsonpath strategy instead of BuildFragment() blowing up
-        if (Op != "=" && Op != "!=") return false;
+        // Containment says that some element equals the value, and negated that none does. The other operators, != among
+        // them, flow on to the jsonpath strategy
+        if (Op != "=") return false;
         if (Value == null) return false;
         if (Value.GetType().IsDateTime()) return false;
         if (Value is DateTimeOffset || Value is DateTimeOffset?) return false;
@@ -39,13 +38,7 @@ internal class ElementComparisonFilter: ISqlFragment, ICollectionAware
 
     ICollectionAwareFilter ICollectionAware.BuildFragment(ICollectionMember member, ISerializer serializer)
     {
-        return Op switch
-        {
-            "=" => ContainmentWhereFilter.ForValue(member, Value, serializer),
-            "!=" => (ICollectionAwareFilter)ContainmentWhereFilter.ForValue(member, Value, serializer).Reverse(),
-            _ => throw Marten.Exceptions.MartenErrorReference.BadLinq(
-                                $"Marten does not (yet) support the {Op} operator in element member queries"),
-        };
+        return ContainmentWhereFilter.ForValue(member, Value, serializer);
     }
 
     bool ICollectionAware.SupportsContainment()
@@ -80,7 +73,8 @@ internal class ElementComparisonFilter: ISqlFragment, ICollectionAware
         // table or the legacy explode CTE), where the element is the typed "data"
         // column
         builder.Append("data ");
-        builder.Append(Op);
+        // A null element differs from any value, as it does in jsonpath
+        builder.Append(Op == "!=" ? "is distinct from" : Op);
         builder.Append(" ");
         builder.AppendParameter(Value);
     }

@@ -107,7 +107,7 @@ internal class StringEndsWithFilter: ISqlFragment, ICompiledQueryAwareFilter, IC
         throw new NotSupportedException();
     }
 
-    public bool CanBeJsonPathFilter() => _rawValue is string;
+    public bool CanBeJsonPathFilter() => _rawValue is string && !_member.IsComputedString();
 
     public void BuildJsonPathFilter(ICommandBuilder builder, Dictionary<string, object> parameters)
     {

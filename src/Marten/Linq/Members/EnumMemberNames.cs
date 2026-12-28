@@ -71,9 +71,9 @@ internal static class EnumMemberNames
     ///     <see cref="Utf8JsonReader" /> rather than a deserialize so this stays AOT-safe and needs no
     ///     resolver.
     /// </summary>
-    private static string Decode(string json)
+    internal static string Decode(string json)
     {
-        // AsInteger never reaches here, but a non-string payload must not throw if it ever does.
+        // A number has no quotes to take off: a dictionary filter decodes the int that C# compares a short key as
         if (json.Length < 2 || json[0] != '"')
         {
             return json;

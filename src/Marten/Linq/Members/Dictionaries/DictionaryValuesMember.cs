@@ -14,6 +14,7 @@ using Marten.Internal;
 using Marten.Linq.Members.ValueCollections;
 using Marten.Linq.Parsing;
 using Marten.Linq.SqlGeneration;
+using Marten.Linq.SqlGeneration.Filters;
 using Weasel.Core;
 using Weasel.Postgresql;
 using Weasel.Postgresql.SqlGeneration;
@@ -21,12 +22,13 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Marten.Linq.Members.Dictionaries;
 
-internal class DictionaryValuesMember : QueryableMember, ICollectionMember, IValueCollectionMember
+internal class DictionaryValuesMember : QueryableMember, ICollectionMember, IValueCollectionMember, IExistsElementSource
 {
     private readonly IDictionaryMember _parent;
     private readonly StoreOptions _options;
     private ImHashMap<string, IQueryableMember> _members = ImHashMap<string, IQueryableMember>.Empty;
     private readonly RootMember _root;
+    private readonly string _explodedElementSource;
 
 
     [UnconditionalSuppressMessage("AOT", "IL3050",
@@ -46,7 +48,7 @@ internal class DictionaryValuesMember : QueryableMember, ICollectionMember, IVal
         // #6336: this store's view of the element type's mapping
         var innerPgType = options.GetDatabaseType(ElementType, EnumStorage.AsInteger);
         var pgType = options.HasTypeMapping(ElementType) ? innerPgType + "[]" : "jsonb";
-        Element = new SimpleElementMember(ElementType, pgType);
+        Element = new SimpleElementMember(ElementType, pgType, options.Serializer());
 
         if (ElementType.IsSimple() || (ElementType.IsNullable() && ElementType.GenericTypeArguments[0].IsSimple()))
         {
@@ -59,7 +61,13 @@ internal class DictionaryValuesMember : QueryableMember, ICollectionMember, IVal
 
         ArrayLocator = $"CAST(ARRAY(SELECT jsonb_array_elements_text(CAST({rawLocator} as jsonb))) as {innerPgType}[])";
 
+        // ->> reads a dictionary that is null in the JSON as NULL, which has no values. On a JSON null the functions fail
+        _explodedElementSource = options.HasTypeMapping(ElementType)
+            ? $"select CAST(elem.value as {options.GetDatabaseType(ElementType, options.Serializer().EnumStorage)}) as data from jsonb_each_text(CAST({parent.RawLocator} as jsonb)) as elem"
+            : $"select elem.value as data from jsonb_each(CAST({parent.RawLocator} as jsonb)) as elem";
     }
+
+    string IExistsElementSource.ExplodedElementSource => _explodedElementSource;
 
     public override void PlaceValueInDictionaryForContainment(Dictionary<string, object> dict, ConstantExpression constant)
     {

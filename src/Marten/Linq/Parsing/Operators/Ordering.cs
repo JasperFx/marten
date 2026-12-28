@@ -1,5 +1,4 @@
 #nullable enable
-using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -7,7 +6,6 @@ using System.Linq.Expressions;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using Marten.Linq.Members;
-using Marten.Linq.Members.Dictionaries;
 using Marten.Linq.Members.Unions;
 using Marten.Linq.Members.ValueCollections;
 using Marten.Linq.SqlGeneration;
@@ -164,8 +162,6 @@ public class Ordering
     ///     position or a dictionary key, an array length or Count(), a case conversion of a string, and conversions
     ///     that do not change the value?
     /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2072",
-        Justification = "Closes() only asks whether a type that a LINQ expression tree uses implements IDictionary<,> (or IReadOnlyDictionary<,>). Those interfaces are named statically here, so the trimmer keeps their implementations on every type it keeps; a type that lost one is not used as a dictionary, and false is the right answer.")]
     private static bool isPlainKey(Expression? node)
     {
         while (true)
@@ -199,8 +195,7 @@ public class Ordering
                     node = call.Object ?? call.Arguments[0];
                     continue;
 
-                case MethodCallExpression { Method.Name: "get_Item", Object: not null } call
-                    when call.Method.DeclaringType.IsDictionaryType():
+                case MethodCallExpression call when call.IsDictionaryIndexer():
                     node = call.Object;
                     continue;
 
@@ -262,13 +257,10 @@ public class Ordering
     }
 
     /// <summary>
-    /// Resolve the member being ordered by. A dictionary indexer (<c>x.Attributes["key"]</c>)
-    /// is a get_Item method call rather than a member access, so MemberFinder drops it and the
-    /// generic lookup lands on the dictionary itself — which orders by the whole JSON object
-    /// and silently ignores the key. Resolve it the same way the Where() path does. See #5063.
+    /// Resolve the member being ordered by. MemberFinder drops an indexer, so a chain with one resolves the way it does
+    /// in a Where() comparison: a dictionary read by its key (<c>x.Attributes["key"]</c>, #5063), which would order by the
+    /// whole JSON object, or an element read by position (<c>x.Values[1]</c>, <c>x.Children[0].Name</c>, #5949).
     /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2072",
-        Justification = "Closes() only asks whether a type that a LINQ expression tree uses implements IDictionary<,> (or IReadOnlyDictionary<,>). Those interfaces are named statically here, so the trimmer keeps their implementations on every type it keeps; a type that lost one is not used as a dictionary, and false is the right answer.")]
     private IQueryableMember MemberForExpression(IQueryableMemberCollection collection)
     {
         // The operator hands us the raw OrderBy argument, i.e. a quoted lambda. Unwrap to the
@@ -289,18 +281,7 @@ public class Ordering
             break;
         }
 
-        if (expression is MethodCallExpression { Method.Name: "get_Item" } call
-            && call.Object != null
-            && call.Arguments.Count == 1
-            && call.Method.DeclaringType.IsDictionaryType()
-            && collection.MemberFor(call.Object) is IDictionaryMember dictionary)
-        {
-            return dictionary.MemberForKey(call.Arguments[0].Value());
-        }
-
-        // #5949: an element read by position, x.Values[1], x.Grid[1][0] or x.Children[0].Name. MemberFinder
-        // treats the index as invalid, so it resolves the way the same chain does in a Where() comparison.
-        if (expression.HasElementIndex())
+        if (expression.HasIndexer())
         {
             return collection.MemberForIndexedChain(expression);
         }

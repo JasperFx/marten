@@ -1,9 +1,11 @@
 #nullable enable
 using System;
+using System.Linq.Expressions;
 using System.Reflection;
 using JasperFx.Core.Reflection;
 using Marten.Internal.CompiledQueries;
 using Marten.Linq.Members;
+using Marten.Linq.Members.ValueCollections;
 using Marten.Linq.SqlGeneration.Filters;
 using Npgsql;
 using NpgsqlTypes;
@@ -24,8 +26,13 @@ internal class StringEquals: StringComparisonParser
 
     protected override ISqlFragment buildFilter(bool caseInsensitive, IQueryableMember member, CommandParameter value)
     {
-        return caseInsensitive
-            ? new StringEqualsIgnoreCaseFilter(member, value)
+        if (caseInsensitive)
+        {
+            return new StringEqualsIgnoreCaseFilter(member, value);
+        }
+
+        return member is SimpleElementMember element
+            ? element.CreateComparison("=", Expression.Constant(value.Value))
             : new MemberComparisonFilter(member, value, "=");
     }
 }

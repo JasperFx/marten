@@ -541,7 +541,7 @@ public partial class select_many_regressions: IntegrationContext
         { "children", "WITH mt_temp_id_list1CTE as (select jsonb_array_elements(CAST(d.data ->> 'Children' as jsonb)) as data from public.mt_doc_flatparent as d) select d.data as data from mt_temp_id_list1CTE as d;" },
         { "children_where_order_by_take", "WITH mt_temp_id_list1CTE as (select jsonb_array_elements(CAST(d.data ->> 'Children' as jsonb)) as data from public.mt_doc_flatparent as d order by CAST(d.data ->> 'Number' as integer)) select d.data as data from mt_temp_id_list1CTE as d where CAST(d.data ->> 'Index' as integer) > $1 order by d.data ->> 'Name' LIMIT $2;" },
         { "children_count", "select SUM(jsonb_array_length(d.data -> 'Children')) from public.mt_doc_flatparent as d;" },
-        { "children_any", "select TRUE as result from public.mt_doc_flatparent as d where d.data @? '$ ? (@.Children[*] != null && @.Children[*].size() > 0)' LIMIT $1;" },
+        { "children_any", "select TRUE as result from public.mt_doc_flatparent as d where d.data @? '$ ? ((@.Children.type() != \"null\" && @.Children.size() > 0))' LIMIT $1;" },
         { "paged_children", "WITH mt_temp_id_list1CTE as (select d.* from public.mt_doc_flatparent as d order by CAST(d.data ->> 'Number' as integer) OFFSET $1 LIMIT $2)  , mt_temp_id_list2CTE as (select jsonb_array_elements(CAST(d.data ->> 'Children' as jsonb)) as data from mt_temp_id_list1CTE as d) select d.data as data from mt_temp_id_list2CTE as d;" }
     };
 

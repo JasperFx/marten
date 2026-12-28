@@ -9,6 +9,7 @@ using Marten.Exceptions;
 using Marten.Linq.Members;
 using Marten.Linq.Members.ValueCollections;
 using Marten.Linq.QueryHandlers;
+using Marten.Linq.SqlGeneration.Filters;
 using Weasel.Postgresql;
 using Weasel.Postgresql.SqlGeneration;
 using System.Diagnostics.CodeAnalysis;
@@ -131,7 +132,8 @@ internal class HashSetEnumerableContains: IMethodCallParser
                 return IsOneOfFilter.ForCapturedValues(collectionMember, correctToArray(constant.Value!));
             }
 
-            return new WhereFragment($"{collectionMember.TypedLocator} = ANY(?)", correctToArray(constant.Value!));
+            return new LocatorFragment($"{collectionMember.TypedLocator} = ANY({LocatorFragment.Parameter})",
+                correctToArray(constant.Value!));
         }
 
         var collection = memberCollection as ICollectionMember ??

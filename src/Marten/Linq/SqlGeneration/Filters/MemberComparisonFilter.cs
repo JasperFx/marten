@@ -20,7 +20,7 @@ public class MemberComparisonFilter: ComparisonFilter, ICollectionAware
 
     public bool CanReduceInChildCollection()
     {
-        return Op == "=" && Right is CommandParameter;
+        return Op == "=" && CanBeJsonPathFilter() && !Member.IsBehindPosition();
     }
 
     public ICollectionAwareFilter BuildFragment(ICollectionMember member, ISerializer serializer)
@@ -35,7 +35,7 @@ public class MemberComparisonFilter: ComparisonFilter, ICollectionAware
 
     public bool SupportsContainment()
     {
-        return Op == "=" && Right is CommandParameter;
+        return CanReduceInChildCollection();
     }
 
     public void PlaceIntoContainmentFilter(ContainmentWhereFilter filter)
@@ -45,7 +45,7 @@ public class MemberComparisonFilter: ComparisonFilter, ICollectionAware
 
     public bool CanBeJsonPathFilter()
     {
-        return Right is CommandParameter;
+        return Right is CommandParameter && !Member.IsComputedString();
     }
 
     public void BuildJsonPathFilter(ICommandBuilder builder, Dictionary<string, object> parameters)
