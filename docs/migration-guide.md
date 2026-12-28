@@ -795,6 +795,17 @@ migration.
   member. PostgreSQL's `length()` counts characters where .NET counts UTF-16 code units, so the two differ for a
   string holding an emoji or another character outside the Basic Multilingual Plane.
 
+### LINQ `!=` inside `Any()` over a list of values finds an element that differs <Badge type="warning" text="behavior change" />
+
+- A correctness fix ([#6504](https://github.com/JasperFx/marten/issues/6504)), so these queries return different
+  documents. `x.Words.Any(w => w != "a")` now matches a document with `["a", "b"]`, because one of its words is not
+  `"a"`, as LINQ to Objects does. Marten used to negate the filter for `==`, which matched the documents without the
+  value, those with an empty list among them. If you relied on that, write `!x.Words.Contains("a")`.
+- `Keys.Any(k => k == "a")` and `Values.Any(v => v == "a")` on a dictionary, and `==` inside `Any()` on a list of enums
+  that are stored as strings, matched no document at all. They now translate, and so do `==` and `!=` inside `Any()` on
+  a duplicated array field and over an object in a dictionary, `x.Parts.Values.Any(p => p.Name == "door")`, which
+  used to throw.
+
 ### LINQ computed top-level `Select()` projections translate
 
 - A bug fix ([#5942](https://github.com/JasperFx/marten/issues/5942)). `Select(x => x.Number % 3)` failed with

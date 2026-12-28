@@ -4,10 +4,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
-using Marten.Exceptions;
 using Marten.Internal.CompiledQueries;
 using Marten.Linq.Members;
-using Marten.Linq.Members.Dictionaries;
 using Marten.Linq.Parsing;
 using Npgsql;
 using NpgsqlTypes;
@@ -51,10 +49,6 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
 
     public ContainmentWhereFilter(ICollectionMember collection, ISerializer serializer)
     {
-        if (collection is DictionaryValuesMember)
-            throw Marten.Exceptions.MartenErrorReference.BadLinq(
-                "Marten cannot (yet) support sub query filters against Dictionary<,>.Values. You will have to revert to using MatchesSql()");
-
         _locator = collection.JSONBLocator;
         _serializer = serializer;
         _isBehindPosition = collection.IsBehindPosition();
@@ -77,8 +71,6 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
     /// </remarks>
     public ISqlFragment MoveUnder(ICollectionMember ancestorCollection)
     {
-        assertCanCarryContainment(ancestorCollection);
-
         if (!canNest)
         {
             return ExistsCollectionFilter.ForElementsOf(ancestorCollection, this);
@@ -104,21 +96,6 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
     ///     not contain it".
     /// </summary>
     private bool canNest => !_isBehindPosition && !IsNot;
-
-    /// <summary>
-    ///     A dictionary has no JSON key standing for "some value", so there is no containment payload
-    ///     that reaches through one. The same refusal the constructor already makes for a
-    ///     <c>Dictionary&lt;,&gt;.Values</c> sub-query, made here for anything moved under one.
-    /// </summary>
-    private static void assertCanCarryContainment(ICollectionMember ancestorCollection)
-    {
-        if (ancestorCollection is DictionaryValuesMember or IDictionaryMember ||
-            ancestorCollection.Ancestors.Any(x => x is DictionaryValuesMember or IDictionaryMember))
-        {
-            throw Marten.Exceptions.MartenErrorReference.BadLinq(
-                "Marten cannot (yet) support a sub query filter nested inside a dictionary member. You may need to resort to MatchesSql(), and using the PostgreSQL '#>' JSONPath operator. See https://www.postgresql.org/docs/current/functions-json.html");
-        }
-    }
 
     /// <summary>
     ///     This filter's payload expressed relative to one element of the collection it is anchored

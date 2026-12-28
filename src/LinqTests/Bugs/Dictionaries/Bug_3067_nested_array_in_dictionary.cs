@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Marten;
-using Marten.Exceptions;
 using Marten.Testing.Harness;
 using Shouldly;
 namespace LinqTests.Bugs;
@@ -27,14 +26,11 @@ public partial class dictionary_regressions: IntegrationContext
         theSession.Store(new RootRecord(Guid.NewGuid(), new Dictionary<Guid, NestedRecord>() { {Guid.NewGuid(), new NestedRecord([Guid.NewGuid()])}, {Guid.NewGuid(), new NestedRecord([Guid.NewGuid()])}}));
         await theSession.SaveChangesAsync();
 
-        var ex = await Should.ThrowAsync<BadLinqExpressionException>(async () =>
-        {
-            var results = await theSession.Query<RootRecord>().
-                Where(x => x.Dict.Values.Any(r => r.Entities.Contains(value)))
-                .ToListAsync();
-        });
+        var results = await theSession.Query<RootRecord>()
+            .Where(x => x.Dict.Values.Any(r => r.Entities.Contains(value)))
+            .ToListAsync();
 
-        ex.Message.ShouldContain("#>");
+        results.ShouldHaveSingleItem().Dict.Values.ShouldContain(x => x.Entities.Contains(value));
     }
 
     [Fact(DisplayName = "LinqTests.Bugs.Bug_3067_nested_array_in_dictionary.selectmany_with_dict_list")]

@@ -45,7 +45,7 @@ public class ValueCollectionMember: QueryableMember, ICollectionMember, IValueCo
         {
             _explodedElementSource = ElementType == typeof(string)
                 ? $"select elem.value as data from jsonb_array_elements_text(CAST({rawLocator} as jsonb)) as elem"
-                : $"select CAST(elem.value as {innerPgType}) as data from jsonb_array_elements_text(CAST({rawLocator} as jsonb)) as elem";
+                : $"select CAST(elem.value as {storeOptions.GetDatabaseType(ElementType, storeOptions.Serializer().EnumStorage)}) as data from jsonb_array_elements_text(CAST({rawLocator} as jsonb)) as elem";
         }
 
         SimpleLocator = $"{parent.RawLocator} -> '{MemberName}'";
@@ -64,7 +64,7 @@ public class ValueCollectionMember: QueryableMember, ICollectionMember, IValueCo
 
         ExplodeLocator = LocatorForIncludedDocumentId;
 
-        Element = new SimpleElementMember(ElementType, pgType);
+        Element = new SimpleElementMember(ElementType, pgType, storeOptions.Serializer());
 
         SelectManyUsage = new SelectManyValueCollection(this, member, ElementType, storeOptions);
 

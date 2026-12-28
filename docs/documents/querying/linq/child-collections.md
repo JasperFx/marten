@@ -124,7 +124,7 @@ against a child collection, in this order:
 | `All(predicate)` for any jsonpath-capable predicate | `NOT jsonb_path_exists(d.data, '$.Lines[*] ? (!(...))')` — vacuously true on empty collections, and elements with null/missing members fail string predicates just like in LINQ-to-objects | No |
 | `All(predicate)` for any other predicate | `NOT EXISTS (SELECT 1 FROM ... WHERE (predicate) is not true)` over the exploded elements, with the same rules for empty collections and null members | No |
 | Indexing into a collection, e.g. `x.Lines[0].Name == "x"`, `x.Lines.ElementAt(1).Number > 5` | Plain JSON path navigation: `data -> 'Lines' -> 0 ->> 'Name'`. Out-of-range indexes yield SQL NULL and simply don't match. A `Contains()` behind the index is containment from that element: `d.data -> 'Lines' -> 0 @> '{"Tags":["x"]}'` | Via computed/duplicated indexes only |
-| Anything else (member-to-member comparisons, `DateTime` values, a member or element changed with `ToUpper()`, `ToLower()` or `Trim()`, a negated `Contains()` or one behind an index inside `Any()`) | Correlated `EXISTS (SELECT 1 FROM ...)` over the exploded elements | No |
+| Anything else (member-to-member comparisons, `DateTime` values, a member or element changed with `ToUpper()`, `ToLower()` or `Trim()`, a negated `Contains()` or one behind an index inside `Any()`, `Any()` over a duplicated array field or over the `Keys` or `Values` of a dictionary) | Correlated `EXISTS (SELECT 1 FROM ...)` over the exploded elements | No |
 
 A couple of practical notes:
 

@@ -62,6 +62,13 @@ internal class ChildCollectionWhereClause: IWhereFragmentHolder
 
     public ISqlFragment CompileFragment(ICollectionMember collectionMember, ISerializer serializer)
     {
+        // Containment and jsonpath look for the element in a JSON array, which a duplicated array field and the keys or
+        // values of a dictionary are not
+        if (collectionMember is not (ChildCollectionMember or ValueCollectionMember))
+        {
+            return ExistsCollectionFilter.ForElementsOf(collectionMember, _fragment);
+        }
+
         if (_fragment is ICollectionAwareFilter awareFilter && awareFilter.CollectionMember != collectionMember)
         {
             return awareFilter.MoveUnder(collectionMember);
@@ -72,33 +79,27 @@ internal class ChildCollectionWhereClause: IWhereFragmentHolder
             return filter;
         }
 
-        // The strategies below only apply to JSONB-backed collections. Duplicated
-        // array fields and dictionary members have their own storage semantics and
-        // keep the sub-query strategy
-        if (collectionMember is ChildCollectionMember or ValueCollectionMember)
+        // An OR spray of containment-eligible predicates beats a jsonpath filter
+        // because each branch stays eligible for a GIN index (BitmapOr)
+        if (tryBuildOrOfContainment(_fragment, collectionMember, serializer, out var orContainment))
         {
-            // An OR spray of containment-eligible predicates beats a jsonpath filter
-            // because each branch stays eligible for a GIN index (BitmapOr)
-            if (tryBuildOrOfContainment(_fragment, collectionMember, serializer, out var orContainment))
+            return orContainment;
+        }
+
+        if (JsonPathExistsFilter.TryBuild(_fragment, collectionMember, serializer, out var jsonPath))
+        {
+            // Mixed AND (equality + something else): the equality conjuncts also go
+            // out as a logically redundant containment pre-filter so a GIN index can
+            // prune before the jsonpath predicate runs. Only at the document root —
+            // a nested filter must stay a single ICollectionAwareFilter so that an
+            // outer Any() can flatten it via MoveUnder()
+            if (collectionMember.Ancestors[0] is DocumentQueryableMemberCollection &&
+                tryBuildContainmentPrefilter(_fragment, collectionMember, serializer, out var prefilter))
             {
-                return orContainment;
+                return CompoundWhereFragment.And(prefilter, jsonPath);
             }
 
-            if (JsonPathExistsFilter.TryBuild(_fragment, collectionMember, serializer, out var jsonPath))
-            {
-                // Mixed AND (equality + something else): the equality conjuncts also go
-                // out as a logically redundant containment pre-filter so a GIN index can
-                // prune before the jsonpath predicate runs. Only at the document root —
-                // a nested filter must stay a single ICollectionAwareFilter so that an
-                // outer Any() can flatten it via MoveUnder()
-                if (collectionMember.Ancestors[0] is DocumentQueryableMemberCollection &&
-                    tryBuildContainmentPrefilter(_fragment, collectionMember, serializer, out var prefilter))
-                {
-                    return CompoundWhereFragment.And(prefilter, jsonPath);
-                }
-
-                return jsonPath;
-            }
+            return jsonPath;
         }
 
         // Correlated EXISTS over the exploded elements beats the legacy explode-CTE +
@@ -202,8 +203,8 @@ internal class ChildCollectionWhereClause: IWhereFragmentHolder
         {
             switch (child)
             {
-                // ElementComparisonFilter reduces to its own single-value containment for
-                // = / != even though it reports SupportsContainment() == false (it cannot
+                // ElementComparisonFilter reduces to its own single-value containment
+                // for = even though it reports SupportsContainment() == false (it cannot
                 // be merged with siblings), so CanReduceInChildCollection() is the gate here
                 case ICollectionAware aware when aware.CanReduceInChildCollection() &&
                                                  (aware.SupportsContainment() || aware is ElementComparisonFilter):

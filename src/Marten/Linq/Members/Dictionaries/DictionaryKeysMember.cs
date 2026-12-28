@@ -10,6 +10,7 @@ using Marten.Internal;
 using Marten.Linq.Members.ValueCollections;
 using Marten.Linq.Parsing;
 using Marten.Linq.SqlGeneration;
+using Marten.Linq.SqlGeneration.Filters;
 using Weasel.Core;
 using Weasel.Postgresql;
 using Weasel.Postgresql.SqlGeneration;
@@ -17,7 +18,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Marten.Linq.Members.Dictionaries;
 
-internal class DictionaryKeysMember: QueryableMember, ICollectionMember, IValueCollectionMember
+internal class DictionaryKeysMember: QueryableMember, ICollectionMember, IValueCollectionMember, IExistsElementSource
 {
     private readonly IDictionaryMember _parent;
 
@@ -26,7 +27,7 @@ internal class DictionaryKeysMember: QueryableMember, ICollectionMember, IValueC
     public DictionaryKeysMember(IDictionaryMember parent, StoreOptions options) : base(parent, "Keys", typeof(ICollection<>).MakeGenericType(parent.KeyType))
     {
         _parent = parent;
-        ElementType = parent.ValueType;
+        ElementType = parent.KeyType;
 
         var rawLocator = $"jsonb_path_query_array({parent.TypedLocator}, '$.keyvalue().key')";
         // #6336: this store's view of the element type's mapping
@@ -42,8 +43,12 @@ internal class DictionaryKeysMember: QueryableMember, ICollectionMember, IValueC
 
         SelectManyUsage = new SelectManyValueCollection(ElementType, parent, options);
 
-        Element = new SimpleElementMember(ElementType, pgType);
+        Element = new DictionaryKeyElement(parent, pgType);
     }
+
+    // ->> reads a dictionary that is null in the JSON as NULL, which has no keys. On a JSON null the function fails
+    string IExistsElementSource.ExplodedElementSource =>
+        $"select elem as data from jsonb_object_keys(CAST({_parent.RawLocator} as jsonb)) as elem";
 
     public SelectManyValueCollection SelectManyUsage { get;}
 
@@ -126,4 +131,30 @@ internal class DictionaryKeysMember: QueryableMember, ICollectionMember, IValueC
 
     public ISqlFragment IsEmpty => _parent.IsEmpty;
     public ISqlFragment NotEmpty => _parent.NotEmpty;
+}
+
+/// <summary>
+///     A key is text in the JSON whatever its type is, so it is compared by the name it is stored under
+/// </summary>
+internal class DictionaryKeyElement: SimpleElementMember
+{
+    private readonly IDictionaryMember _parent;
+
+    public DictionaryKeyElement(IDictionaryMember parent, string pgType): base(parent.KeyType, pgType)
+    {
+        _parent = parent;
+    }
+
+    public override ISqlFragment CreateComparison(string op, ConstantExpression constant)
+    {
+        if (constant.Value != null && (MemberType == typeof(string) || op is "=" or "!="))
+        {
+            // k == SomeEnum.A hands over the number of the enum member
+            var key = MemberType.IsEnum ? Enum.ToObject(MemberType, constant.Value) : constant.Value;
+            return new DictionaryKeyComparisonFilter(_parent, key, op);
+        }
+
+        throw MartenErrorReference.BadLinq(
+            $"Marten does not (yet) support comparing a dictionary key of type {MemberType.ShortNameInCode()} with '{op} {constant}'");
+    }
 }

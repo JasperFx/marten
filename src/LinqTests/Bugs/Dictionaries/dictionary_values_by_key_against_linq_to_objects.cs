@@ -14,12 +14,15 @@ namespace LinqTests.Bugs;
 public class KeyedItem
 {
     public string Name { get; set; } = "";
+    public List<string> Words { get; set; } = new();
+    public List<KeyedChild> Kids { get; set; } = new();
 }
 
 public class KeyedChild
 {
     public string Name { get; set; } = "";
     public Dictionary<string, string> Tags { get; set; } = new();
+    public Dictionary<string, KeyedItem> Items { get; set; } = new();
 }
 
 public class KeyedDoc
@@ -53,6 +56,11 @@ public class dictionary_values_by_key_against_linq_to_objects: IntegrationContex
 
     private string text() => new[] { "a", "b", "A", "B", " a ", "ab", "Abc" }[_random.Next(7)];
 
+    private KeyedItem item() => new()
+    {
+        Name = text(), Words = [text(), text()], Kids = [new() { Name = text(), Tags = { ["k"] = text() } }]
+    };
+
     private async Task storeAsync()
     {
         // Every key a filter below reads exists, so that LINQ to Objects can run the same expression
@@ -64,12 +72,13 @@ public class dictionary_values_by_key_against_linq_to_objects: IntegrationContex
             Numbers = { ["k"] = _random.Next(4) },
             Maybe = { ["k"] = _random.Next(3) == 0 ? null : _random.Next(3) },
             Dates = { ["k"] = new DateTime(2026, 12, 28) },
-            Items = { ["k"] = new KeyedItem { Name = text() } },
+            Items = { ["k"] = item(), ["k2"] = item() },
             Lists = { ["k"] = [..Enumerable.Repeat("a", _random.Next(4))] },
             Nested = { ["k"] = new() { ["j"] = text() } },
             Children =
             [
-                new() { Name = text(), Tags = { ["k"] = text() } }, new() { Name = text(), Tags = { ["k"] = text() } }
+                new() { Name = text(), Tags = { ["k"] = text() }, Items = { ["k"] = item() } },
+                new() { Name = text(), Tags = { ["k"] = text() } }
             ]
         }).ToArray();
         theSession.Store(_docs);
@@ -150,6 +159,20 @@ public class dictionary_values_by_key_against_linq_to_objects: IntegrationContex
         x => x.Maybe["k"].HasValue,
         x => !x.Maybe["k"].HasValue,
         x => x.Maybe["k"].HasValue && x.Maybe["k"].Value == 1);
+
+    [Fact]
+    public Task a_member_of_any_value() => shouldMatchLinqToObjectsAsync(
+        x => x.Maybe.Values.Any(v => v == 1),
+        x => x.Maybe.Values.Any(v => v != 1),
+        x => x.Items.Values.Any(i => i.Name == "a"),
+        x => x.Items.Values.Any(i => i.Name != "a"),
+        x => x.Items.Values.Any(i => i.Name.StartsWith("a")),
+        x => x.Items.Values.Any(i => i.Name == "a" && i.Words.Contains("b")),
+        x => x.Items.Values.Any(i => !i.Words.Contains("a")),
+        x => x.Items.Values.Any(i => i.Words.Any(w => w != "a" && w != "b")),
+        x => x.Items.Values.Any(i => i.Kids.Any(k => k.Name == "a")),
+        x => x.Items.Values.Any(i => i.Kids.Any(k => k.Tags.Values.Any(v => v == "a"))),
+        x => x.Children.Any(c => c.Items.Values.Any(i => i.Words.Contains("a"))));
 
     [Fact]
     public async Task orders_by_the_changed_value()

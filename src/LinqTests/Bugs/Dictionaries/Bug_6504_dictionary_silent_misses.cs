@@ -38,6 +38,7 @@ public class Bug6504EntriesDoc
     public Dictionary<string, bool> Flags { get; set; } = new();
     public Dictionary<string, decimal> Amounts { get; set; } = new();
     public Dictionary<string, Bug6504Color> Colors { get; set; } = new();
+    public List<Bug6504Color> ColorList { get; set; } = new();
     public List<Bug6504Child> Children { get; set; } = new();
 }
 
@@ -95,6 +96,22 @@ public class Bug6504DocsWithoutColorKey: ICompiledListQuery<Bug6504EntriesDoc>
 
     public Expression<Func<IMartenQueryable<Bug6504EntriesDoc>, IEnumerable<Bug6504EntriesDoc>>> QueryIs() =>
         q => q.Where(x => !x.ByColor.ContainsKey(Color));
+}
+
+public class Bug6504DocsByColorKey: ICompiledListQuery<Bug6504EntriesDoc>
+{
+    public Bug6504Color Color { get; set; }
+
+    public Expression<Func<IMartenQueryable<Bug6504EntriesDoc>, IEnumerable<Bug6504EntriesDoc>>> QueryIs() =>
+        q => q.Where(x => x.ByColor.Keys.Any(k => k == Color));
+}
+
+public class Bug6504DocsByColorInList: ICompiledListQuery<Bug6504EntriesDoc>
+{
+    public Bug6504Color Color { get; set; }
+
+    public Expression<Func<IMartenQueryable<Bug6504EntriesDoc>, IEnumerable<Bug6504EntriesDoc>>> QueryIs() =>
+        q => q.Where(x => x.ColorList.Any(c => c == Color));
 }
 
 public class Bug6504DocsWithoutColorValue: ICompiledListQuery<Bug6504EntriesDoc>
@@ -183,6 +200,55 @@ public partial class dictionary_regressions
         await shouldOnlyFindAsync("green", x => x.ByColor.ContainsKey(Bug6504Color.Green));
         await shouldOnlyFindAsync("green", x => x.ByColor.Keys.Contains(Bug6504Color.Green));
         await shouldOnlyFindAsync("green", x => x.ByColor.Any(p => p.Key == Bug6504Color.Green));
+        await shouldOnlyFindAsync("green", x => x.ByColor.Keys.Any(k => k == Bug6504Color.Green));
+        await shouldOnlyFindAsync("green", x => x.ByColor.Keys.Any(k => k != Bug6504Color.Red));
+        await shouldOnlyFindAsync("green", x => !x.ByColor.Keys.Any(k => k == Bug6504Color.Red));
+
+        // The keys are text in the JSON, which does not sort as the enum does
+        await Should.ThrowAsync<BadLinqExpressionException>(() => theSession.Query<Bug6504EntriesDoc>()
+            .Where(x => x.ByColor.Keys.Any(k => k > Bug6504Color.Red)).ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(true, EnumStorage.AsInteger)]
+    [InlineData(true, EnumStorage.AsString)]
+    [InlineData(false, EnumStorage.AsInteger)]
+    [InlineData(false, EnumStorage.AsString)]
+    public async Task bug_6504_finds_an_enum_in_a_list(bool systemTextJson, EnumStorage enumStorage)
+    {
+        await useSerializerAsync(systemTextJson, enumStorage);
+        await storeAsync(
+            new Bug6504EntriesDoc { Name = "red", ColorList = [Bug6504Color.Red] },
+            new Bug6504EntriesDoc { Name = "green", ColorList = [Bug6504Color.Green] });
+
+        await shouldOnlyFindAsync("green", x => x.ColorList.Any(c => c == Bug6504Color.Green));
+        await shouldOnlyFindAsync("green", x => x.ColorList.Any(c => c != Bug6504Color.Red));
+        await shouldOnlyFindAsync("green", x => x.ColorList.Any(c => !(c == Bug6504Color.Red)));
+        await shouldOnlyFindAsync("green", x => x.ColorList.All(c => c == Bug6504Color.Green));
+
+        foreach (var (name, color) in new[] { ("red", Bug6504Color.Red), ("green", Bug6504Color.Green) })
+        {
+            (await theSession.QueryAsync(new Bug6504DocsByColorInList { Color = color })).Single().Name.ShouldBe(name);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task bug_6504_reads_the_keys_of_a_dictionary_whatever_its_values_are(bool systemTextJson)
+    {
+        await useSerializerAsync(systemTextJson);
+        await storeAsync(
+            new Bug6504EntriesDoc { Name = "one", Numbers = { ["a"] = 1 }, Tags = { ["a"] = "v" } },
+            new Bug6504EntriesDoc { Name = "none", Tags = null!, Numbers = null! });
+
+        await shouldOnlyFindAsync("one", x => x.Numbers.Keys.Any(k => k == "a"));
+        await shouldOnlyFindAsync("one", x => x.Numbers.Keys.Any(k => k.StartsWith("a")));
+        await shouldOnlyFindAsync("one", x => x.Tags.Values.Any(v => v.StartsWith("v")));
+
+        var keys = await theSession.Query<Bug6504EntriesDoc>().Where(x => x.Name == "one")
+            .SelectMany(x => x.Numbers.Keys).ToListAsync();
+        keys.ShouldBe(["a"]);
     }
 
     [Theory]
@@ -294,6 +360,15 @@ public partial class dictionary_regressions
         await shouldOnlyFindAsync("match", x => x.Amounts.Any(p => p.Value == 1.5m));
         await shouldOnlyFindAsync("match", x => x.Colors.Values.Contains(Bug6504Color.Green));
         await shouldOnlyFindAsync("match", x => x.Colors.Any(p => p.Value == Bug6504Color.Green));
+
+        await shouldOnlyFindAsync("match", x => x.Guids.Values.Any(v => v == guid));
+        await shouldOnlyFindAsync("other", x => x.Guids.Values.Any(v => v != guid));
+        await shouldOnlyFindAsync("match", x => x.Numbers.Values.Any(v => v == 5));
+        await shouldOnlyFindAsync("other", x => x.Numbers.Values.Any(v => v != 5));
+        await shouldOnlyFindAsync("other", x => x.Numbers.Values.Any(v => v > 5));
+        await shouldOnlyFindAsync("match", x => x.Flags.Values.Any(v => v));
+        await shouldOnlyFindAsync("match", x => x.Colors.Values.Any(v => v == Bug6504Color.Green));
+        await shouldOnlyFindAsync("other", x => x.Colors.Values.Any(v => v != Bug6504Color.Green));
     }
 
     [Fact]
@@ -342,6 +417,8 @@ public partial class dictionary_regressions
             theSession.QueryAsync(new Bug6504DocsWithoutColorKey { Color = Bug6504Color.Green }));
         await Should.ThrowAsync<BadLinqExpressionException>(() =>
             theSession.QueryAsync(new Bug6504DocsWithoutColorValue { Color = Bug6504Color.Green }));
+        await Should.ThrowAsync<BadLinqExpressionException>(() =>
+            theSession.QueryAsync(new Bug6504DocsByColorKey { Color = Bug6504Color.Green }));
     }
 
     // Only a key or a value read from the query object is refused, not a constant beside a member that binds

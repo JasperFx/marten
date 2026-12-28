@@ -23,7 +23,7 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
         _key = key;
     }
 
-    public void Apply(ICommandBuilder builder)
+    public virtual void Apply(ICommandBuilder builder)
     {
         // jsonb_exists(d.data #> '{Outer, Tags}', :key). The path segments are member names; the key is data, so it
         // goes in as a parameter rather than into the literal. The function is null when the dictionary is missing from
@@ -31,10 +31,15 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
         builder.Append("coalesce(jsonb_exists(d.data #> '{");
         builder.Append(string.Join(", ", _member.JsonPathSegments()));
         builder.Append("}', ");
-        builder.AppendParameter(storedKey(_key), NpgsqlDbType.Text);
-        ParameterName = builder.LastParameterName!;
+        appendKey(builder);
         builder.Append("), false)");
         builder.ReportToPlan(this);
+    }
+
+    protected void appendKey(ICommandBuilder builder)
+    {
+        builder.AppendParameter(storedKey(_key), NpgsqlDbType.Text);
+        ParameterName = builder.LastParameterName!;
     }
 
     private object storedKey(object? key)
@@ -52,7 +57,7 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
         if (_member.KeyType != typeof(string))
         {
             throw Marten.Exceptions.MartenErrorReference.BadLinq(
-                "Marten does not (yet) support Dictionary.ContainsKey() in compiled queries with a key that is not a string");
+                "Marten does not (yet) support a dictionary key that is not a string in compiled queries");
         }
 
         _queryMember = member;
@@ -70,4 +75,24 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
     }
 
     public string ParameterName { get; private set; } = "NONE";
+}
+
+/// <summary>
+///     Compares the key that <c>Keys.Any(k => ..)</c> reads, an element with the name the key is stored under
+/// </summary>
+internal class DictionaryKeyComparisonFilter: DictionaryContainsKeyFilter
+{
+    private readonly string _op;
+
+    public DictionaryKeyComparisonFilter(IDictionaryMember member, object key, string op): base(member, key)
+    {
+        _op = op;
+    }
+
+    public override void Apply(ICommandBuilder builder)
+    {
+        builder.Append($"data {_op} ");
+        appendKey(builder);
+        builder.ReportToPlan(this);
+    }
 }

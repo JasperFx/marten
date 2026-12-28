@@ -50,6 +50,14 @@ public class NamedEntry
 [JsonSerializable(typeof(DocWithNamedKeys))]
 public partial class DocWithNamedKeysJson: JsonSerializerContext;
 
+public class NamedKeysDocsByOtherTag: ICompiledListQuery<DocWithNamedKeys>
+{
+    public string Tag { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<DocWithNamedKeys>, IEnumerable<DocWithNamedKeys>>> QueryIs() =>
+        q => q.Where(x => x.Tags.Keys.Any(k => k != Tag));
+}
+
 public class NamedKeysDocsByTag: ICompiledListQuery<DocWithNamedKeys>
 {
     public string Tag { get; set; } = "";
@@ -103,6 +111,7 @@ public partial class dictionary_regressions
             x => x.ByKey.ContainsKey(RenamedKey.A),
             x => x.ByKey.Keys.Contains(RenamedKey.A),
             x => x.ByKey.Any(p => p.Key == RenamedKey.A),
+            x => x.ByKey.Keys.Any(k => k == RenamedKey.A),
             x => x.ByKey[RenamedKey.A] == "v");
         await shouldOnlyFindNamedAsync("two",
             x => x.ByKey.ContainsKey(RenamedKey.B),
@@ -174,7 +183,10 @@ public partial class dictionary_regressions
             x => x.Tags["FirstKey"] == "v",
             x => x.Tags.Any(p => p.Key == "FirstKey"),
             x => x.Tags.Any(p => p.Value == "v"),
+            x => x.Tags.Keys.Any(k => k == "FirstKey"),
+            x => x.Tags.Keys.Any(k => k != "it's"),
             x => x.ByNumber.Any(p => p.Key == 1),
+            x => x.ByNumber.Keys.Any(k => k == 1),
             x => x.ByNumber.ContainsKey(1),
             x => x.ByNumber[1] == "v");
         await shouldOnlyFindNamedAsync("two",
@@ -185,6 +197,8 @@ public partial class dictionary_regressions
 
         (await theSession.QueryAsync(new NamedKeysDocsByTag { Tag = "FirstKey" })).Single().Name.ShouldBe("one");
         (await theSession.QueryAsync(new NamedKeysDocsByTag { Tag = "it's" })).Single().Name.ShouldBe("two");
+        (await theSession.QueryAsync(new NamedKeysDocsByOtherTag { Tag = "FirstKey" })).Single().Name.ShouldBe("two");
+        (await theSession.QueryAsync(new NamedKeysDocsByOtherTag { Tag = "it's" })).Single().Name.ShouldBe("one");
     }
 
     // These were taken for the key and the value of the pair, and searched the dictionary for them

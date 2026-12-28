@@ -33,6 +33,7 @@ public class PositionedDoc
 {
     public Guid Id { get; set; }
     [DuplicateField] public List<string> DuplicatedWords { get; set; } = new();
+    public List<string> Words { get; set; } = new();
     public List<PositionedChild> Children { get; set; } = new();
 }
 
@@ -50,6 +51,31 @@ public class PositionedDocsWithoutWord: ICompiledListQuery<PositionedDoc>
 
     public Expression<Func<IMartenQueryable<PositionedDoc>, IEnumerable<PositionedDoc>>> QueryIs() =>
         q => q.Where(x => x.Children.Any(c => !c.Words.Contains(Word)));
+}
+
+public class PositionedDocsWithOtherWord: ICompiledListQuery<PositionedDoc>
+{
+    public string Word { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<PositionedDoc>, IEnumerable<PositionedDoc>>> QueryIs() =>
+        q => q.Where(x => x.Words.Any(w => w != Word));
+}
+
+public class PositionedDocsByDuplicatedWord: ICompiledListQuery<PositionedDoc>
+{
+    public string Word { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<PositionedDoc>, IEnumerable<PositionedDoc>>> QueryIs() =>
+        q => q.Where(x => x.DuplicatedWords.Any(w => w == Word));
+}
+
+public class PositionedDocsByOtherTagAndValue: ICompiledListQuery<PositionedDoc>
+{
+    public string Key { get; set; } = "";
+    public string Value { get; set; } = "";
+
+    public Expression<Func<IMartenQueryable<PositionedDoc>, IEnumerable<PositionedDoc>>> QueryIs() =>
+        q => q.Where(x => x.Children[0].Tags.Keys.Any(k => k != Key) && x.Children[0].Tags.Values.Any(v => v == Value));
 }
 
 public class PositionedDocsByDate: ICompiledListQuery<PositionedDoc>
@@ -107,7 +133,7 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
         Words = [letter(), letter()],
         Numbers = [_random.Next(5), _random.Next(5)],
         Date = _day.AddDays(_random.Next(-1, 2)),
-        Tags = { [letter()] = letter() },
+        Tags = { [letter()] = letter(), [letter()] = letter() },
         Box = { Words = [..Enumerable.Repeat("a", _random.Next(2))] },
         Kids = depth == 0 ? [] : [child(depth - 1), child(depth - 1)]
     };
@@ -119,7 +145,10 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
         _docs = Enumerable.Range(0, 200)
             .Select(_ => new PositionedDoc
             {
-                Id = Guid.NewGuid(), Children = [child(2), child(2)], DuplicatedWords = [letter(), new string('b', _random.Next(4))]
+                Id = Guid.NewGuid(),
+                Children = [child(2), child(2)],
+                DuplicatedWords = [letter(), new string('b', _random.Next(4))],
+                Words = [letter(), letter()]
             }).ToArray();
         theSession.Store(_docs);
         await theSession.SaveChangesAsync();
@@ -195,6 +224,47 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
         x => x.Children.Any(c => !c.Words.Any(w => w == "a")),
         x => x.Children.Any(c => !c.Kids.Any(k => k.Name == "a")));
 
+    // Negated containment says that no element equals the value, not that one differs from it
+    [Fact]
+    public Task an_element_that_differs() => shouldMatchLinqToObjectsAsync(
+        x => x.Words.Any(w => w != "a"),
+        x => !x.Words.Any(w => w != "a"),
+        x => x.Words.Any(w => w != "a") && x.Words.Any(w => w == "a"),
+        x => x.Words.Any(w => w != "a" || w == "b"),
+        x => x.Words.Any(w => !(w == "a")),
+        x => x.Words.Any(w => w.Equals("a")),
+        x => x.Words.Any(w => !w.Equals("a")),
+        x => x.Children[0].Words.Any(w => w != "a"),
+        x => x.Children[0].Numbers.Any(n => n != 3),
+        x => x.Children.Any(c => !c.Words.Any(w => w != "a")),
+        x => x.Children.Any(c => c.Name == "a" && c.Words.Any(w => w != "b")),
+        x => !x.Children.All(c => c.Words.Any(w => w != "a")),
+        x => x.DuplicatedWords.Any(w => w == "a"),
+        x => x.DuplicatedWords.Any(w => w != "b"),
+        x => !x.DuplicatedWords.Any(w => w != "b"),
+        x => x.DuplicatedWords.Any(w => w.Equals("a")));
+
+    // The JSON has no list called Keys or Values
+    [Fact]
+    public Task a_key_or_a_value_of_a_dictionary() => shouldMatchLinqToObjectsAsync(
+        x => x.Children[0].Tags.Keys.Any(k => k == "a"),
+        x => x.Children[0].Tags.Keys.Any(k => k != "a"),
+        x => !x.Children[0].Tags.Keys.Any(k => k == "a"),
+        x => !x.Children[0].Tags.Keys.Any(k => k != "a"),
+        x => x.Children[0].Tags.Keys.Any(k => k.Equals("a")),
+        x => x.Children[0].Tags.Keys.Any(k => k == "a" || k.StartsWith("b")),
+        x => x.Children.Any(c => c.Tags.Keys.Any(k => k == "a")),
+        x => x.Children.Any(c => !c.Tags.Keys.Any(k => k != "a")),
+        x => x.Children.Any(c => c.Name == "a" && c.Tags.Keys.Any(k => k.StartsWith("b"))),
+        x => x.Children[0].Tags.Values.Any(v => v == "a"),
+        x => x.Children[0].Tags.Values.Any(v => v != "a"),
+        x => !x.Children[0].Tags.Values.Any(v => v == "a"),
+        x => !x.Children[0].Tags.Values.Any(v => v != "a"),
+        x => x.Children[0].Tags.Values.Any(v => !v.Equals("a")),
+        x => x.Children.Any(c => c.Tags.Values.Any(v => v == "a")),
+        x => x.Children.Any(c => !c.Tags.Values.Any(v => v != "a")),
+        x => x.Children.Any(c => c.Name == "a" && c.Tags.Values.Any(v => v.StartsWith("b"))));
+
     // The path to the inner collection used to lose everything between the two collections
     [Fact]
     public Task an_empty_collection_inside_any_and_all() => shouldMatchLinqToObjectsAsync(
@@ -222,6 +292,7 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
             Id = Guid.NewGuid(), DuplicatedWords = [], Children = [new() { Box = { Words = words } }]
         };
         var (none, missing, empty, withNull) = (doc(null), doc([]), doc([]), doc(["a", null!]));
+        withNull.DuplicatedWords = ["a", null!];
         theSession.Store(none, missing, empty, withNull);
         await theSession.SaveChangesAsync();
 
@@ -243,6 +314,11 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
         await shouldFindAsync(x => x.Children[0].Box.Words!.Any(), withNull);
         await shouldFindAsync(x => !x.Children[0].Box.Words!.Any(), none, missing, empty);
         await shouldFindAsync(x => x.Children[0].Box.Words!.IsEmpty(), none, missing, empty);
+
+        // The null in the list differs from "a", and a list that is null has no element that does
+        await shouldFindAsync(x => x.Children.Any(c => c.Box.Words!.Any(w => w != "a")), withNull);
+        await shouldFindAsync(x => x.Children[0].Box.Words!.Any(w => w != "a"), withNull);
+        await shouldFindAsync(x => x.DuplicatedWords.Any(w => w != "a"), withNull);
     }
 
     [Fact]
@@ -343,6 +419,14 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
         await bindsAsync(new PositionedDocsByWord { Word = "b" }, x => x.Children[1].Words.Contains("b"));
         await bindsAsync(new PositionedDocsWithoutWord { Word = "a" }, x => x.Children.Any(c => !c.Words.Contains("a")));
         await bindsAsync(new PositionedDocsWithoutWord { Word = "b" }, x => x.Children.Any(c => !c.Words.Contains("b")));
+        await bindsAsync(new PositionedDocsWithOtherWord { Word = "a" }, x => x.Words.Any(w => w != "a"));
+        await bindsAsync(new PositionedDocsWithOtherWord { Word = "b" }, x => x.Words.Any(w => w != "b"));
+        await bindsAsync(new PositionedDocsByDuplicatedWord { Word = "a" }, x => x.DuplicatedWords.Contains("a"));
+        await bindsAsync(new PositionedDocsByDuplicatedWord { Word = "b" }, x => x.DuplicatedWords.Contains("b"));
+        await bindsAsync(new PositionedDocsByOtherTagAndValue { Key = "a", Value = "b" },
+            x => x.Children[0].Tags.Keys.Any(k => k != "a") && x.Children[0].Tags.Values.Contains("b"));
+        await bindsAsync(new PositionedDocsByOtherTagAndValue { Key = "c", Value = "d" },
+            x => x.Children[0].Tags.Keys.Any(k => k != "c") && x.Children[0].Tags.Values.Contains("d"));
         await bindsAsync(new PositionedDocsByKid { Kid = "a" }, x => x.Children.Any(c => c.Kids[0].Name == "a"));
         await bindsAsync(new PositionedDocsByKid { Kid = "b" }, x => x.Children.Any(c => c.Kids[0].Name == "b"));
         await bindsAsync(new PositionedDocsByUpperCaseName { Text = "A" }, x => x.Children.Any(c => c.Name == "a"));
