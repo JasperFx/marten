@@ -21,6 +21,11 @@ namespace EventSourcingTests.Dcb;
 ///     save open at its commit point and watch what the other does. Polecat pins the same facts
 ///     (polecat#890).
 /// </summary>
+/// <remarks>
+///     DcbTagLifecycleCompliance runs the same races through <c>SupportsHoldingASaveAtCommit</c> since JasperFx
+///     3.39 (jasperfx#1531). These stay (marten#6477): they also count the <c>mt_dcb_tag_version</c> rows each race
+///     leaves, in both storage modes, which the shared facts cannot see.
+/// </remarks>
 public partial class dcb_boundary_regressions: OneOffConfigurationsContext
 {
     private void configure_6035(DcbStorageMode mode)

@@ -35,8 +35,9 @@ internal static class EventTagOperations
         // one a query condition naming event types checks under DcbConflictScope.TagValueAndEventType.
         var recordEventTypes = eventGraph.DcbConflictScope != DcbConflictScope.TagValue;
 
-        // #6484: the version rows of the tags are the stream's tenant's, the tenant its events are stored under
-        var tenantId = TenantOf(session, stream);
+        // #6484: the version rows of the tags are the stream's tenant's, the tenant its events are stored under,
+        // and #6485: *DEFAULT*'s when the events are not conjoined
+        var tenantId = DcbTagVersionKeys.TenantFor(eventGraph, TenantOf(session, stream));
 
         foreach (var @event in stream.Events)
         {

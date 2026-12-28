@@ -82,13 +82,15 @@ internal sealed class BulkEventTags
                 _rowCount++;
             }
 
+            // #6485: a version row is *DEFAULT*'s when the events are not conjoined
+            var versionTenant = DcbTagVersionKeys.TenantFor(_events, tenantId);
             var tagValue = TagValueStringifier.Stringify(raw);
-            _versions.Add(new VersionKey(registration.TableSuffix, tagValue, tenantId));
+            _versions.Add(new VersionKey(registration.TableSuffix, tagValue, versionTenant));
 
             if (_recordEventTypes)
             {
                 _versions.Add(new VersionKey(
-                    DcbTagVersionKeys.ForEventType(registration.TableSuffix, e.EventTypeName), tagValue, tenantId));
+                    DcbTagVersionKeys.ForEventType(registration.TableSuffix, e.EventTypeName), tagValue, versionTenant));
             }
         }
     }
