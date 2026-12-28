@@ -299,7 +299,7 @@ internal class JsonPathExistsFilter: ISqlFragment, ICollectionAwareFilter, IComp
     {
         _usages ??= collectLeaves(_predicate).SelectMany(x => x.Values()).ToList();
 
-        var usage = _usages.FirstOrDefault(x => x.Value.Equals(value));
+        var usage = _usages.FirstOrDefault(x => CompiledQueryMemberReader.IsPlannedValue(x.Value, value, _serializer));
         if (usage != null)
         {
             AssertCanRebind(collectLeaves(_predicate), value);

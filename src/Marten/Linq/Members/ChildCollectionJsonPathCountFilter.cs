@@ -75,7 +75,7 @@ internal class ChildCollectionJsonPathCount: ISqlFragment, ICompiledQueryAwareFi
     {
         _usages ??= _filters.SelectMany(x => x.Values()).ToList();
 
-        var usage = _usages.FirstOrDefault(x => x.Value.Equals(value));
+        var usage = _usages.FirstOrDefault(x => CompiledQueryMemberReader.IsPlannedValue(x.Value, value, _serializer));
         if (usage != null)
         {
             JsonPathExistsFilter.AssertCanRebind(_filters, value);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using JasperFx.Core.Reflection;
+using Marten.Linq.Members;
 using Npgsql;
 using Weasel.Core;
 
@@ -86,8 +87,8 @@ internal abstract class QueryMember<T>: IQueryMember<T>, IArrayElementSource
         if (Type.IsEnum)
         {
             return options.Serializer().EnumStorage == EnumStorage.AsInteger
-                ? value.As<int>()
-                : value.ToString();
+                ? Convert.ToInt32(value)
+                : EnumMemberNames.Of(options.Serializer(), Type, value);
         }
 
         return value;

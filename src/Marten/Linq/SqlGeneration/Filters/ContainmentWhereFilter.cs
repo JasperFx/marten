@@ -254,7 +254,7 @@ public class ContainmentWhereFilter: ICollectionAwareFilter, ICollectionAware, I
 
     public bool TryMatchValue(object value, MemberInfo member)
     {
-        var match = _usages.FirstOrDefault(x => x.Value.Equals(value));
+        var match = _usages.FirstOrDefault(x => CompiledQueryMemberReader.IsPlannedValue(x.Value, value, _serializer));
         if (match != null)
         {
             match.QueryMember = member;
