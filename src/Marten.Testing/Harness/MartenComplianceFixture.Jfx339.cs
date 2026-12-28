@@ -161,7 +161,8 @@ public partial class MartenComplianceFixture
 
     /// <summary>
     ///     A lightweight session holds no lock and no open transaction when a plain <c>FetchForWriting</c> takes the
-    ///     cache, so a commit from another session can run in between.
+    ///     cache, so a commit from another session can run in between. jasperfx#1530 asked Marten to try it
+    ///     (marten#6477): on, and its facts pass on Marten.
     /// </summary>
     public override bool SupportsWriteCacheInterleaving => true;
 

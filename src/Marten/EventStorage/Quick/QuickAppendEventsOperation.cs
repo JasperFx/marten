@@ -76,12 +76,19 @@ internal sealed class QuickAppendEventsOperation: QuickAppendEventsOperationBase
         if (_descriptor.HasUserName) writeUserNames(pb, session);
 
         // DCB tag-array writes (non-HStore mode). Each registered TagType
-        // contributes one varchar[] parameter, in TagTypes order. The base
-        // helper handles the iteration off Events.TagTypes (set by the
-        // appender), so the operation just calls the helper when the
-        // dialect flagged this configuration as needing tag writes.
-        if (_descriptor.HasTagWrites) writeAllTagValues(pb);
-        else if (writesHstoreTags) writeHstoreTagValues(pb);
+        // contributes one varchar[] parameter.
+        // #6490: the tag arrays, and so every argument after them, are bound by name, because the order of the
+        // tag types is not fixed between programs. A positional call against a function another program
+        // generated would put one tag type's values into another's table.
+        if (_descriptor.HasTagWrites)
+        {
+            writeAllTagValuesByName(builder);
+            writeExpectedVersionByName(builder, _descriptor.UseBigIntEvents);
+            builder.Append(")");
+            return;
+        }
+
+        if (writesHstoreTags) writeHstoreTagValues(pb);
 
         // #4614 / #4765: the trailing optimistic-concurrency parameter is now
         // always on the function signature (default NULL). Every Quick append —

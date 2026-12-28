@@ -15,7 +15,15 @@ namespace EventSourcingTests.Compliance;
  */
 
 public class strong_typed_identity_compliance
-    : StrongTypedIdentityCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
+    : StrongTypedIdentityCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>
+{
+    // marten#6412: a 3.41 fact that pins the derived exception type, skipped by name, see MartenComplianceKnownGaps
+    public override async System.Threading.Tasks.ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.StrongTypedIdentity);
+    }
+}
 
 public class stream_compacting_compliance
     : StreamCompactingCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;

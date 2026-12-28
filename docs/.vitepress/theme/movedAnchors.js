@@ -111,6 +111,41 @@ const movedAnchors = {
     '/events/deleting-streams': [
       'deleting-a-stream-permanently'
     ]
+  },
+  '/events/projections/multi-stream-projections': {
+    '/events/projections/multi-stream-recipes': [
+      'a-single-global-document',
+      'under-conjoined-tenancy',
+      'events-that-cover-a-range-of-documents',
+      'when-a-hand-written-projection-is-still-the-answer',
+      'time-based-segmentation-monthly-activity-per-account',
+      'events',
+      'read-model',
+      'projection',
+      'registration',
+      'how-it-works'
+    ],
+    '/events/projections/custom-grouping': [
+      'custom-grouper',
+      'grouping-events-when-the-aggregate-id-is-not-on-the-event',
+      'pattern-1-resolve-the-aggregate-id-through-an-inline-lookup-projection',
+      'example',
+      'pattern-2-keep-the-linked-single-stream-ids-on-the-projected-document-then-query-by-containment',
+      'example-1',
+      'pattern-4-batch-aware-grouper-with-in-memory-lookup-plus-db-fallback',
+      'example-2',
+      'pattern-3-emit-a-derived-event-that-contains-the-group-key-using-live-aggregation-plus-the-aggregate-handler-workflow',
+      'example-3'
+    ],
+    '/events/projections/fan-out': [
+      'event-fan-out-rules',
+      'fanning-out-before-grouping',
+      'using-custom-grouper-with-fan-out-feature-for-event-projections',
+      'the-scenario',
+      'custom-projection-with-custom-grouper',
+      'fan-out-using-custom-grouper',
+      'utilizing-the-withdata-extension-method'
+    ]
   }
 }
 

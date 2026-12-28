@@ -260,16 +260,24 @@ internal sealed class MartenClosedShapeStorageRules<TDoc, TId>: IClosedShapeStor
             return;
         }
 
-        if (!parentVersions.ByType.TryGetValue(typeof(TDoc), out var versions))
+        // #6471: the trackers lock their own members, so their dictionaries are written under the same locks
+        object? versions;
+        lock (parentVersions.SyncRoot)
         {
-            versions = _useNumericRevisions
-                ? new Dictionary<TId, long>()
-                : new Dictionary<TId, Guid>();
+            if (!parentVersions.ByType.TryGetValue(typeof(TDoc), out versions))
+            {
+                versions = _useNumericRevisions
+                    ? new Dictionary<TId, long>()
+                    : new Dictionary<TId, Guid>();
 
-            parentVersions.ByType[typeof(TDoc)] = versions;
+                parentVersions.ByType[typeof(TDoc)] = versions;
+            }
         }
 
-        nestedVersions.ByType[typeof(TDoc)] = versions;
+        lock (nestedVersions.SyncRoot)
+        {
+            nestedVersions.ByType[typeof(TDoc)] = versions;
+        }
     }
 
     private IEnumerable<ISqlFragment> extraFilters(ISqlFragment query, IStorageSession session)
