@@ -32,9 +32,11 @@ public partial class MartenComplianceFixture
 
     /// <summary>
     ///     marten#6412 item 5: <c>Events.UseArchivedStreamPartitioning</c>, the hot/cold split of <c>mt_events</c> and
-    ///     <c>mt_streams</c> on <c>is_archived</c>.
+    ///     <c>mt_streams</c> on <c>is_archived</c>. Not under the tenant-partitioned axis: Marten refuses
+    ///     <c>UseTenantPartitionedEvents</c> together with <c>UseArchivedStreamPartitioning</c> at startup until
+    ///     marten#4596 sub-partitions by both, so the partitioned facts skip there.
     /// </summary>
-    public override bool SupportsArchivedStreamPartitioning => true;
+    public override bool SupportsArchivedStreamPartitioning => !TenantPartitionedAxis;
 
     /// <summary>
     ///     HStore keeps one value per tag type on <c>mt_events.tags</c>, and <c>EventTagOperations.BuildHstore</c>
