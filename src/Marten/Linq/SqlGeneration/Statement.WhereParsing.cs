@@ -20,24 +20,7 @@ public abstract partial class Statement: IWhereFragmentHolder
 
     public ISqlFragment[] AllFilters()
     {
-        return Wheres.SelectMany(enumerateWheres).ToArray();
-    }
-
-    private ISqlFragment[] enumerateWheres(ISqlFragment where)
-    {
-        if (where is CompoundWhereFragment compound)
-        {
-            return compound.Children.SelectMany(enumerateWheres).ToArray();
-        }
-
-        // compiled-query parameter matching has to see the filters inside a
-        // correlated EXISTS as well
-        if (where is ExistsCollectionFilter exists)
-        {
-            return enumerateWheres(exists.Inner).Append(where).ToArray();
-        }
-
-        return new[] { where };
+        return Wheres.SelectMany(GroupBySqlFragment.EnumerateFragments).ToArray();
     }
 
     void IWhereFragmentHolder.Register(ISqlFragment filter)

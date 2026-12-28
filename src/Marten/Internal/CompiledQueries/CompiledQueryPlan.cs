@@ -29,12 +29,22 @@ public class CompiledQueryPlan : ICommandBuilder
 {
     public Type QueryType { get; }
     public Type OutputType { get; }
-    public const string ParameterPlaceholder = "^";
+
+    /// <summary>
+    ///     Stands for a parameter in the SQL of a plan. No SQL can contain this character, while a regular expression or
+    ///     the key of a dictionary can contain any other
+    /// </summary>
+    public const string ParameterPlaceholder = "\0";
 
     public List<MemberInfo> InvalidMembers { get; } = new();
     public List<IQueryMember> QueryMembers { get; } = new();
     public List<MemberInfo> IncludeMembers { get; } = new();
     internal List<IIncludePlan> IncludePlans { get; } = new();
+
+    /// <summary>
+    ///     Set to plan enum members with numbers that belong to no value of their type
+    /// </summary>
+    internal ISerializer? Serializer { get; init; }
 
     private readonly List<CommandPlan> _commands = new();
 
@@ -389,6 +399,24 @@ public class CompiledQueryPlan : ICommandBuilder
 
     public object TryCreateUniqueTemplate(Type type)
     {
+        if (Serializer != null && QueryMembers.Any(x => x.Type.IsEnum))
+        {
+            try
+            {
+                return createUniqueTemplate(type, new UniqueValueSource(Serializer));
+            }
+            catch (Exception)
+            {
+                // The query type can refuse a number that is no value of its enum, such as in the switch of a computed
+                // property. Plan with the values of the enum then
+            }
+        }
+
+        return createUniqueTemplate(type, new UniqueValueSource());
+    }
+
+    private object createUniqueTemplate(Type type, UniqueValueSource valueSource)
+    {
         var constructor = type.GetConstructors().MaxBy(x => x.GetParameters().Length);
 
 
@@ -397,8 +425,6 @@ public class CompiledQueryPlan : ICommandBuilder
             throw new InvalidOperationException("Cannot find a suitable constructor for query planning for type " +
                                                 type.FullNameInCode());
         }
-
-        var valueSource = new UniqueValueSource();
 
         var ctorArgs = valueSource.ArgsFor(constructor);
         var query = Activator.CreateInstance(type, ctorArgs);
@@ -435,8 +461,29 @@ public class CompiledQueryPlan : ICommandBuilder
         return QueryCompiler.Finders.All(x => x.AreValuesUnique(query, this));
     }
 
+    private readonly HashSet<ICompiledQueryAwareFilter> _filters = new();
+
+    // By the name of the parameter. A filter that is rendered twice, such as a count that is projected and ordered by,
+    // writes two parameters and only remembers the last name
+    private readonly Dictionary<string, ICompiledQueryAwareFilter> _filtersByParameter = new();
+
+    internal void AddFilter(ICompiledQueryAwareFilter filter)
+    {
+        _filters.Add(filter);
+        if (filter.ParameterName != null)
+        {
+            _filtersByParameter[filter.ParameterName] = filter;
+        }
+    }
+
+    /// <param name="filters">
+    ///     The filters found by walking the query. Marten's own have already reported themselves
+    /// </param>
     public void MatchParameters(StoreOptions options, ICompiledQueryAwareFilter[] filters)
     {
+        foreach (var filter in filters) AddFilter(filter);
+        filters = _filters.ToArray();
+
         // A filter can carry more than one member value inside a single parameter
         // (jsonpath vars payloads, containment dictionaries), but the loop below
         // stops at the first member that matches each parameter. Let every filter
@@ -457,9 +504,12 @@ public class CompiledQueryPlan : ICommandBuilder
                 }
                 else
                 {
+                    ICompiledQueryAwareFilter[] writtenBy =
+                        _filtersByParameter.TryGetValue(usage.Parameter.ParameterName, out var writer) ? [writer] : [];
+
                     foreach (var queryMember in QueryMembers)
                     {
-                        if (queryMember.TryMatch(usage.Parameter, options, filters, out var filter))
+                        if (queryMember.TryMatch(usage.Parameter, options, writtenBy, out var filter))
                         {
                             usage.Member = queryMember;
                             usage.Filter = filter;

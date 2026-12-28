@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Marten.Linq;
 using Marten.Linq.Includes;
+using Marten.Linq.Members;
 using Marten.Linq.QueryHandlers;
 using Npgsql;
 using Weasel.Postgresql;
@@ -100,6 +101,14 @@ internal abstract class SourceGeneratedCompiledQueryHandlerBase<TOut>: IQueryHan
                     // Source-gen binder path — direct property/field read inside
                     // the generated switch, no reflection.
                     _descriptor.BindParameter(parameter, _query, memberInfo.Name, _enumAsString);
+
+                    // The binder writes the declared name of an enum member, and the serializer can store another (#5376)
+                    if (_enumAsString && usage.Member.Type.IsEnum)
+                    {
+                        parameter.Value = EnumMemberNames.Of(((IMartenSession)session).Serializer, usage.Member.Type,
+                            usage.Member.GetValueAsObject(_query));
+                    }
+
                     continue;
                 }
 

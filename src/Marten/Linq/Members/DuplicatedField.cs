@@ -44,7 +44,7 @@ public class DuplicatedField: IQueryableMember, IComparableMember, IHasChildrenM
 
         if (MemberType.IsEnum || MemberType.IsNullable() && MemberType.GetGenericArguments()[0].IsEnum)
         {
-            var enumType = MemberType.IsEnum ? MemberType : MemberType.GetGenericArguments()[0];
+            var enumType = EnumType = MemberType.IsEnum ? MemberType : MemberType.GetGenericArguments()[0];
 
             if (enumStorage == EnumStorage.AsString)
             {
@@ -72,7 +72,7 @@ public class DuplicatedField: IQueryableMember, IComparableMember, IHasChildrenM
                         return null;
                     }
 
-                    return (int)raw;
+                    return Convert.ToInt32(raw);
                 };
             }
         }
@@ -173,6 +173,12 @@ public class DuplicatedField: IQueryableMember, IComparableMember, IHasChildrenM
         return _parseObject(value);
     }
 
+    // The enum this column holds the values of, nullable or not
+    internal Type? EnumType { get; }
+
+    // The value as this column holds it
+    internal object ParseObject(object value) => _parseObject(value);
+
     string IQueryableMember.SelectorForDuplication(string pgType)
     {
         throw new NotSupportedException();
@@ -191,7 +197,12 @@ public class DuplicatedField: IQueryableMember, IComparableMember, IHasChildrenM
             };
         }
 
-        return new ComparisonFilter(this, new CommandParameter(_parseObject(constant.Value), DbType), op);
+        // A compiled query binds an enum the way the serializer stores it, and this column can hold another form
+        ISqlFragment parameter = EnumType != null && SerializerSource != null
+            ? new DuplicatedEnumParameter(this, SerializerSource(), constant.Value)
+            : new CommandParameter(ParseObject(constant.Value), DbType);
+
+        return new ComparisonFilter(this, parameter, op);
     }
 
     public string JSONBLocator { get; set; }

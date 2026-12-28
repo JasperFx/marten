@@ -26,7 +26,6 @@ internal class IsOneOf: IMethodCallParser
         MethodCallExpression expression)
     {
         var queryableMember = memberCollection.MemberFor(expression.Arguments[0]);
-        var locator = queryableMember.TypedLocator;
         var values = expression.Arguments[1].ReduceToConstant().Value!;
 
         if (queryableMember is ICollectionMember collectionMember)
@@ -36,11 +35,7 @@ internal class IsOneOf: IMethodCallParser
 
         if (queryableMember.MemberType.IsEnum)
         {
-            // #5376: the fragment renders each value with ToString() unless it is told otherwise, and
-            // that is the declared name rather than the one the serializer stored (weasel#591).
-            var serializer = options.Serializer();
-            return new EnumIsOneOfWhereFragment(values, serializer.EnumStorage, locator,
-                EnumMemberNames.RendererFor(serializer, queryableMember.MemberType));
+            return IsOneOfFilter.ForEnum(queryableMember, values, options.Serializer());
         }
         else if (queryableMember.IsGenericInterfaceImplementation(typeof(IValueTypeMember<,>)))
         {
@@ -87,6 +82,25 @@ internal class IsOneOfFilter: ISqlFragment
         return new IsOneOfFilter(member, new CommandParameter(values));
     }
 
+    /// <summary>
+    ///     <c>member = ANY(?)</c> for a list of enum values, each in the form the member holds it. A duplicated field has
+    ///     a form of its own.
+    /// </summary>
+    internal static ISqlFragment ForEnum(IQueryableMember member, object values, ISerializer serializer)
+    {
+        if (member is DuplicatedField field)
+        {
+            return CompoundWhereFragment.And(
+                new IsOneOfFilter(field, new DuplicatedEnumParameter(field, serializer, (Array)values)),
+                new IsNotNullFilter(field));
+        }
+
+        // #5376: the fragment renders each value with ToString() unless it is told otherwise, and
+        // that is the declared name rather than the one the serializer stored (weasel#591).
+        return new EnumIsOneOfWhereFragment(values, serializer.EnumStorage, member.TypedLocator,
+            EnumMemberNames.RendererFor(serializer, member.MemberType));
+    }
+
     private static Type? elementTypeOf(Type collectionType)
     {
         if (collectionType.IsArray) return collectionType.GetElementType();
@@ -97,9 +111,9 @@ internal class IsOneOfFilter: ISqlFragment
     }
 
     private readonly ISqlFragment _member;
-    private readonly CommandParameter _parameter;
+    private readonly ISqlFragment _parameter;
 
-    public IsOneOfFilter(ISqlFragment member, CommandParameter parameter)
+    public IsOneOfFilter(ISqlFragment member, ISqlFragment parameter)
     {
         _member = member;
         _parameter = parameter;

@@ -55,13 +55,7 @@ internal class MemoryExtensionsContains: IMethodCallParser
                     ? constant.Value
                     : ((IEnumerable)constant.Value).Cast<object>().ToArray();
 
-                // #5376: render each value as the serializer stored it, not as it is declared.
-                var serializer = options.Serializer();
-                return new EnumIsOneOfWhereFragment(
-                    arrayValue,
-                    serializer.EnumStorage,
-                    collectionMember.TypedLocator,
-                    EnumMemberNames.RendererFor(serializer, collectionMember.MemberType));
+                return IsOneOfFilter.ForEnum(collectionMember, arrayValue, options.Serializer());
             }
 
             return IsOneOfFilter.ForCapturedValues(collectionMember, constant.Value!);

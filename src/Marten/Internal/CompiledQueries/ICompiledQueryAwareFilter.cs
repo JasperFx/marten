@@ -2,6 +2,7 @@
 using System;
 using System.Reflection;
 using Npgsql;
+using Weasel.Postgresql;
 
 namespace Marten.Internal.CompiledQueries;
 
@@ -35,4 +36,17 @@ public interface ICompiledQueryAwareFilter
     Action<NpgsqlParameter, object> BuildSetter();
 
     string ParameterName { get; }
+}
+
+internal static class CompiledQueryAwareFilterExtensions
+{
+    /// <summary>
+    ///     Every filter of Marten calls this at the end of its <c>Apply()</c>, whether it wrote a parameter or not. It
+    ///     is how a compiled query's plan finds the filter, wherever the query holds it and however often it is
+    ///     rendered. A filter the plan does not know keeps the value the plan was built with, without an error.
+    /// </summary>
+    public static void ReportToPlan(this ICommandBuilder builder, ICompiledQueryAwareFilter filter)
+    {
+        (builder as CompiledQueryPlan)?.AddFilter(filter);
+    }
 }

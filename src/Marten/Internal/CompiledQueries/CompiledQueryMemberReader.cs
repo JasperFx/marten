@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Reflection;
+using Marten.Linq.Members;
 
 namespace Marten.Internal.CompiledQueries;
 
@@ -29,5 +30,18 @@ internal static class CompiledQueryMemberReader
                 $"Unable to read compiled-query parameter from {member.DeclaringType?.FullName}.{member.Name}: " +
                 $"member kind {member.MemberType} is not supported (expected Property or Field).")
         };
+    }
+
+    /// <summary>
+    /// Whether a constant of the parsed query is the value a query member was planned with, as
+    /// <see cref="ICompiledQueryAwareFilter.TryMatchValue"/> receives it: an enum arrives as its number or as the name
+    /// it is stored under.
+    /// </summary>
+    public static bool IsPlannedValue(object? constant, object memberValue, ISerializer serializer)
+    {
+        return memberValue.Equals(constant) ||
+               (constant is Enum e && (memberValue is int number
+                   ? Enum.ToObject(e.GetType(), number).Equals(e)
+                   : memberValue.Equals(EnumMemberNames.Of(serializer, e.GetType(), e))));
     }
 }
