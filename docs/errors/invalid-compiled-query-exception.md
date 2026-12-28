@@ -11,6 +11,8 @@ type and why. The common causes:
 - The expression reads a value computed from the query object, in `QueryIs()` or in a `Select()` projection Marten runs
   on the client. A compiled query is planned once, so that value would be frozen at the one it had when the plan was
   built.
+- The expression uses a member of the query object as a dictionary key or a list position. Marten writes those into the
+  text of the SQL, so only a constant works there.
 - The expression itself is one Marten can't translate.
 
 ## What to do

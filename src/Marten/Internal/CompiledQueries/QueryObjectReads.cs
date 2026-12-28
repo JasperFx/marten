@@ -30,6 +30,10 @@ namespace Marten.Internal.CompiledQueries;
 ///         member to <c>int?</c> to compare it), or when it is an inline array whose elements each pass,
 ///         which the plan binds element by element. Anything else is refused.
 ///     </para>
+///     <para>
+///         A dictionary key or a list position, <c>x.Tags[Key]</c> or <c>x.Children[Position]</c>, is refused even when
+///         it is read directly: it is written into the text of the SQL, where no parameter can carry it.
+///     </para>
 /// </remarks>
 internal static class QueryObjectReads
 {
@@ -38,6 +42,12 @@ internal static class QueryObjectReads
     {
         var finder = new ClosedReadFinder(query);
         finder.Visit(queryIs);
+
+        if (finder.IndexReads.FirstOrDefault() is { } index)
+        {
+            throw new InvalidCompiledQueryException(
+                $"Invalid compiled query type `{query.GetType().FullNameInCode()}`. Its QueryIs() uses `{describe(index, query)}` as a dictionary key or a position in a list. Marten writes those into the text of the SQL, and a compiled query is planned once, so it would be frozen at the value it had when the plan was built. Use a constant there, or run this as a normal LINQ query instead of a compiled one.");
+        }
 
         foreach (var read in finder.Reads)
         {
@@ -140,6 +150,11 @@ internal static class QueryObjectReads
 
         public List<Expression> Reads { get; } = new();
 
+        /// <summary>
+        ///     The keys and positions that read the query object
+        /// </summary>
+        public List<Expression> IndexReads { get; } = new();
+
         public override Expression? Visit(Expression? node)
         {
             if (node == null)
@@ -164,6 +179,34 @@ internal static class QueryObjectReads
             }
 
             return base.Visit(node);
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node.Method.Name == "get_Item" || node.IsElementIndexer())
+            {
+                addIndexRead(node.Arguments.Last());
+            }
+
+            return base.VisitMethodCall(node);
+        }
+
+        protected override Expression VisitBinary(BinaryExpression node)
+        {
+            if (node.NodeType == ExpressionType.ArrayIndex)
+            {
+                addIndexRead(node.Right);
+            }
+
+            return base.VisitBinary(node);
+        }
+
+        private void addIndexRead(Expression index)
+        {
+            if (ReadsQuery(index, _query))
+            {
+                IndexReads.Add(index);
+            }
         }
 
         public static bool ReadsQuery(Expression expression, object query)
