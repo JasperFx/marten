@@ -9,8 +9,8 @@ using Shouldly;
 
 namespace LinqTests.Operators;
 
-// marten#6412: group_by_simple_key_with_multiple_aggregates, group_by_with_average and group_by_with_long_count stay. They
-// project into anonymous types, which GroupBySelectParser.VisitNew parses; LinqGroupByCompliance uses member-init classes.
+// marten#6412 / jasperfx#1562: group_by_simple_key_with_multiple_aggregates, group_by_with_average and
+// group_by_with_long_count are LinqGroupByCompliance's anonymous-type facts since JasperFx 3.43.
 public class group_by_operator: OneOffConfigurationsContext
 {
     private IDocumentStore _store;
@@ -62,38 +62,6 @@ public class group_by_operator: OneOffConfigurationsContext
     #endregion
 
     [Fact]
-    public async Task group_by_simple_key_with_multiple_aggregates()
-    {
-        await SetupTargetData();
-
-        var results = await _session.Query<Target>()
-            .GroupBy(x => x.Color)
-            .Select(g => new
-            {
-                Color = g.Key,
-                Count = g.Count(),
-                Total = g.Sum(x => x.Number),
-                Min = g.Min(x => x.Number),
-                Max = g.Max(x => x.Number)
-            })
-            .ToListAsync();
-
-        results.Count.ShouldBe(3);
-
-        var blue = results.Single(x => x.Color == Colors.Blue);
-        blue.Count.ShouldBe(2);
-        blue.Total.ShouldBe(30);
-        blue.Min.ShouldBe(10);
-        blue.Max.ShouldBe(20);
-
-        var green = results.Single(x => x.Color == Colors.Green);
-        green.Count.ShouldBe(3);
-        green.Total.ShouldBe(120);
-        green.Min.ShouldBe(30);
-        green.Max.ShouldBe(50);
-    }
-
-    [Fact]
     public async Task group_by_with_having()
     {
         await SetupTargetData();
@@ -107,37 +75,6 @@ public class group_by_operator: OneOffConfigurationsContext
         // Blue=2, Green=3, Red=1 -> Red filtered by HAVING
         results.Count.ShouldBe(2);
         results.ShouldNotContain(x => x.Color == Colors.Red);
-    }
-
-    [Fact]
-    public async Task group_by_with_average()
-    {
-        await SetupTargetData();
-
-        var results = await _session.Query<Target>()
-            .GroupBy(x => x.Color)
-            .Select(g => new { Color = g.Key, Avg = g.Average(x => x.Double) })
-            .ToListAsync();
-
-        results.Count.ShouldBe(3);
-        results.Single(x => x.Color == Colors.Blue).Avg.ShouldBe(2.0, tolerance: 0.01);
-        results.Single(x => x.Color == Colors.Green).Avg.ShouldBe(4.5, tolerance: 0.01);
-        results.Single(x => x.Color == Colors.Red).Avg.ShouldBe(6.5, tolerance: 0.01);
-    }
-
-    [Fact]
-    public async Task group_by_with_long_count()
-    {
-        await SetupTargetData();
-
-        var results = await _session.Query<Target>()
-            .GroupBy(x => x.Color)
-            .Select(g => new { Color = g.Key, Count = g.LongCount() })
-            .ToListAsync();
-
-        results.Count.ShouldBe(3);
-        results.Single(x => x.Color == Colors.Blue).Count.ShouldBe(2L);
-        results.Single(x => x.Color == Colors.Green).Count.ShouldBe(3L);
     }
 
     [Fact]

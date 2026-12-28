@@ -20,7 +20,8 @@ public record Bug6080Ordered(string Customer);
 
 /// <summary>
 ///     #6080: under conjoined tenancy, <c>AssignTagWhere</c> tags only the session tenant's events, and moves only
-///     that tenant's tag versions, whichever way the tags are stored.
+///     that tenant's tag versions, whichever way the tags are stored. Tagging an archived event is
+///     DcbConjoinedTenancyCompliance's, TagTables and HStore, since JasperFx 3.43 (jasperfx#1562).
 /// </summary>
 public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
 {
@@ -128,43 +129,5 @@ public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
         {
             (await tagRowsOfAnotherTenantsEventAsync()).ShouldBe(0);
         }
-    }
-
-    // marten#6412: the TagTables row is archived_partitioning_dcb_conjoined_tenancy_compliance's
-    // assign_tag_where_can_tag_an_archived_event since JasperFx 3.42, with the same assertions. The HStore row stays: no
-    // compliance fixture combines HStore tags with archived stream partitioning.
-    [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6080_assign_tag_where_stays_in_its_tenant.assign_tag_where_can_tag_an_archived_event")]
-    [InlineData(DcbStorageMode.HStore)]
-    public async Task assign_tag_where_can_tag_an_archived_event(DcbStorageMode mode)
-    {
-        configure_6080(mode);
-        var archived = await order(Red, "Alice");
-        await order(Red, "Bob");
-
-        await using (var session = theStore.LightweightSession(Red))
-        {
-            session.Events.ArchiveStream(archived);
-            await session.SaveChangesAsync();
-        }
-
-        var region = new Bug6080RegionId(Guid.NewGuid());
-        var typeName = orderedTypeName;
-        await using (var session = theStore.LightweightSession(Red))
-        {
-            session.Events.AssignTagWhere(x => x.EventTypeName == typeName, region);
-            await session.SaveChangesAsync();
-        }
-
-        // A tag read leaves out archived events
-        (await customersTagged(Red, region)).ShouldBe(["Bob"]);
-
-        // and finds the archived one's tag once the stream is back
-        await using (var session = theStore.LightweightSession(Red))
-        {
-            session.Events.UnArchiveStream(archived);
-            await session.SaveChangesAsync();
-        }
-
-        (await customersTagged(Red, region)).ShouldBe(["Alice", "Bob"]);
     }
 }

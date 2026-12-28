@@ -60,6 +60,37 @@ ValueTask<T?> ProjectLatest<T>(string id, CancellationToken cancellation = defau
 3. Returns the result. Nothing is stored in the session: the async daemon updates the stored
    document from the committed events, as it would without the call
 
+## ProjectLatest Folds Onto the Aggregate the Session Holds {#folds-in-place}
+
+As a performance optimization, `ProjectLatest` applies the pending events to the instance of the aggregate
+the session already holds, rather than loading or building a fresh copy first. The session has the committed
+state in hand, so reading it again would only cost another database round trip, or another replay of the
+stream. That instance is:
+
+- the write handle's `stream.Aggregate`, when you called `FetchForWriting()` on the stream earlier in the same
+  session. This needs `UseIdentityMapForAggregates`, which is on by default. With it off, `FetchForWriting()`
+  doesn't leave the aggregate in the session, and `ProjectLatest` reads the aggregate again.
+- for an `Inline` aggregate in an identity map or dirty-tracked session, the document the session tracks,
+  whether you loaded it with `LoadAsync()` or it came from `FetchForWriting()`.
+
+What that means for your code:
+
+- **A mutable aggregate**, one with `void Apply()` methods, is changed in place. After `ProjectLatest`, the
+  write handle's `stream.Aggregate`, and a tracked document you loaded yourself, already show the pending
+  events, before `SaveChangesAsync()` is called.
+- **An immutable aggregate**, one whose `Apply()` methods return a new instance, can't be changed in place.
+  `stream.Aggregate` and the tracked document keep the committed state, and only the aggregate `ProjectLatest`
+  returns has the pending events.
+- **Each pending event is applied once.** After folding, Marten lets go of that instance: it leaves the
+  session's identity map and, for an `Inline` aggregate, the session's document tracking. A second
+  `ProjectLatest` in the same session, and the inline projection at `SaveChangesAsync()`, start again from
+  the stored state, so neither applies the pending events a second time.
+
+If your code needs `stream.Aggregate` to stay exactly as it was fetched, use an immutable aggregate, or don't
+read the write handle's aggregate after calling `ProjectLatest`. `FetchLatest` before the commit follows the
+same rule on a `Live` or `Async` aggregate; see
+[FetchLatest after FetchForWriting](/events/projections/read-aggregates#fetch-latest-before-the-commit).
+
 ## Example
 
 ```csharp

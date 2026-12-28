@@ -56,6 +56,12 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
     private readonly SemaphoreSlim _applyingChanges = new(1, 1);
     private readonly SemaphoreSlim _seeding = new(1, 1);
 
+    // #6510: one tenant provisioner at a time in this process, waited for before any connection is opened. Assigning
+    // a tenant waits for the registry's advisory lock on a control database connection, and may open another; creating
+    // its partitions waits for the shard's provisioning lock and does the DDL on further connections. Without the turn,
+    // a burst of new tenants larger than a pool filled it with waiters, and the one holding the lock could not finish.
+    private readonly SemaphoreSlim _provisioning = new(1, 1);
+
     // Advisory lock key for tenant assignment serialization
     private const int AdvisoryLockKey = 4173_0001; // Unique to sharded tenancy
 
@@ -495,6 +501,20 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
         await maybeApplyChanges().ConfigureAwait(false);
         await maybeSeedDatabases().ConfigureAwait(false);
 
+        // #6510: this process's turn at provisioning, waited for before the control connection is opened
+        await _provisioning.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await assignTenantAsync(tenantId, databaseId, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _provisioning.Release();
+        }
+    }
+
+    private async Task assignTenantAsync(string tenantId, string databaseId, CancellationToken ct)
+    {
         // Read before the assignment is written, for publishTenant below
         var removals = Volatile.Read(ref _tenantRemovals);
 
@@ -986,8 +1006,20 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
         // again from a fresh read, which throws for a disabled tenant and provisions a removed one anew.
         while (true)
         {
-            var database = await tryFindOrAssignTenantDatabaseAsync(tenantId).ConfigureAwait(false);
-            if (database != null) return database;
+            await _provisioning.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                // #6510: another resolution in this process may have provisioned the tenant while this one waited its
+                // turn, and its turn covered the partitions too
+                if (_tenantToDatabase.TryFind(tenantId, out var provisioned)) return provisioned;
+
+                var database = await tryFindOrAssignTenantDatabaseAsync(tenantId).ConfigureAwait(false);
+                if (database != null) return database;
+            }
+            finally
+            {
+                _provisioning.Release();
+            }
         }
     }
 

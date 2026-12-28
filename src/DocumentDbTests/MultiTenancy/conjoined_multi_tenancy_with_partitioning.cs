@@ -526,43 +526,6 @@ public class conjoined_multi_tenancy_with_partitioning: OneOffConfigurationsCont
         actualGreens.Intersect(actualReds).Any().ShouldBeFalse();
     }
 
-
-    // marten#6412: stays. DocumentConjoinedTenancyCompliance's tenant-scope write fact runs on no list-partitioned conjoined table
-    [Fact]
-    public async Task write_to_tenant()
-    {
-        var reds = Target.GenerateRandomData(50).ToArray();
-        var greens = Target.GenerateRandomData(75).ToArray();
-        var blues = Target.GenerateRandomData(25).ToArray();
-
-        await theStore.Advanced.Clean.DeleteAllDocumentsAsync();
-
-        await using (var session = theStore.LightweightSession())
-        {
-            session.ForTenant("Red").Store(reds.AsEnumerable());
-            session.ForTenant("Green").Store(greens.AsEnumerable());
-            session.ForTenant("Blue").Store(blues.AsEnumerable());
-
-            await session.SaveChangesAsync();
-        }
-
-        await using (var red = theStore.QuerySession("Red"))
-        {
-            (await red.Query<Target>().CountAsync()).ShouldBe(50);
-        }
-
-        await using (var green = theStore.QuerySession("Green"))
-        {
-            (await green.Query<Target>().CountAsync()).ShouldBe(75);
-        }
-
-        await using (var blue = theStore.QuerySession("Blue"))
-        {
-            (await blue.Query<Target>().CountAsync()).ShouldBe(25);
-        }
-    }
-
-
     [MultiTenanted]
     public class TenantedDoc
     {

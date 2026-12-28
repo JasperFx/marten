@@ -554,6 +554,11 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
                 _shardAssignments[tenantId] = databaseName;
             }
         }
+        else if (config.TenantDatabasesThroughAMasterTable)
+        {
+            // jasperfx#1562: the master-table tenancy axis, see MartenComplianceFixture.Jfx343.cs
+            configureMasterTableTenancy(options, config, connectionStrings);
+        }
         else
         {
             options.MultiTenantedDatabases(x =>

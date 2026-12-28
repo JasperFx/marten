@@ -215,6 +215,14 @@ session is opened for an unknown tenant ID, Marten will automatically:
 This means your application code can simply use `store.LightweightSession("any-tenant-id")` and
 Marten handles the rest.
 
+Within one process, new tenants are provisioned one at a time, and each waits for its turn before it opens
+a connection. A session opened for a tenant that another session provisioned while it waited finds the tenant
+ready and skips the work. A burst of first sessions for more new tenants than the connection pool holds
+therefore waits its turn instead of draining the pool. Before Marten 10.8, the waiters each held a
+connection, and once they filled the pool the provisioner holding the lock could not get the connection it
+needed to finish. `Advanced.AddTenantToShardAsync()` takes the same turns, and so does
+`Advanced.AddMartenManagedTenantsAsync()` for each connection pool.
+
 ### When an Assigned Database Is Missing {#assigned-shard-not-found}
 
 A tenant stays on the database it was assigned to. If that database is no longer in the pool, opening a session for the

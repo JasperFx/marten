@@ -185,6 +185,26 @@ For `Live` and `Async`, this only applies to the first `FetchLatest` after `Fetc
 new events can change that `Invoice` in place. Any later `FetchLatest` in the same session loads the `Invoice` from the
 database, so until you call `SaveChangesAsync()`, it won't include the events you just appended.
 
+### FetchLatest Before the Commit {#fetch-latest-before-the-commit}
+
+The optimization above means that, before `SaveChangesAsync()`, what `FetchLatest` answers depends on the
+lifecycle and on the order of your calls. Say a session calls `FetchForWriting()`, appends one event, and then
+reads the aggregate again without committing:
+
+| Lifecycle       | First `FetchLatest`        | `ProjectLatest`            | Any `FetchLatest` after that |
+|-----------------|----------------------------|----------------------------|------------------------------|
+| `Live`, `Async` | includes the pending event | includes the pending event | committed state only         |
+| `Inline`        | committed state only       | includes the pending event | committed state only         |
+
+On a `Live` or `Async` aggregate, the first `FetchLatest` folds the write handle's pending events onto its
+`stream.Aggregate`, so a mutable aggregate is changed in place, and then lets go of that instance. Every later read
+in the session goes to the database, where the pending events are not stored yet. On an `Inline` aggregate,
+`FetchLatest` returns the stored document as it is. After `SaveChangesAsync()`, every one of these reads returns
+the committed aggregate, pending events included.
+
+If you need the pending events before the commit, call `ProjectLatest`, which includes them whatever came before
+it. See [ProjectLatest folds onto the aggregate the session holds](/events/projections/project-latest#folds-in-place).
+
 In all cases, the `FetchForWriting` + `FetchLatest` combination is working together to get you
 the correct information in the most efficient way possible by eliminating extra trips to the
 database.
