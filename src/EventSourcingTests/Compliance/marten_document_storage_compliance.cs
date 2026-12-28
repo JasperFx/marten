@@ -130,6 +130,12 @@ public class guid_optimistic_concurrency_compliance
 public class document_conjoined_tenancy_compliance
     : DocumentConjoinedTenancyCompliance<MartenDocumentComplianceFixture>;
 
+// jasperfx#1562 (item 3): the same suite with every conjoined table list-partitioned by tenant, which retires
+// conjoined_multi_tenancy_with_partitioning.write_to_tenant.
+[Collection(DocumentComplianceCollection.Name)]
+public class list_partitioned_document_conjoined_tenancy_compliance
+    : DocumentConjoinedTenancyCompliance<MartenListPartitionedDocumentComplianceFixture>;
+
 /*
  * #5543 (jasperfx#870/#927). The tenth suite, 32 facts, and the first cross-store coverage of the
  * surface a monitoring console browses documents through. Unlike the nine above it is not really

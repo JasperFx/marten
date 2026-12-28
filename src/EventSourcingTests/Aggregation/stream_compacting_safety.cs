@@ -16,32 +16,13 @@ namespace EventSourcingTests.Aggregation;
 /// <summary>
 /// Compaction replaces the last event with a <see cref="Compacted{T}"/> snapshot and deletes the rest, so
 /// every way out of it that leaves the history unrecoverable has to be a deliberate one. These pin the two
-/// that were not: a stream folding to no aggregate, and an archiver the store could not call.
+/// that were not: a stream folding to no aggregate, and an archiver the store could not call. The fold-to-nothing
+/// facts, Guid and string keyed, are StreamCompactingCompliance's since JasperFx 3.43 (jasperfx#1562).
 /// </summary>
 public class stream_compacting_safety: IntegrationContext
 {
     public stream_compacting_safety(DefaultStoreFixture fixture): base(fixture)
     {
-    }
-
-    private static readonly object[] TheDeletedStream = [new Opened(), new AEvent(), new AEvent(), new Closed()];
-
-    // marten#6412: stays. StreamCompactingCompliance's fold-to-nothing facts are Guid-keyed only
-    [Fact]
-    public async Task a_string_stream_folding_to_null_keeps_every_event()
-    {
-        await UsePermutation(StorePermutation.StringStreamIntEnum);
-
-        var streamKey = Guid.NewGuid().ToString();
-        theSession.Events.StartStream<ClosableAggregate>(streamKey, TheDeletedStream);
-        await theSession.SaveChangesAsync();
-
-        await theSession.Events.CompactStreamAsync<ClosableAggregate>(streamKey);
-        await theSession.SaveChangesAsync();
-
-        var events = await theSession.Events.FetchStreamAsync(streamKey);
-        events.Select(x => x.Data.GetType())
-            .ShouldBe([typeof(Opened), typeof(AEvent), typeof(AEvent), typeof(Closed)]);
     }
 
     [Fact]

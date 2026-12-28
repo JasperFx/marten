@@ -573,7 +573,14 @@ public partial class MartenDocumentComplianceFixture: DocumentStorageComplianceF
         // names the types and the fixture replays them, exactly as with OptimisticConcurrencyTypes.
         foreach (var type in config.ConjoinedDocuments)
         {
-            options.Storage.MappingFor(type).TenancyStyle = TenancyStyle.Conjoined;
+            var mapping = options.Storage.MappingFor(type);
+            mapping.TenancyStyle = TenancyStyle.Conjoined;
+
+            // jasperfx#1562: the list-partitioned conjoined document axis, see MartenDocumentComplianceFixture.Jfx343.cs
+            if (config.ListPartitionConjoinedDocuments)
+            {
+                partitionByTenantList(mapping, config);
+            }
         }
 
         // #6367: what Metadata(m => m.Version.MapTo(x => x.Member)) / m.Revision.MapTo(...) set. The member's CLR type

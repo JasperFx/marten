@@ -34,8 +34,8 @@ public class document_identity_assignment_compliance: DocumentIdentityAssignment
 
 /// <summary>
 /// jasperfx#1471. Replaces DocumentDbTests.HierarchicalStorage.delete_by_where_for_hierarchy_Tests, most of
-/// Bug_1484_store_overloads_Tests and LinqTests.Bugs.Bug_997. persist_and_load_for_hierarchy_Tests stays for its
-/// identity-map assertions.
+/// Bug_1484_store_overloads_Tests and LinqTests.Bugs.Bug_997, and since JasperFx 3.43 (jasperfx#1562) the last of
+/// persist_and_load_for_hierarchy_Tests (an_identity_session_forgets_a_deleted_root_type_document).
 /// </summary>
 [Collection(DocumentComplianceCollection.Name)]
 public class document_hierarchy_compliance: DocumentHierarchyCompliance<MartenDocumentComplianceFixture>;

@@ -25,37 +25,13 @@ public class quick_append_dcb_tag_query_and_consistency_compliance
     : DcbTagQueryAndConsistencyCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class quick_append_fetch_latest_compliance
-    : FetchLatestCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
-    public override async System.Threading.Tasks.ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.InlineFetchLatest);
-    }
-}
+    : FetchLatestCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class quick_append_live_fetch_latest_compliance
-    : LiveFetchLatestCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
-    public override async System.Threading.Tasks.ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.LiveAndAsyncFetchLatest);
-    }
-}
+    : LiveFetchLatestCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class quick_append_async_fetch_latest_compliance
-    : AsyncFetchLatestCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
-    public override async System.Threading.Tasks.ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.LiveAndAsyncFetchLatest);
-    }
-}
+    : AsyncFetchLatestCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class quick_append_fetch_for_writing_compliance
     : FetchForWritingCompliance<MartenQuickAppendComplianceFixture, IDocumentOperations, IQuerySession>;
@@ -146,15 +122,7 @@ public class partitioned_fetch_for_writing_compliance
     : FetchForWritingCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class partitioned_fetch_latest_compliance
-    : FetchLatestCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6477: the facts Marten fails, skipped by name, see MartenComplianceKnownGaps
-    public override async System.Threading.Tasks.ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.InlineFetchLatest);
-    }
-}
+    : FetchLatestCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
 
 // marten#6501: the subscription-timeout fact waits for the shard by ComplianceShardNames.RunsAs since JasperFx 3.41.0
 // (jasperfx#1553), so it finds the per-tenant shard here and runs like the rest.

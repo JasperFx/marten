@@ -20,9 +20,8 @@ public class JoinDocWithTuple
 // #5910: Queryable.Join, LeftJoin and RightJoin are rewritten into the GroupJoin() + SelectMany()
 // (+ DefaultIfEmpty()) form before the query is parsed, so each one is checked twice: the rows match
 // LINQ to Objects over the same data, and the SQL is exactly what the hand-written GroupJoin form gets.
-// marten#6412: what stays here is the *_sql_is_the_group_join_sql facts, which assert Marten's SQL, and the left and right
-// joins that read the missing side with no null check (o.Status). LinqJoinCompliance writes o == null ? null : ..., and
-// leaves the unguarded form to the stores.
+// marten#6412 / jasperfx#1562: the *_sql_is_the_group_join_sql facts stay, as they assert Marten's SQL. The left and right
+// joins that read the missing side with no null check (o.Status) went to LinqJoinCompliance with JasperFx 3.43.
 public class join_operators: OneOffConfigurationsContext
 {
     private IDocumentStore _store = null!;
@@ -66,11 +65,6 @@ public class join_operators: OneOffConfigurationsContext
         _session.Store(_customers);
         _session.Store(_orders);
         await _session.SaveChangesAsync();
-    }
-
-    private static List<JoinedRow> sorted(IEnumerable<JoinedRow> rows)
-    {
-        return rows.OrderBy(x => x.Customer).ThenBy(x => x.Status).ThenBy(x => x.Amount).ToList();
     }
 
     // Runs each query on a fresh session -- so the CTE names, numbered per session, line up -- and
@@ -243,26 +237,6 @@ public class join_operators: OneOffConfigurationsContext
     #region LeftJoin
 
     [Fact]
-    public async Task left_join_keeps_an_unmatched_outer_with_a_null_inner()
-    {
-        await SetupData();
-
-        var results = await _session.Query<JoinCustomer>()
-            .LeftJoin(_session.Query<JoinOrder>(), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinedRow(c.Name, o.Status, (decimal?)o.Amount))
-            .ToListAsync();
-
-        var expected = _customers.LeftJoin(_orders, c => c.Id, o => o.CustomerId,
-            (c, o) => new JoinedRow(c.Name, o?.Status, o?.Amount));
-
-        sorted(results).ShouldBe(sorted(expected));
-
-        var charlie = results.Single(x => x.Customer == "Charlie");
-        charlie.Status.ShouldBeNull();
-        charlie.Amount.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task left_join_sql_is_the_group_join_default_if_empty_sql()
     {
         await SetupData();
@@ -278,74 +252,9 @@ public class join_operators: OneOffConfigurationsContext
                 .ToListAsync());
     }
 
-    [Fact]
-    public async Task left_join_with_where_before_and_ordering_after()
-    {
-        await SetupData();
-
-        var results = await _session.Query<JoinCustomer>()
-            .Where(c => c.City == "Seattle")
-            .LeftJoin(_session.Query<JoinOrder>(), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinedRow(c.Name, o.Status, (decimal?)o.Amount))
-            .OrderBy(x => x.Customer)
-            .ToListAsync();
-
-        results.Select(x => x.Customer).ShouldBe(["Alice", "Alice", "Charlie"]);
-        results.Last().Amount.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task left_join_then_a_where_on_the_outer_side()
-    {
-        await SetupData();
-
-        // A filter on the kept side means the same before and after the join
-        var results = await _session.Query<JoinCustomer>()
-            .LeftJoin(_session.Query<JoinOrder>(), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinedRow(c.Name, o.Status, (decimal?)o.Amount))
-            .Where(x => x.Customer == "Charlie")
-            .ToListAsync();
-
-        results.ShouldBe([new JoinedRow("Charlie", null, null)]);
-    }
-
-    [Fact]
-    public async Task count_over_a_left_join()
-    {
-        await SetupData();
-
-        var count = await _session.Query<JoinCustomer>()
-            .LeftJoin(_session.Query<JoinOrder>(), c => c.Id, o => o.CustomerId,
-                (c, o) => new { c.Name, Amount = (decimal?)o.Amount })
-            .CountAsync();
-
-        count.ShouldBe(4);
-    }
-
     #endregion
 
     #region RightJoin
-
-    [Fact]
-    public async Task right_join_keeps_an_unmatched_inner_with_a_null_outer()
-    {
-        await SetupData();
-
-        var results = await _session.Query<JoinCustomer>()
-            .RightJoin(_session.Query<JoinOrder>(), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinedRow(c.Name, o.Status, o.Amount))
-            .ToListAsync();
-
-        var expected = _customers.RightJoin(_orders, c => c.Id, o => o.CustomerId,
-            (c, o) => new JoinedRow(c?.Name, o.Status, o.Amount));
-
-        sorted(results).ShouldBe(sorted(expected));
-
-        var orphan = results.Single(x => x.Status == "Orphaned");
-        orphan.Customer.ShouldBeNull();
-        orphan.Amount.ShouldBe(400m);
-        results.ShouldNotContain(x => x.Customer == "Charlie");
-    }
 
     [Fact]
     public async Task right_join_sql_is_the_swapped_left_join_sql()
@@ -363,27 +272,8 @@ public class join_operators: OneOffConfigurationsContext
                 .ToListAsync());
     }
 
-    [Fact]
-    public async Task right_join_filters_both_sources()
-    {
-        await SetupData();
-
-        // The Where on the customers keeps every order, and blanks the customer of the ones it removes
-        var results = await _session.Query<JoinCustomer>()
-            .Where(c => c.City == "Seattle")
-            .RightJoin(_session.Query<JoinOrder>().Where(o => o.Status == "Active"), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinedRow(c.Name, o.Status, o.Amount))
-            .ToListAsync();
-
-        var expected = _customers.Where(c => c.City == "Seattle")
-            .RightJoin(_orders.Where(o => o.Status == "Active"), c => c.Id, o => o.CustomerId,
-                (c, o) => new JoinedRow(c?.Name, o.Status, o.Amount));
-
-        sorted(results).ShouldBe(sorted(expected));
-        results.Single(x => x.Amount == 300m).Customer.ShouldBeNull();
-    }
-
     #endregion
+
     #region Tuple results (#6137)
 
     // #6137: a join whose result is a ValueTuple is built from its two sides, each read with the store's

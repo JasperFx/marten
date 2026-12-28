@@ -30,6 +30,15 @@ public class multi_database_tenancy_compliance
         IClassFixture<MultiDatabaseTenancyDatabases>;
 
 /// <summary>
+/// jasperfx#1562 (item 4): the same facts on a store that reads its tenant-to-database map out of a master table
+/// (MultiTenantedDatabasesWithMasterDatabaseTable). Replaces MultiTenancyTests' read_your_writes_per_database. The
+/// conjoined facts co-locate two tenants in one database, which the fixture builds as sharded tenancy either way.
+/// </summary>
+public class master_table_multi_database_tenancy_compliance
+    : MultiDatabaseTenancyCompliance<MartenMasterTableTenancyComplianceFixture, IDocumentOperations, IQuerySession>,
+        IClassFixture<MultiDatabaseTenancyDatabases>;
+
+/// <summary>
 /// Drops the databases <see cref="MultiDatabaseTenancyCompliance{TFixture,TOperations,TQuerySession}" /> asked the
 /// fixture for, after every fact of the class has run. Each fact's fixture creates them only if they are missing.
 /// </summary>

@@ -110,11 +110,11 @@ public record InvoiceCreated(InvoiceNumber Code, decimal Amount);
 
 #endregion
 
-// marten#6412: what NaturalKeyCompliance covers outright is gone from here. Of what stays,
-// fetch_for_writing_existing_stream_by_natural_key and fetch_latest_by_natural_key hold docs samples; the
-// live_* facts run the Live lifecycle, and NaturalKeyCompliance is inline only; the append, exclusive and string-identity
-// facts also assert CurrentVersion, which the shared ones do not; and fetch_for_writing_with_expected_version_by_natural_key
-// calls the plain overload and asserts the versions, where the shared fact uses the (key, expectedVersion) overload.
+// marten#6412 / jasperfx#1562: what NaturalKeyCompliance covers outright is gone from here, the live, append, exclusive,
+// string-identity and wrapped-key facts with JasperFx 3.43. Of what stays, fetch_for_writing_existing_stream_by_natural_key
+// and fetch_latest_by_natural_key hold docs samples; fetch_for_writing_with_expected_version_by_natural_key calls the plain
+// overload and asserts the versions, where the shared fact uses the (key, expectedVersion) overload; the others have no
+// exact shared counterpart.
 public class fetching_by_natural_key: OneOffConfigurationsContext
 {
     #region Guid Stream Identity + Inline Lifecycle
@@ -165,39 +165,6 @@ public class fetching_by_natural_key: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task fetch_for_writing_and_append_events_by_natural_key()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Projections.Snapshot<OrderAggregate>(SnapshotLifecycle.Inline);
-        });
-
-        var orderNumber = new OrderNumber("ORD-002");
-        var streamId = Guid.NewGuid();
-
-        theSession.Events.StartStream<OrderAggregate>(streamId,
-            new OrderCreated(orderNumber, "Bob"));
-        await theSession.SaveChangesAsync();
-
-        var stream = await theSession.Events.FetchForWriting<OrderAggregate, OrderNumber>(orderNumber);
-        stream.Aggregate.ShouldNotBeNull();
-        stream.CurrentVersion.ShouldBe(1);
-
-        stream.AppendOne(new OrderItemAdded("Gadget", 19.99m));
-        stream.AppendOne(new OrderItemAdded("Doohickey", 5.50m));
-        stream.AppendOne(new OrderCompleted());
-        await theSession.SaveChangesAsync();
-
-        // Verify final state by fetching again
-        using var verifySession = theStore.LightweightSession();
-        var verify = await verifySession.Events.FetchForWriting<OrderAggregate, OrderNumber>(orderNumber);
-        verify.Aggregate.ShouldNotBeNull();
-        verify.Aggregate.TotalAmount.ShouldBe(25.49m);
-        verify.Aggregate.IsComplete.ShouldBeTrue();
-        verify.CurrentVersion.ShouldBe(4);
-    }
-
-    [Fact]
     public async Task fetch_latest_by_natural_key()
     {
         StoreOptions(opts =>
@@ -225,31 +192,6 @@ public class fetching_by_natural_key: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task fetch_for_exclusive_writing_by_natural_key()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Projections.Snapshot<OrderAggregate>(SnapshotLifecycle.Inline);
-        });
-
-        var orderNumber = new OrderNumber("ORD-004");
-        var streamId = Guid.NewGuid();
-
-        theSession.Events.StartStream<OrderAggregate>(streamId,
-            new OrderCreated(orderNumber, "Diana"),
-            new OrderItemAdded("Contraption", 42.00m));
-        await theSession.SaveChangesAsync();
-
-        var stream = await theSession.Events.FetchForExclusiveWriting<OrderAggregate, OrderNumber>(orderNumber);
-
-        stream.Aggregate.ShouldNotBeNull();
-        stream.Aggregate.OrderNum.ShouldBe(orderNumber);
-        stream.Aggregate.CustomerName.ShouldBe("Diana");
-        stream.Aggregate.TotalAmount.ShouldBe(42.00m);
-        stream.CurrentVersion.ShouldBe(2);
-    }
-
-    [Fact]
     public async Task null_natural_key_value_is_silently_skipped()
     {
         StoreOptions(opts =>
@@ -273,114 +215,6 @@ public class fetching_by_natural_key: OneOffConfigurationsContext
         var stream = await theSession.Events.FetchForWriting<OrderAggregate, OrderNumber>(orderNumber);
         stream.Aggregate.ShouldNotBeNull();
         stream.Aggregate.CustomerName.ShouldBe("Frank");
-    }
-
-    [Fact]
-    public async Task natural_key_with_wrapped_string_type()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Projections.Snapshot<InvoiceAggregate>(SnapshotLifecycle.Inline);
-        });
-
-        var invoiceCode = new InvoiceNumber("INV-001");
-        var streamId = Guid.NewGuid();
-
-        theSession.Events.StartStream<InvoiceAggregate>(streamId,
-            new InvoiceCreated(invoiceCode, 250.00m));
-        await theSession.SaveChangesAsync();
-
-        var stream = await theSession.Events.FetchForWriting<InvoiceAggregate, InvoiceNumber>(invoiceCode);
-
-        stream.Aggregate.ShouldNotBeNull();
-        stream.Aggregate.InvoiceCode.ShouldBe(invoiceCode);
-        stream.Aggregate.Amount.ShouldBe(250.00m);
-        stream.CurrentVersion.ShouldBe(1);
-    }
-
-    #endregion
-
-    #region Guid Stream Identity + Live Lifecycle
-
-    [Fact]
-    public async Task live_fetch_for_writing_by_natural_key()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Projections.LiveStreamAggregation<OrderAggregate>();
-        });
-
-        var orderNumber = new OrderNumber("ORD-LIVE-001");
-        var streamId = Guid.NewGuid();
-
-        theSession.Events.StartStream<OrderAggregate>(streamId,
-            new OrderCreated(orderNumber, "Grace"),
-            new OrderItemAdded("Sprocket", 7.77m));
-        await theSession.SaveChangesAsync();
-
-        var stream = await theSession.Events.FetchForWriting<OrderAggregate, OrderNumber>(orderNumber);
-
-        stream.Aggregate.ShouldNotBeNull();
-        stream.Aggregate.OrderNum.ShouldBe(orderNumber);
-        stream.Aggregate.CustomerName.ShouldBe("Grace");
-        stream.Aggregate.TotalAmount.ShouldBe(7.77m);
-        stream.CurrentVersion.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task live_fetch_latest_by_natural_key()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Projections.LiveStreamAggregation<OrderAggregate>();
-        });
-
-        var orderNumber = new OrderNumber("ORD-LIVE-002");
-        var streamId = Guid.NewGuid();
-
-        theSession.Events.StartStream<OrderAggregate>(streamId,
-            new OrderCreated(orderNumber, "Hank"),
-            new OrderItemAdded("Cog", 3.33m),
-            new OrderCompleted());
-        await theSession.SaveChangesAsync();
-
-        var aggregate = await theSession.Events.FetchLatest<OrderAggregate, OrderNumber>(orderNumber);
-
-        aggregate.ShouldNotBeNull();
-        aggregate.OrderNum.ShouldBe(orderNumber);
-        aggregate.CustomerName.ShouldBe("Hank");
-        aggregate.TotalAmount.ShouldBe(3.33m);
-        aggregate.IsComplete.ShouldBeTrue();
-    }
-
-    #endregion
-
-    #region String Stream Identity + Inline Lifecycle
-
-    [Fact]
-    public async Task string_identity_fetch_for_writing_by_natural_key()
-    {
-        StoreOptions(opts =>
-        {
-            opts.Events.StreamIdentity = StreamIdentity.AsString;
-            opts.Projections.Snapshot<OrderAggregateAsString>(SnapshotLifecycle.Inline);
-        });
-
-        var orderNumber = new OrderNumber("ORD-STR-001");
-        var streamKey = Guid.NewGuid().ToString();
-
-        theSession.Events.StartStream<OrderAggregateAsString>(streamKey,
-            new OrderCreated(orderNumber, "Iris"),
-            new OrderItemAdded("Lever", 12.50m));
-        await theSession.SaveChangesAsync();
-
-        var stream = await theSession.Events.FetchForWriting<OrderAggregateAsString, OrderNumber>(orderNumber);
-
-        stream.Aggregate.ShouldNotBeNull();
-        stream.Aggregate.OrderNum.ShouldBe(orderNumber);
-        stream.Aggregate.CustomerName.ShouldBe("Iris");
-        stream.Aggregate.TotalAmount.ShouldBe(12.50m);
-        stream.CurrentVersion.ShouldBe(2);
     }
 
     #endregion

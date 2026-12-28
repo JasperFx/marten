@@ -30,8 +30,8 @@ public class JoinEmployee
     public string City { get; set; } = "";
 }
 
-// marten#6412: GroupJoin_DefaultIfEmpty_left_join stays for its unguarded read of the missing side, and
-// GroupJoin_inner_join_with_multiple_wheres_on_inner_source for its two chained Where()s; LinqJoinCompliance has neither.
+// marten#6412 / jasperfx#1562: GroupJoin_DefaultIfEmpty_left_join and GroupJoin_inner_join_with_multiple_wheres_on_inner_source
+// are LinqJoinCompliance facts since JasperFx 3.43 (the unguarded missing side, and chained Where()s on the inner source).
 public class group_join_operator: OneOffConfigurationsContext
 {
     private IDocumentStore _store;
@@ -175,33 +175,6 @@ public class group_join_operator: OneOffConfigurationsContext
         results.Count(r => r.City == "Seattle").ShouldBe(2); // Alice+Eve, Charlie+Eve
         results.Count(r => r.City == "Portland").ShouldBe(1); // Bob+Frank
         results.ShouldNotContain(r => r.City == "Denver"); // Grace has no matching customers
-    }
-
-    #endregion
-
-    #region Left Join Tests (GroupJoin + SelectMany + DefaultIfEmpty)
-
-    [Fact]
-    public async Task GroupJoin_DefaultIfEmpty_left_join()
-    {
-        await SetupData();
-
-        var results = await _session.Query<JoinCustomer>()
-            .GroupJoin(
-                _session.Query<JoinOrder>(),
-                c => c.Id,
-                o => o.CustomerId,
-                (c, orders) => new { c, orders })
-            .SelectMany(
-                x => x.orders.DefaultIfEmpty(),
-                (x, o) => new { CustomerName = x.c.Name, OrderAmount = (decimal?)o.Amount })
-            .ToListAsync();
-
-        // All customers should appear, including Charlie with no orders
-        results.Count.ShouldBe(4); // Alice(2) + Bob(1) + Charlie(1 null)
-        results.Count(r => r.CustomerName == "Alice").ShouldBe(2);
-        results.Count(r => r.CustomerName == "Bob").ShouldBe(1);
-        results.Count(r => r.CustomerName == "Charlie").ShouldBe(1);
     }
 
     #endregion
@@ -581,33 +554,6 @@ public class group_join_operator: OneOffConfigurationsContext
 
         var charlie = results.Single(r => r.CustomerName == "Charlie");
         charlie.OrderStatus.ShouldBeNull();
-    }
-
-    #endregion
-
-    #region Inner Source Where Filter Tests
-
-    [Fact]
-    public async Task GroupJoin_inner_join_with_multiple_wheres_on_inner_source()
-    {
-        await SetupData();
-
-        // Two Where calls chained on the inner source: Active AND Amount > 200.
-        var results = await _session.Query<JoinCustomer>()
-            .GroupJoin(
-                _session.Query<JoinOrder>().Where(o => o.Status == "Active").Where(o => o.Amount > 200m),
-                c => c.Id,
-                o => o.CustomerId,
-                (c, orders) => new { c, orders })
-            .SelectMany(
-                x => x.orders,
-                (x, o) => new { x.c.Name, o.Amount })
-            .ToListAsync();
-
-        // Only Bob's Active order with Amount=300 qualifies.
-        results.Count.ShouldBe(1);
-        results.Single().Name.ShouldBe("Bob");
-        results.Single().Amount.ShouldBe(300m);
     }
 
     #endregion
