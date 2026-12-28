@@ -43,9 +43,9 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
 
     }
 
-    public DictionaryCountMember Count { get; }
-
     public ISerializer Serializer => _options.Serializer();
+
+    public DictionaryCountMember Count { get; }
 
     public Type ValueType => typeof(TValue);
     public Type KeyType => typeof(TKey);
@@ -79,7 +79,7 @@ internal class DictionaryMember<TKey, TValue>: QueryableMember, IComparableMembe
     {
         ArgumentNullException.ThrowIfNull(key);
 
-        var serializer = _options.Serializer();
+        var serializer = Serializer;
 
         // Any(p => p.Key == SomeEnum.A) hands over the number of the enum member, or the name it is stored by
         if (typeof(TKey).IsEnum && key is not string)

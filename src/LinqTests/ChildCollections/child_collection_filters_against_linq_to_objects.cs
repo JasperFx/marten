@@ -21,6 +21,9 @@ public class PositionedChild
     public DateTimeOffset Date { get; set; }
     public List<PositionedChild> Kids { get; set; } = new();
     public Dictionary<string, string> Tags { get; set; } = new();
+    public Dictionary<string, string> KeyedWords { get; set; } = new();
+    public Dictionary<string, int> KeyedNumbers { get; set; } = new();
+    public Dictionary<string, List<string>> KeyedLists { get; set; } = new();
     public PositionedBox Box { get; set; } = new();
 }
 
@@ -117,6 +120,10 @@ public class PositionedDocsByKid: ICompiledListQuery<PositionedDoc>
 public class child_collection_filters_against_linq_to_objects: IntegrationContext
 {
     private static readonly DateTimeOffset _day = new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero);
+
+    // Everything that ends a name or a literal early: a quote, a double quote, a backslash, a space and a line break
+    private static readonly string _key = "it's a \"b\\c\"\n[*]";
+
     private readonly Random _random = new(20261228);
     private PositionedDoc[] _docs = [];
 
@@ -134,6 +141,9 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
         Numbers = [_random.Next(5), _random.Next(5)],
         Date = _day.AddDays(_random.Next(-1, 2)),
         Tags = { [letter()] = letter(), [letter()] = letter() },
+        KeyedWords = { [_key] = letter() },
+        KeyedNumbers = { [_key] = _random.Next(5) },
+        KeyedLists = { [_key] = [letter(), letter()] },
         Box = { Words = [..Enumerable.Repeat("a", _random.Next(2))] },
         Kids = depth == 0 ? [] : [child(depth - 1), child(depth - 1)]
     };
@@ -264,6 +274,26 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
         x => x.Children.Any(c => c.Tags.Values.Any(v => v == "a")),
         x => x.Children.Any(c => !c.Tags.Values.Any(v => v != "a")),
         x => x.Children.Any(c => c.Name == "a" && c.Tags.Values.Any(v => v.StartsWith("b"))));
+
+    // The jsonpath ended in an empty name instead of the key, which PostgreSQL refused as a syntax error
+    [Fact]
+    public Task a_dictionary_value_by_key_inside_any_and_all() => shouldMatchLinqToObjectsAsync(
+        x => x.Children.Any(c => c.KeyedWords[_key] == "a"),
+        x => x.Children.Any(c => c.KeyedWords[_key] != "a"),
+        x => !x.Children.Any(c => c.KeyedWords[_key] != "a"),
+        x => x.Children.All(c => c.KeyedWords[_key] != "a"),
+        x => x.Children.Any(c => c.KeyedWords[_key].StartsWith("a")),
+        x => x.Children.Any(c => c.KeyedWords[_key].EndsWith("a")),
+        x => x.Children.All(c => !c.KeyedWords[_key].Contains("a")),
+        x => x.Children.Any(c => c.KeyedWords[_key] == "a" || c.Name == "b"),
+        x => x.Children.Any(c => c.KeyedWords[_key] != "a" && c.Name == "b"),
+        x => x.Children.Any(c => c.Kids[0].KeyedWords[_key] != "a" && c.Name == "b"),
+        x => x.Children.Any(c => c.Kids.Any(k => k.KeyedWords[_key] != "a" && k.Name == "b")),
+        x => x.Children.Count(c => c.KeyedWords[_key] == "a") == 1,
+        x => x.Children.Any(c => c.KeyedNumbers[_key] > 3),
+        x => x.Children.All(c => c.KeyedNumbers[_key] != 3),
+        x => x.Children[0].KeyedLists[_key].IsSubsetOf(new[] { "a", "b", "c" }),
+        x => x.Children[0].KeyedLists[_key].IsSupersetOf(new[] { "a" }));
 
     // The path to the inner collection used to lose everything between the two collections
     [Fact]

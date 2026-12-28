@@ -1,6 +1,8 @@
 #nullable enable
+using System;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text.Json;
 using JasperFx.Core.Reflection;
 using Marten.Exceptions;
 using Marten.Linq.Parsing;
@@ -26,11 +28,15 @@ internal class DictionaryItemMember<TKey, TValue>: QueryableMember, IComparableM
         // Ordering.BuildNgramRankExpression. The comparison value is already parameterized.
         var escapedKey = MemberName.Replace("'", "''");
         RawLocator = TypedLocator = $"{Parent.TypedLocator} ->> '{escapedKey}'";
+        JSONBLocator = $"{Parent.TypedLocator} -> '{escapedKey}'";
+
+        // A name in a jsonpath, which is written into a single-quoted SQL literal too. The JSON escaping covers both,
+        // because it writes a single quote as \u0027
+        JsonPathSegment = $"\"{JsonEncodedText.Encode(MemberName)}\"";
 
         if (typeof(TValue) != typeof(string))
         {
-            // Not supporting enums here anyway
-            var pgType = PostgresqlProvider.Instance.GetDatabaseType(MemberType, EnumStorage.AsInteger);
+            var pgType = PostgresqlProvider.Instance.GetDatabaseType(MemberType, parent.Serializer.EnumStorage);
 
             TypedLocator = $"CAST({TypedLocator} as {pgType})";
         }
@@ -85,6 +91,18 @@ internal class DictionaryItemMember<TKey, TValue>: QueryableMember, IComparableM
 
             var pgType = PostgresqlProvider.Instance.GetDatabaseType(valueType, EnumStorage.AsInteger);
             return new WhereFragment($"CAST({TypedLocator} as {pgType}) {op} ?", value);
+        }
+
+        var enumType = Nullable.GetUnderlyingType(typeof(TValue)) ?? typeof(TValue);
+        if (enumType.IsEnum && Parent.Serializer.EnumStorage == EnumStorage.AsString && constant.UnwrapValue() is { } member)
+        {
+            if (op is not ("=" or "!="))
+            {
+                throw Marten.Exceptions.MartenErrorReference.BadLinq(
+                    $"Marten does not (yet) support the {op} operator for an enumeration value of a dictionary that is stored as a string");
+            }
+
+            constant = Expression.Constant(EnumMemberNames.Of(Parent.Serializer, enumType, member));
         }
 
         return base.CreateComparison(op, constant);

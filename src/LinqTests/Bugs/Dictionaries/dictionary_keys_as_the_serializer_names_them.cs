@@ -27,7 +27,9 @@ public enum RenamedKey
 
     [JsonStringEnumMemberName("b+c")]
     [EnumMember(Value = "b+c")]
-    B
+    B,
+
+    Other
 }
 
 public class DocWithNamedKeys
@@ -39,6 +41,13 @@ public class DocWithNamedKeys
     public Dictionary<short, string> ByNumber { get; set; } = new();
     public Dictionary<DateTime, string> ByDate { get; set; } = new();
     public Dictionary<string, NamedEntry> Entries { get; set; } = new();
+    public Dictionary<string, RenamedKey> Values { get; set; } = new();
+    public List<ChildWithNamedValues> Children { get; set; } = new();
+}
+
+public class ChildWithNamedValues
+{
+    public Dictionary<string, RenamedKey> Values { get; set; } = new();
 }
 
 public class NamedEntry
@@ -66,6 +75,22 @@ public class NamedKeysDocsByTag: ICompiledListQuery<DocWithNamedKeys>
         q => q.Where(x => x.Tags.ContainsKey(Tag));
 }
 
+public class NamedKeysDocsByValue: ICompiledListQuery<DocWithNamedKeys>
+{
+    public RenamedKey Value { get; set; }
+
+    public Expression<Func<IMartenQueryable<DocWithNamedKeys>, IEnumerable<DocWithNamedKeys>>> QueryIs() =>
+        q => q.Where(x => x.Values["k"] == Value);
+}
+
+public class NamedKeysDocsWithoutChildValue: ICompiledListQuery<DocWithNamedKeys>
+{
+    public RenamedKey Value { get; set; }
+
+    public Expression<Func<IMartenQueryable<DocWithNamedKeys>, IEnumerable<DocWithNamedKeys>>> QueryIs() =>
+        q => q.Where(x => x.Children.Any(c => c.Values["k"] != Value));
+}
+
 /// <summary>
 ///     A dictionary filter named the key itself, with ToString(), and matched nothing when the serializer stores the
 ///     key under another name: a renamed enum member (#5376 for keys), or a string key that is cased.
@@ -82,6 +107,8 @@ public partial class dictionary_regressions
             {
                 Name = "one",
                 ByKey = { [RenamedKey.A] = "v" },
+                Values = { ["k"] = RenamedKey.A },
+                Children = [new() { Values = { ["k"] = RenamedKey.A } }],
                 Tags = { ["FirstKey"] = "v" },
                 ByNumber = { [1] = "v" }
             },
@@ -89,10 +116,18 @@ public partial class dictionary_regressions
             {
                 Name = "two",
                 ByKey = { [RenamedKey.B] = "v" },
+                Values = { ["k"] = RenamedKey.B },
+                Children = [new() { Values = { ["k"] = RenamedKey.B } }],
                 Tags = { ["it's"] = "w" },
                 ByNumber = { [2] = "v" }
             },
-            new DocWithNamedKeys { Name = "three", ByKey = { [RenamedKey.Plain] = "v" } });
+            new DocWithNamedKeys
+            {
+                Name = "three",
+                ByKey = { [RenamedKey.Plain] = "v" },
+                Values = { ["k"] = RenamedKey.Other },
+                Children = [new() { Values = { ["k"] = RenamedKey.Other } }]
+            });
         await theSession.SaveChangesAsync();
     }
 
@@ -123,6 +158,40 @@ public partial class dictionary_regressions
             x => x.ByKey[RenamedKey.Plain] == "v");
     }
 
+    // The value was compared with the number of the enum member, whatever is stored for it
+    private async Task shouldFindRenamedEnumValuesAsync()
+    {
+        await shouldOnlyFindNamedAsync("one",
+            x => x.Values["k"] == RenamedKey.A,
+            x => x.Values["k"] != RenamedKey.B && x.Values["k"] != RenamedKey.Other,
+            x => x.Children.Any(c => c.Values["k"] == RenamedKey.A),
+            x => x.Children.Any(c => c.Values["k"] != RenamedKey.B && c.Values["k"] != RenamedKey.Other),
+            x => x.Children.All(c => c.Values["k"] != RenamedKey.B && c.Values["k"] != RenamedKey.Other));
+        await shouldOnlyFindNamedAsync("two",
+            x => x.Values["k"] == RenamedKey.B,
+            x => x.Children.Any(c => c.Values["k"] == RenamedKey.B));
+
+        foreach (var (value, name) in new[] { (RenamedKey.A, "one"), (RenamedKey.B, "two"), (RenamedKey.Other, "three") })
+        {
+            var named = await theSession.QueryAsync(new NamedKeysDocsByValue { Value = value });
+            named.Single().Name.ShouldBe(name);
+            var others = await theSession.QueryAsync(new NamedKeysDocsWithoutChildValue { Value = value });
+            others.Select(x => x.Name).ShouldBe(new[] { "one", "two", "three" }.Except([name]), ignoreOrder: true);
+        }
+    }
+
+    // The names do not sort the way the members do
+    [Fact]
+    public async Task an_enum_value_stored_as_a_string_cannot_be_compared_by_order()
+    {
+        StoreOptions(opts => opts.UseSystemTextJsonForSerialization(EnumStorage.AsString));
+
+        await Should.ThrowAsync<BadLinqExpressionException>(() =>
+            theSession.Query<DocWithNamedKeys>().Where(x => x.Values["k"] > RenamedKey.A).ToListAsync());
+        await Should.ThrowAsync<BadLinqExpressionException>(() => theSession.Query<DocWithNamedKeys>()
+            .Where(x => x.Children.Any(c => c.Values["k"] > RenamedKey.A)).ToListAsync());
+    }
+
     [Theory]
     [InlineData(true, EnumStorage.AsInteger)]
     [InlineData(true, EnumStorage.AsString)]
@@ -143,6 +212,7 @@ public partial class dictionary_regressions
         });
 
         await shouldFindRenamedEnumKeysAsync();
+        await shouldFindRenamedEnumValuesAsync();
     }
 
     // The options of a trimmed application know the types of the document and no others
