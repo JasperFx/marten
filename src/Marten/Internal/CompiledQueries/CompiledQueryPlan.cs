@@ -29,7 +29,12 @@ public class CompiledQueryPlan : ICommandBuilder
 {
     public Type QueryType { get; }
     public Type OutputType { get; }
-    public const string ParameterPlaceholder = "^";
+
+    /// <summary>
+    ///     Stands for a parameter in the SQL of a plan. No SQL can contain this character, while a regular expression or
+    ///     the key of a dictionary can contain any other
+    /// </summary>
+    public const string ParameterPlaceholder = "\0";
 
     public List<MemberInfo> InvalidMembers { get; } = new();
     public List<IQueryMember> QueryMembers { get; } = new();
