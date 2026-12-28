@@ -95,6 +95,12 @@ opts.Events.AutoDiscoverTagTypes = false;
 
 Explicit `RegisterTagType<T>()` calls keep working with auto-discovery off. Turning it off on an existing database leaves any tag tables already there in place, and Marten will not remove them for you.
 
+The order of the discovered tag types is not fixed between programs, and can change with something as small as a
+library upgrade. Since #6490, Marten passes the tag arrays to `mt_quick_append_events` by parameter name, so an
+application whose order differs from the function's still writes each tag into its own table. Two applications that
+share an event store but discover their tag types in different orders still see each other's function as a schema
+difference. To pin the order, register the tag types explicitly; explicit registrations keep their call order.
+
 ### Registering Tag Types under Trimming or Native AOT
 
 `RegisterTagType<TTag>()` discovers the primitive inside your tag type by reflecting over its
@@ -871,6 +877,16 @@ moves `red`'s rows, the same rows a session opened for `red` moves. A boundary f
 session saves. Before the fix for #6484, both used the tenant of the session that saved, so a conflicting append made or
 fetched through `ForTenant` could commit. The tags themselves had the same problem (#6486): they were written under the
 saving session's tenant, and an event's second tag of one type could be lost.
+
+When the events are not conjoined, every row belongs to `*DEFAULT*`, whatever tenant id the session was opened with. A
+tag read returns the same events for every tenant id then, so the rows have to be shared too. Before the fix for #6485
+they were keyed by the session's tenant id, and two sessions opened for different tenant ids could read the same events
+through a boundary, both append, and both commit. A store written before that fix keeps its rows under those tenant ids,
+and they are no longer read. A boundary that finds no row for a tag still conflicts with an append made since the read,
+because that append creates the row. During a rolling deployment, though, a node still running the previous release
+moves only the row of its own session's tenant id, so a boundary read on an upgraded node does not see its appends,
+and the other way round. If your sessions use more than one tenant id with single tenanted events and you rely on DCB
+boundaries, upgrade every node before relying on them again.
 
 Every new version comes from one sequence per schema, `mt_dcb_tag_version_sequence`, so a value never repeats, even on a row that was deleted and created again. That is what lets a tombstone delete rows (see [what a tombstone erases](#what-a-tombstone-erases)). The version is not a count of commits. The sequence starts above anything a Marten 9 row could have counted up to, and rows written before keep their values until the next append moves them.
 

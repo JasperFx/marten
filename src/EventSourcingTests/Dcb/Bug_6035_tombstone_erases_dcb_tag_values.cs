@@ -33,6 +33,11 @@ public class Bug6035Ledger
 ///     stream's version. Every version now comes from a sequence, which is what makes the delete safe. The
 ///     same facts as Polecat's <c>tombstone_tag_erasure_tests</c> (polecat#890), for both storage modes.
 /// </summary>
+/// <remarks>
+///     DcbTagLifecycleCompliance covers most of these since JasperFx 3.39 (jasperfx#1531). The ones that delete
+///     version rows before the tombstone stay (marten#6477): they stand for a store whose rows predate the
+///     sequence-backed versions, an upgrade path the shared facts, written without deleted rows, do not take.
+/// </remarks>
 public partial class dcb_boundary_regressions: OneOffConfigurationsContext
 {
     private void configure(DcbStorageMode mode, Action<StoreOptions>? more = null)

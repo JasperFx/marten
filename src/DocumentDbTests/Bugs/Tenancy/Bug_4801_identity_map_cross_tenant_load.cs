@@ -7,8 +7,12 @@ using Xunit;
 
 namespace DocumentDbTests.Bugs;
 
-// jasperfx#1502: the rest of this file moved to DocumentConjoinedTenancyCompliance's tenant-view facts. These two stay
-// while the shared each_tenant_view_keeps_its_own_identity_map is a known Marten gap (see MartenComplianceKnownGaps).
+// jasperfx#1502: the rest of this file moved to DocumentConjoinedTenancyCompliance's tenant-view facts, and
+// delete_via_for_tenant_ejects_only_that_tenants_cache went with each_tenant_view_keeps_its_own_identity_map once JasperFx
+// 3.41.0 made that fact pass here (marten#6412). The test below stays: it stores a NEW instance through a view whose map
+// does not hold the id yet, which Marten accepts, and checks the other view kept its own. The shared facts only store
+// again through a view that already holds the id, or take Marten's refusal of a second instance, so #4801's own shape
+// (a Store through one tenant clobbering another tenant's entry) is exercised nowhere else.
 public partial class document_tenancy_regressions: OneOffConfigurationsContext
 {
     public class Doc
@@ -50,35 +54,4 @@ public partial class document_tenancy_regressions: OneOffConfigurationsContext
         var stillA = await session.ForTenant("A").LoadAsync<Doc>(id);
         stillA.Name.ShouldBe("tenant-A");
     }
-
-    [Fact(DisplayName = "DocumentDbTests.Bugs.Bug_4801_identity_map_cross_tenant_load.delete_via_for_tenant_ejects_only_that_tenants_cache")]
-    public async Task delete_via_for_tenant_ejects_only_that_tenants_cache()
-    {
-        await configure();
-
-        var id = Guid.NewGuid();
-
-        await using (var seed = theStore.LightweightSession("A"))
-        {
-            seed.Store(new Doc { Id = id, Name = "tenant-A" });
-            await seed.SaveChangesAsync();
-        }
-
-        await using (var seed = theStore.LightweightSession("B"))
-        {
-            seed.Store(new Doc { Id = id, Name = "tenant-B" });
-            await seed.SaveChangesAsync();
-        }
-
-        await using var session = theStore.DirtyTrackedSession("A");
-
-        (await session.ForTenant("A").LoadAsync<Doc>(id)).Name.ShouldBe("tenant-A");
-        (await session.ForTenant("B").LoadAsync<Doc>(id)).Name.ShouldBe("tenant-B");
-
-        // Delete ejects id from A's own identity map; B's cached instance must be untouched
-        session.ForTenant("A").Delete<Doc>(id);
-
-        (await session.ForTenant("B").LoadAsync<Doc>(id)).Name.ShouldBe("tenant-B");
-    }
-
 }
