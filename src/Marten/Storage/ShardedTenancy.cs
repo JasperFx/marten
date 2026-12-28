@@ -1418,7 +1418,7 @@ public class ShardedTenancy : ITenancy, ITenancyWithMasterDatabase, ITenantDatab
 
     private void unpublishTenant(string tenantId, MartenDatabase? database)
     {
-        swapTenants(x => x.Remove(tenantId));
+        swapTenants(x => x.Without(tenantId));
 
         // #6297: Weasel's thread-safe tenant id surface (weasel#941) replaces the interim lock #6291 took here
         database?.RemoveTenantId(tenantId);
