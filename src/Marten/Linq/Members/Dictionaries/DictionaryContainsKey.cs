@@ -31,6 +31,6 @@ internal class DictionaryContainsKey: IMethodCallParser
         var member = memberCollection.MemberFor(expression.Object);
         var constant = expression.Arguments.Single().ReduceToConstant();
 
-        return new DictionaryContainsKeyFilter((IDictionaryMember)member, options.Serializer(), constant);
+        return new DictionaryContainsKeyFilter((IDictionaryMember)member, constant.Value);
     }
 }

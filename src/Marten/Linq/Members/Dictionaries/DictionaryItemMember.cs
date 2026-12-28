@@ -11,7 +11,7 @@ namespace Marten.Linq.Members.Dictionaries;
 internal class DictionaryItemMember<TKey, TValue>: QueryableMember, IComparableMember where TKey: notnull where TValue: notnull
 {
     public DictionaryItemMember(DictionaryMember<TKey, TValue> parent, TKey key)
-        : base(parent, key.ToString(), typeof(TValue))
+        : base(parent, parent.StoredKey(key), typeof(TValue))
     {
         Parent = parent;
         Key = key;
@@ -22,7 +22,7 @@ internal class DictionaryItemMember<TKey, TValue>: QueryableMember, IComparableM
         // It is inlined into a single-quoted JSON-path literal, so escape embedded single
         // quotes to keep it as data and prevent SQL injection — mirroring the escaping in
         // Ordering.BuildNgramRankExpression. The comparison value is already parameterized.
-        var escapedKey = key.ToString()!.Replace("'", "''");
+        var escapedKey = MemberName.Replace("'", "''");
         RawLocator = TypedLocator = $"{Parent.TypedLocator} ->> '{escapedKey}'";
 
         if (typeof(TValue) != typeof(string))

@@ -40,6 +40,7 @@ internal class DictionaryValuesContainFilter: ISqlFragment, ICompiledQueryAwareF
         builder.Append(_value is string ? ", '$.*') ? " : ", '$.*') @> ");
         builder.AppendParameter(_text, _value is string ? NpgsqlDbType.Text : NpgsqlDbType.Jsonb);
         builder.Append(" = true");
+        builder.ReportToPlan(this);
     }
 
     // A compiled query binds a string by its raw value. JSON has no raw value to match, and would be frozen at the

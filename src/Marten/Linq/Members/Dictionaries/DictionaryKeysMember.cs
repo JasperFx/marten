@@ -109,7 +109,7 @@ internal class DictionaryKeysMember: QueryableMember, ICollectionMember, IValueC
     public ISqlFragment ParseWhereForContains(MethodCallExpression body, IReadOnlyStoreOptions options)
     {
         var value = body.ContainsValueArgument().ReduceToConstant();
-        return new DictionaryContainsKeyFilter(_parent, options.Serializer(), value);
+        return new DictionaryContainsKeyFilter(_parent, value.Value);
     }
 
     IEnumerator IEnumerable.GetEnumerator()
