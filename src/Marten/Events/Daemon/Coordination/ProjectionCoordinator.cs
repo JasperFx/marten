@@ -179,7 +179,7 @@ public class ProjectionCoordinator: ProjectionCoordinatorBase, IProjectionCoordi
             if (_daemons.TryFind(databaseIdentifier, out var cached))
             {
                 daemon = cached;
-                _daemons = _daemons.Remove(databaseIdentifier);
+                _daemons = _daemons.Without(databaseIdentifier);
             }
             else
             {
