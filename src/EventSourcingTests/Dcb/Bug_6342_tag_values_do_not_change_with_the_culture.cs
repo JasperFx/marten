@@ -84,6 +84,8 @@ public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
         }
     }
 
+    // marten#6412: these stay. They cover negative int, long and short tags under a culture whose NegativeSign is "~";
+    // DcbDateOnlyTagCompliance covers DateOnly tags only
     [Fact(DisplayName = "EventSourcingTests.Dcb.Bug_6342_tag_values_do_not_change_with_the_culture.the_hostile_culture_changes_a_plain_to_string")]
     public void the_hostile_culture_changes_a_plain_to_string()
     {

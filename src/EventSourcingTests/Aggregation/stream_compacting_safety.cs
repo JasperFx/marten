@@ -26,6 +26,7 @@ public class stream_compacting_safety: IntegrationContext
 
     private static readonly object[] TheDeletedStream = [new Opened(), new AEvent(), new AEvent(), new Closed()];
 
+    // marten#6412: stays. StreamCompactingCompliance's fold-to-nothing facts are Guid-keyed only
     [Fact]
     public async Task a_string_stream_folding_to_null_keeps_every_event()
     {
@@ -74,6 +75,7 @@ public class stream_compacting_safety: IntegrationContext
         archiver.LastEvents.Count.ShouldBe(2);
     }
 
+    // marten#6412: stays. It asserts the refusal comes when the compaction is queued and the events survive the save; the shared fact passes on a throw at save
     [Fact]
     public async Task an_archiver_this_store_cannot_call_refuses_the_compaction()
     {

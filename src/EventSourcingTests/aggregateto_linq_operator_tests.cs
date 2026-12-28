@@ -19,6 +19,7 @@ public class aggregateTo_linq_operator_tests: DestructiveIntegrationContext
     private readonly MembersJoined _joined2 = new() { Members = new[] {"Elayne", "Moiraine", "Elmindreda"} };
     private readonly MembersDeparted _departed2 = new() { Members = new[] {"Moiraine"} };
 
+    // marten#6412: AggregateToLinqOperatorCompliance covers this; it stays for the sample_aggregateto_async_usage_with_linq docs snippet
     [Fact]
     public async Task can_aggregate_events_to_aggregate_type_asynchronously()
     {

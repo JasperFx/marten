@@ -110,6 +110,11 @@ public record InvoiceCreated(InvoiceNumber Code, decimal Amount);
 
 #endregion
 
+// marten#6412: what NaturalKeyCompliance covers outright is gone from here. Of what stays,
+// fetch_for_writing_existing_stream_by_natural_key and fetch_latest_by_natural_key hold docs samples; the
+// live_* facts run the Live lifecycle, and NaturalKeyCompliance is inline only; the append, exclusive and string-identity
+// facts also assert CurrentVersion, which the shared ones do not; and fetch_for_writing_with_expected_version_by_natural_key
+// calls the plain overload and asserts the versions, where the shared fact uses the (key, expectedVersion) overload.
 public class fetching_by_natural_key: OneOffConfigurationsContext
 {
     #region Guid Stream Identity + Inline Lifecycle

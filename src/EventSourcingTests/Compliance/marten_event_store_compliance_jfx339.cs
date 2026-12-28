@@ -59,3 +59,12 @@ public class identity_map_for_aggregates_aggregate_write_cache_compliance
     : AggregateWriteCacheCompliance<MartenIdentityMapForAggregatesComplianceFixture, IDocumentOperations, IQuerySession>;
 
 #endregion
+
+#region Projection rollouts (jasperfx#1504, marten#6477)
+
+// Enrolled behind SupportsProjectionRollouts, which stays false on MartenComplianceFixture until Marten stores rollouts
+// (marten#6421), so every fact skips. Turning the flag on is all that marten#6421 has to do here.
+public class projection_rollout_compliance
+    : ProjectionRolloutCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
+
+#endregion

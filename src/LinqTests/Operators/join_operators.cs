@@ -20,6 +20,9 @@ public class JoinDocWithTuple
 // #5910: Queryable.Join, LeftJoin and RightJoin are rewritten into the GroupJoin() + SelectMany()
 // (+ DefaultIfEmpty()) form before the query is parsed, so each one is checked twice: the rows match
 // LINQ to Objects over the same data, and the SQL is exactly what the hand-written GroupJoin form gets.
+// marten#6412: what stays here is the *_sql_is_the_group_join_sql facts, which assert Marten's SQL, and the left and right
+// joins that read the missing side with no null check (o.Status). LinqJoinCompliance writes o == null ? null : ..., and
+// leaves the unguarded form to the stores.
 public class join_operators: OneOffConfigurationsContext
 {
     private IDocumentStore _store = null!;

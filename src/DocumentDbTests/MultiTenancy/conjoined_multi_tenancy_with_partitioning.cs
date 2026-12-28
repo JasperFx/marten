@@ -527,6 +527,7 @@ public class conjoined_multi_tenancy_with_partitioning: OneOffConfigurationsCont
     }
 
 
+    // marten#6412: stays. DocumentConjoinedTenancyCompliance's tenant-scope write fact runs on no list-partitioned conjoined table
     [Fact]
     public async Task write_to_tenant()
     {

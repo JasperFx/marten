@@ -173,6 +173,7 @@ public partial class dcb_boundary_regressions: OneOffConfigurationsContext
         (await query.Events.FetchStreamAsync(survivor)).Count.ShouldBe(1);
     }
 
+    // marten#6412: stays. It deletes through Advanced.Clean.DeleteSingleEventStreamAsync, which the shared contract leaves to the stores
     [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6078_operations_move_dcb_tag_versions.deleting_a_stream_in_one_tenant_leaves_the_other_tenant_alone")]
     [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]

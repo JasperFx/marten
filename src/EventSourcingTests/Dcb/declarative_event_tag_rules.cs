@@ -147,6 +147,7 @@ public class declarative_event_tag_rules: OneOffConfigurationsContext
         options.EventGraph.TagTypesFromRules(typeof(LineInvoiced)).ShouldBe(new[] { typeof(InvoiceId) });
     }
 
+    // marten#6412: stays. It requires the throw at StartStream and a message naming RegisterTagType<InvoiceId>(), which DcbTagRuleCompliance does not
     [Fact]
     public async Task a_rule_producing_an_unregistered_tag_type_says_so()
     {

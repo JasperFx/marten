@@ -44,6 +44,8 @@ public class KeyOrder
 // member lookup, which walks past the computation to the member underneath it: OrderBy(c => -c.Index) and
 // OrderBy(r => -r.Amount) silently ordered by c.Index and r.Amount, and arithmetic was refused. Every shape is
 // compared, in order, with LINQ to Objects, including paging after the ordering.
+// marten#6412: these stay. after_select_many_over_child_documents has two shapes LinqOrderingAndPagingCompliance lacks
+// (a descending negation, a widening cast) and checks paging, First and Count after them; no shared fact orders joined rows by a computed key.
 public partial class ordering_regressions: IntegrationContext
 {
     // Lower case only, so text ordering agrees under any collation

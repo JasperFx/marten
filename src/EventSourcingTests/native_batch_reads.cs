@@ -183,6 +183,7 @@ public class native_batch_reads: OneOffConfigurationsContext
         _counter.RoundTrips.ShouldBe(1);
     }
 
+    // marten#6412: stays for the other half of FetchForWritingCompliance's fact: an append to B succeeds while A moved
     [Fact]
     public async Task fetch_many_for_writing_guards_each_stream_on_its_own_version()
     {
@@ -241,6 +242,7 @@ public class native_batch_reads: OneOffConfigurationsContext
         await session.SaveChangesAsync();
     }
 
+    // marten#6412: stays for the message; FetchForWritingCompliance only asserts the exception type
     [Fact]
     public async Task fetch_many_for_writing_rejects_a_repeated_id()
     {
