@@ -66,21 +66,24 @@ public class high_water_skip_retention: DaemonContext
         return Convert.ToInt64(await conn.CreateCommand(sql).ExecuteScalarAsync() ?? 0L);
     }
 
+    // PostgreSQL reads a decimal point only, whatever the culture of the machine is
+    private static string daysAgo(double days) => FormattableString.Invariant($"now() - interval '{days} days'");
+
     // A skip of the store-global mark over (ending - 10, ending], recorded `recordedDaysAgo` days ago and closed
     // `closedDaysAgo` days ago, or still open
     private Task skip(long ending, double recordedDaysAgo, double? closedDaysAgo)
     {
-        var closed = closedDaysAgo == null ? "null" : $"now() - interval '{closedDaysAgo} days'";
+        var closed = closedDaysAgo == null ? "null" : daysAgo(closedDaysAgo.Value);
         return execute(
             $"insert into {Schema}.{EventProgressionSkippingTable.Name} (ending_sequence, tenant_id, starting_sequence, reason, gaps, timestamp, closed_at) " +
-            $"values ({ending}, '', {ending - 10}, 'LiveTransaction', '{{{ending - 5},{ending - 5}}}', now() - interval '{recordedDaysAgo} days', {closed})");
+            $"values ({ending}, '', {ending - 10}, 'LiveTransaction', '{{{ending - 5},{ending - 5}}}', {daysAgo(recordedDaysAgo)}, {closed})");
     }
 
     private Task lateEvent(long sequence, double detectedDaysAgo, string repaired)
     {
         return execute(
             $"insert into {Schema}.{LateEventsTable.Name} (seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip_ending_sequence, skip_reason, detected_at, repaired_projections) " +
-            $"values ({sequence}, '*DEFAULT*', '{Guid.NewGuid()}', 'late_tally_ticked', {sequence - 5}, {sequence + 5}, 'LiveTransaction', now() - interval '{detectedDaysAgo} days', '{repaired}')");
+            $"values ({sequence}, '*DEFAULT*', '{Guid.NewGuid()}', 'late_tally_ticked', {sequence - 5}, {sequence + 5}, 'LiveTransaction', {daysAgo(detectedDaysAgo)}, '{repaired}')");
     }
 
     private Task<long> skipExists(long ending) =>
