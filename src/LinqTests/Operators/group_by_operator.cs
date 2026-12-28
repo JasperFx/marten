@@ -9,6 +9,8 @@ using Shouldly;
 
 namespace LinqTests.Operators;
 
+// marten#6412: group_by_simple_key_with_multiple_aggregates, group_by_with_average and group_by_with_long_count stay. They
+// project into anonymous types, which GroupBySelectParser.VisitNew parses; LinqGroupByCompliance uses member-init classes.
 public class group_by_operator: OneOffConfigurationsContext
 {
     private IDocumentStore _store;

@@ -14,6 +14,8 @@ namespace EventSourcingTests.Bugs;
 // #6036: AggregationRunner fast-forwards a slice over its Compacted<T> and keeps only the events after it. When the
 // stream ends with the Compacted<T>, there are none, so the projection storage is handed a null last event, which
 // IProjectionStorage declares nullable and Marten's StoreProjection dereferenced to set the revision.
+// marten#6412: these stay. Each asserts CurrentRevision == 3 after the rebuild, the revision #6036 crashed setting, and
+// StreamCompactingCompliance's compacted-rebuild facts check only the document's contents.
 public partial class daemon_and_rebuild_regressions: OneOffConfigurationsContext
 {
     public sealed record PlainOpened(Guid Id);

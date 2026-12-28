@@ -130,8 +130,10 @@ public partial class dcb_tag_storage_regressions: OneOffConfigurationsContext
         }
     }
 
+    // marten#6412: the TagTables row is archived_partitioning_dcb_conjoined_tenancy_compliance's
+    // assign_tag_where_can_tag_an_archived_event since JasperFx 3.42, with the same assertions. The HStore row stays: no
+    // compliance fixture combines HStore tags with archived stream partitioning.
     [Theory(DisplayName = "EventSourcingTests.Dcb.Bug_6080_assign_tag_where_stays_in_its_tenant.assign_tag_where_can_tag_an_archived_event")]
-    [InlineData(DcbStorageMode.TagTables)]
     [InlineData(DcbStorageMode.HStore)]
     public async Task assign_tag_where_can_tag_an_archived_event(DcbStorageMode mode)
     {

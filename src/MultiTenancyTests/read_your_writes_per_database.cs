@@ -19,6 +19,7 @@ namespace MultiTenancyTests;
 /// #6004 on a database-per-tenant store: every database has its own sequence, so the position carries the
 /// database, and the wait reads that database's progression table and no other.
 /// </summary>
+// marten#6412: stays. MultiDatabaseTenancyCompliance runs these on static MultiTenantedDatabases; this is the only coverage under master-table tenancy
 [Collection("multi-tenancy")]
 public class read_your_writes_per_database: IAsyncLifetime
 {

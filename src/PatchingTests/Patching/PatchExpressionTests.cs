@@ -19,6 +19,8 @@ using Marten.Newtonsoft;
 
 namespace PatchingTests.Patching;
 
+// marten#6412: stays. These are unit tests on the in-memory patch dictionary, with no database; PatchingCompliance asserts
+// what the database holds after a patch, not what PatchExpression builds
 public class PatchExpressionTests : OneOffConfigurationsContext
 {
     private readonly PatchExpression<Target> _expression;

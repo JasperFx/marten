@@ -39,6 +39,7 @@ public class dcb_tag_linq_where_tests: OneOffConfigurationsContext
         await theSession.SaveChangesAsync();
     }
 
+    // marten#6412: stays for the sample_dcb_has_tag_in_where docs snippet, and EventTypesAre, which DcbHasTagLinqCompliance does not use
     [Fact]
     public async Task has_tag_composes_with_a_normal_event_predicate_in_one_where()
     {

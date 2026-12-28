@@ -30,6 +30,8 @@ public class JoinEmployee
     public string City { get; set; } = "";
 }
 
+// marten#6412: GroupJoin_DefaultIfEmpty_left_join stays for its unguarded read of the missing side, and
+// GroupJoin_inner_join_with_multiple_wheres_on_inner_source for its two chained Where()s; LinqJoinCompliance has neither.
 public class group_join_operator: OneOffConfigurationsContext
 {
     private IDocumentStore _store;
