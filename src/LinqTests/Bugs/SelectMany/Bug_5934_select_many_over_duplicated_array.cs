@@ -314,7 +314,7 @@ public partial class select_many_regressions: IntegrationContext
         { "count", "select SUM(jsonb_array_length(CAST(d.data ->> 'Numbers' as jsonb))) from public.mt_doc_plainarraydoc as d;" },
         { "paged_count", "WITH mt_temp_id_list1CTE as (select d.data from public.mt_doc_plainarraydoc as d order by CAST(d.data ->> 'Number' as integer) LIMIT $1) select SUM(jsonb_array_length(CAST(d.data ->> 'Numbers' as jsonb))) from mt_temp_id_list1CTE as d;" },
         { "where_after", "WITH mt_temp_id_list1CTE as (select jsonb_array_elements_text(CAST(d.data ->> 'Tags' as jsonb)) as data from public.mt_doc_plainarraydoc as d)  , mt_temp_id_list2CTE as (select data as data from mt_temp_id_list1CTE as d) select data as data from mt_temp_id_list2CTE as d where data LIKE $1;" },
-        { "any", "select TRUE as result from public.mt_doc_plainarraydoc as d where d.data @? '$ ? (@.Numbers != null && @.Numbers.size() > 0)' LIMIT $1;" }
+        { "any", "select TRUE as result from public.mt_doc_plainarraydoc as d where d.data @? '$ ? ((@.Numbers.type() != \"null\" && @.Numbers.size() > 0))' LIMIT $1;" }
     };
 
     [Theory(DisplayName = "LinqTests.Bugs.Bug_5934_select_many_over_duplicated_array.non_duplicated_sql_is_unchanged")]

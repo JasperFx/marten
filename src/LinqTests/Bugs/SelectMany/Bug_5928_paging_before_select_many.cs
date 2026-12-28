@@ -360,7 +360,7 @@ public partial class select_many_regressions: IntegrationContext
             .ShouldBe("WITH mt_temp_id_list1CTE as (select d.* from public.mt_doc_pagedparent as d " +
                       "order by CAST(d.data ->> 'Number' as integer) OFFSET $1 LIMIT $2) " +
                       "select TRUE as result from mt_temp_id_list1CTE as d " +
-                      "where d.data @? '$ ? (@.Children[*] != null && @.Children[*].size() > 0)' LIMIT $3;");
+                      "where d.data @? '$ ? ((@.Children.type() != \"null\" && @.Children.size() > 0))' LIMIT $3;");
     }
 
     // First() (#5921) limits the flattened rows, after the page of parents has been exploded
@@ -386,8 +386,8 @@ public partial class select_many_regressions: IntegrationContext
         ["children_then_take", "WITH mt_temp_id_list1CTE as (select jsonb_array_elements(CAST(d.data ->> 'Children' as jsonb)) as data from public.mt_doc_pagedparent as d order by CAST(d.data ->> 'Number' as integer)) select d.data as data from mt_temp_id_list1CTE as d OFFSET $1 LIMIT $2;"],
         ["children_where_order_by", "WITH mt_temp_id_list1CTE as (select jsonb_array_elements(CAST(d.data ->> 'Children' as jsonb)) as data from public.mt_doc_pagedparent as d) select d.data as data from mt_temp_id_list1CTE as d where CAST(d.data ->> 'Index' as integer) > $1 order by CAST(d.data ->> 'Parent' as integer);"],
         ["first_child", "WITH mt_temp_id_list1CTE as (select jsonb_array_elements(CAST(d.data ->> 'Children' as jsonb)) as data from public.mt_doc_pagedparent as d order by CAST(d.data ->> 'Number' as integer)) select d.data as data from mt_temp_id_list1CTE as d LIMIT $1;"],
-        ["any_children", "select TRUE as result from public.mt_doc_pagedparent as d where d.data @? '$ ? (@.Children[*] != null && @.Children[*].size() > 0)' LIMIT $1;"],
-        ["ordered_any_values", "select TRUE as result from public.mt_doc_pagedparent as d where d.data @? '$ ? (@.Values != null && @.Values.size() > 0)' order by CAST(d.data ->> 'Number' as integer) LIMIT $1;"],
+        ["any_children", "select TRUE as result from public.mt_doc_pagedparent as d where d.data @? '$ ? ((@.Children.type() != \"null\" && @.Children.size() > 0))' LIMIT $1;"],
+        ["ordered_any_values", "select TRUE as result from public.mt_doc_pagedparent as d where d.data @? '$ ? ((@.Values.type() != \"null\" && @.Values.size() > 0))' order by CAST(d.data ->> 'Number' as integer) LIMIT $1;"],
         ["where_then_values", "WITH mt_temp_id_list1CTE as (select jsonb_array_elements_text(CAST(d.data ->> 'Values' as jsonb)) as data from public.mt_doc_pagedparent as d where CAST(d.data ->> 'Number' as integer) > $1) select CAST(data as integer) as data from mt_temp_id_list1CTE as d;"]
     ];
 

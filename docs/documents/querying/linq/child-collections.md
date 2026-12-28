@@ -116,7 +116,7 @@ against a child collection, in this order:
 | Equalities combined with `&&`, e.g. `x.Lines.Any(l => l.Name == "a" && l.Number == 2)` | JSONB containment: `data -> 'Lines' @> '[{"Name":"a","Number":2}]'` | Yes |
 | Equalities combined with `\|\|`, e.g. `x.Lines.Any(l => l.Name == "a" \|\| l.Name == "b")` | OR of containment filters (`BitmapOr` over the index) | Yes |
 | `Contains()` of a whole element, e.g. `x.Lines.Contains(line)` | JSONB containment: `d.data @> '{"Lines":[{...serialized element...}]}'`. Note: matches elements *containing* every serialized member of the argument, so documents written with extra/evolved properties still match | Yes, including whole-document `GinIndexJsonData()` indexes |
-| Other comparisons (`>`, `<`, `>=`, `<=`, `!=`) and mixes, e.g. `x.Lines.Any(l => l.Name == "a" && l.Number > 5)` | JSONPath: `jsonb_path_exists(d.data, '$.Lines[*] ? (@.Name == $val1 && @.Number > $val2)', :params)` | No, but a single scan with a cheap per-row predicate |
+| Other comparisons (`>`, `<`, `>=`, `<=`, `!=`), an inner collection that is empty or not (`x.Lines.Any(l => l.Tags.Any())`), and mixes, e.g. `x.Lines.Any(l => l.Name == "a" && l.Number > 5)` | JSONPath: `jsonb_path_exists(d.data, '$.Lines[*] ? (@.Name == $val1 && @.Number > $val2)', :params)` | No, but a single scan with a cheap per-row predicate |
 | Case-sensitive `StartsWith()` | JSONPath `starts with $var` — fully parameterized, works in compiled queries | No |
 | `Contains()`/`EndsWith()` on strings and case-insensitive comparisons | JSONPath `like_regex` with the (escaped) search text embedded in the SQL. **Not usable in compiled queries** — the value cannot be re-bound, and Marten fails loudly if you try | No |
 | Aggregates in predicates, e.g. `x.Lines.Sum(l => l.Number) > 100` (also `Min`/`Max`/`Average`, and parameterless overloads on scalar collections) | Correlated scalar subquery: `(SELECT COALESCE(SUM(...), 0) FROM ... ) > :arg`. `Sum()` over an empty collection is 0 like LINQ-to-objects; `Min`/`Max`/`Average` over an empty collection simply fail the comparison (C# would throw) | No |
@@ -400,7 +400,7 @@ var users = session.Query<SuperUser>()
 
 ## IsEmpty {#isempty}
 
-Marten's `IsEmpty()` extension method, in the `Marten` namespace, matches documents whose collection is empty or `null`.
+Marten's `IsEmpty()` extension method, in the `Marten` namespace, matches documents whose collection is empty, `null`, or missing from the stored JSON.
 It works on child collections of objects and on value collections, and can be negated:
 
 ```cs

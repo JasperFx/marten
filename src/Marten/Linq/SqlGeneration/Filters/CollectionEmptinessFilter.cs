@@ -8,36 +8,47 @@ using Weasel.Postgresql.SqlGeneration;
 
 namespace Marten.Linq.SqlGeneration.Filters;
 
-internal class CollectionIsEmpty: IReversibleWhereFragment, ICollectionAware, ICollectionAwareFilter
+/// <summary>
+///     Whether a collection is empty, or is not. A null collection is empty, and so is one that is missing from the
+///     JSON because the document was stored before its class had the member.
+/// </summary>
+internal class CollectionEmptinessFilter: IReversibleWhereFragment, ICollectionAware
 {
-    private readonly string _text;
+    private readonly bool _isEmpty;
+    private readonly ICollectionMember _member;
+    private readonly string _predicate;
 
-    public CollectionIsEmpty(ICollectionMember member)
+    public CollectionEmptinessFilter(ICollectionMember member, bool isEmpty)
     {
-        CollectionMember = member;
+        _member = member;
+        _isEmpty = isEmpty;
+
         // deeply ashamed by the replace here, but it does work.
         var jsonPath = member.WriteJsonPath().Replace("[*]", "");
-        _text = $"d.data @? '$ ? (@.{jsonPath} == null || @.{jsonPath}.size() == 0)'";
+
+        // The type, because "== null" is also true for a collection that holds a null
+        var notEmpty = $"(@.{jsonPath}.type() != \"null\" && @.{jsonPath}.size() > 0)";
+        _predicate = isEmpty ? "!" + notEmpty : notEmpty;
     }
 
     public ISqlFragment Reverse()
     {
-        return CollectionMember.NotEmpty;
+        return _isEmpty ? _member.NotEmpty : _member.IsEmpty;
     }
 
     public void Apply(ICommandBuilder builder)
     {
-        builder.Append(_text);
+        builder.Append($"d.data @? '$ ? ({_predicate})'");
     }
 
     public bool CanReduceInChildCollection()
     {
-        return true;
+        return false;
     }
 
     public ICollectionAwareFilter BuildFragment(ICollectionMember member, ISerializer serializer)
     {
-        return this;
+        throw new NotSupportedException();
     }
 
     public bool SupportsContainment()
@@ -52,26 +63,16 @@ internal class CollectionIsEmpty: IReversibleWhereFragment, ICollectionAware, IC
 
     public bool CanBeJsonPathFilter()
     {
-        return false;
+        return true;
     }
 
     public void BuildJsonPathFilter(ICommandBuilder builder, Dictionary<string, object> parameters)
     {
-        throw new NotSupportedException();
+        builder.Append(_predicate);
     }
 
     public IEnumerable<DictionaryValueUsage> Values()
     {
         yield break;
-    }
-
-    public ICollectionMember CollectionMember { get; }
-
-    public ISqlFragment MoveUnder(ICollectionMember ancestorCollection)
-    {
-        var path = new List<IQueryableMember>(ancestorCollection.Ancestors);
-        path.Add(ancestorCollection);
-        path.Add(CollectionMember);
-        return new DeepCollectionIsEmpty(path);
     }
 }

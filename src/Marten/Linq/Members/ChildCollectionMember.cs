@@ -52,8 +52,8 @@ public class ChildCollectionMember: QueryableMember, ICollectionMember, IQueryab
         ArrayLocator = $"CAST(ARRAY(SELECT jsonb_array_elements(CAST({RawLocator} as jsonb))) as jsonb[])";
         ExplodeLocator = $"unnest({ArrayLocator})";
 
-        IsEmpty = new CollectionIsEmpty(this);
-        NotEmpty = new CollectionIsNotEmpty(this);
+        IsEmpty = new CollectionEmptinessFilter(this, true);
+        NotEmpty = new CollectionEmptinessFilter(this, false);
     }
 
     public ISqlFragment IsEmpty { get; }

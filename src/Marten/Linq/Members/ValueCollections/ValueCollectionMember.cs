@@ -68,8 +68,8 @@ public class ValueCollectionMember: QueryableMember, ICollectionMember, IValueCo
 
         SelectManyUsage = new SelectManyValueCollection(this, member, ElementType, storeOptions);
 
-        IsEmpty = new CollectionIsEmpty(this);
-        NotEmpty = new CollectionIsNotEmpty(this);
+        IsEmpty = new CollectionEmptinessFilter(this, true);
+        NotEmpty = new CollectionEmptinessFilter(this, false);
     }
 
     string? IExistsElementSource.ExplodedElementSource => _explodedElementSource;

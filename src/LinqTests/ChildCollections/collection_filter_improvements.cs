@@ -11,7 +11,7 @@ namespace LinqTests.ChildCollections;
 
 /// <summary>
 ///     Coverage for the quick-win batch: ?| for string-collection IsOneOf and
-///     ICollectionAware CollectionIsEmpty (nested IsEmpty() reduction)
+///     nested IsEmpty() reduction to a jsonpath
 /// </summary>
 public class collection_filter_improvements: IntegrationContext
 {
@@ -100,8 +100,8 @@ public class collection_filter_improvements: IntegrationContext
             .Where(x => x.Lines.Any(l => l.Subs.IsEmpty()))
             .ToCommand().CommandText;
 
-        sql.ShouldContain("@?");
-        sql.ShouldContain("size() == 0");
+        sql.ShouldContain("jsonb_path_exists(");
+        sql.ShouldContain("size() > 0");
         sql.ShouldNotContain("ctid");
 
         await assertMatchesInMemory(

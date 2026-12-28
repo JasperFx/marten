@@ -21,6 +21,12 @@ public class PositionedChild
     public DateTimeOffset Date { get; set; }
     public List<PositionedChild> Kids { get; set; } = new();
     public Dictionary<string, string> Tags { get; set; } = new();
+    public PositionedBox Box { get; set; } = new();
+}
+
+public class PositionedBox
+{
+    public List<string>? Words { get; set; } = new();
 }
 
 public class PositionedDoc
@@ -102,6 +108,7 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
         Numbers = [_random.Next(5), _random.Next(5)],
         Date = _day.AddDays(_random.Next(-1, 2)),
         Tags = { [letter()] = letter() },
+        Box = { Words = [..Enumerable.Repeat("a", _random.Next(2))] },
         Kids = depth == 0 ? [] : [child(depth - 1), child(depth - 1)]
     };
 
@@ -187,6 +194,56 @@ public class child_collection_filters_against_linq_to_objects: IntegrationContex
         x => x.Children.Any(c => c.Kids.Any(k => k.Name == "a" && !k.Words.Contains("b"))),
         x => x.Children.Any(c => !c.Words.Any(w => w == "a")),
         x => x.Children.Any(c => !c.Kids.Any(k => k.Name == "a")));
+
+    // The path to the inner collection used to lose everything between the two collections
+    [Fact]
+    public Task an_empty_collection_inside_any_and_all() => shouldMatchLinqToObjectsAsync(
+        x => x.Children.Any(c => c.Box.Words!.Any()),
+        x => x.Children.Any(c => !c.Box.Words!.Any()),
+        x => x.Children.Any(c => c.Box.Words!.IsEmpty()),
+        x => !x.Children.Any(c => c.Box.Words!.Any()),
+        x => x.Children.Any(c => c.Kids[0].Box.Words!.Any()),
+        x => x.Children.Any(c => !c.Kids[0].Box.Words!.Any()),
+        x => x.Children.Any(c => c.Kids.Any(k => k.Box.Words!.Any() && k.Name == "a")),
+        x => !x.Children.Any(c => c.Kids.Any(k => !k.Box.Words!.Any())),
+        x => x.Children.Any(c => !c.Kids.Any(k => k.Box.Words!.Any())),
+        x => x.Children[1].Kids.Any(k => k.Kids[0].Box.Words!.Any()),
+        x => x.Children.Any(c => c.Name == "a" && c.Box.Words!.Any()),
+        x => x.Children.Any(c => c.Name == "a" || !c.Box.Words!.Any()),
+        x => x.Children.All(c => c.Box.Words!.Any()),
+        x => x.Children.All(c => !c.Box.Words!.Any()),
+        x => x.Children.Count(c => c.Box.Words!.Any()) == 1);
+
+    [Fact]
+    public async Task a_null_or_missing_list_is_empty_and_a_list_with_a_null_is_not()
+    {
+        PositionedDoc doc(List<string>? words) => new()
+        {
+            Id = Guid.NewGuid(), DuplicatedWords = [], Children = [new() { Box = { Words = words } }]
+        };
+        var (none, missing, empty, withNull) = (doc(null), doc([]), doc([]), doc(["a", null!]));
+        theSession.Store(none, missing, empty, withNull);
+        await theSession.SaveChangesAsync();
+
+        // As if it was stored before the class had the list
+        var table = theSession.DocumentStore.Options.Schema.For<PositionedDoc>();
+        theSession.QueueSqlCommand($"update {table} set data = data #- '{{Children,0,Box,Words}}' where id = ?", missing.Id);
+        await theSession.SaveChangesAsync();
+
+        async Task shouldFindAsync(Expression<Func<PositionedDoc, bool>> filter, params PositionedDoc[] expected)
+        {
+            var found = await theSession.Query<PositionedDoc>().Where(filter).Select(x => x.Id).ToListAsync();
+            found.ShouldBe(expected.Select(x => x.Id), ignoreOrder: true, filter.ToString());
+        }
+
+        await shouldFindAsync(x => x.Children.Any(c => c.Box.Words!.Any()), withNull);
+        await shouldFindAsync(x => x.Children.Any(c => c.Box.Words!.IsEmpty()), none, missing, empty);
+        await shouldFindAsync(x => x.Children.All(c => !c.Box.Words!.Any()), none, missing, empty);
+        await shouldFindAsync(x => x.Children.All(c => c.Box.Words!.Any()), withNull);
+        await shouldFindAsync(x => x.Children[0].Box.Words!.Any(), withNull);
+        await shouldFindAsync(x => !x.Children[0].Box.Words!.Any(), none, missing, empty);
+        await shouldFindAsync(x => x.Children[0].Box.Words!.IsEmpty(), none, missing, empty);
+    }
 
     [Fact]
     public Task a_changed_case_inside_any_and_all() => shouldMatchLinqToObjectsAsync(
