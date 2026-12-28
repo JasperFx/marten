@@ -480,6 +480,10 @@ internal class GroupBySqlFragment: ISqlFragment
         return EnumerateFragments(Inner);
     }
 
+    /// <summary>
+    ///     The fragment and every fragment inside it. Compiled-query parameter matching has to see them all: a filter
+    ///     it misses keeps the value the plan was built with
+    /// </summary>
     public static IEnumerable<ISqlFragment> EnumerateFragments(ISqlFragment fragment)
     {
         yield return fragment;
@@ -488,6 +492,7 @@ internal class GroupBySqlFragment: ISqlFragment
             GroupBySqlFragment wrapper => wrapper.AllFragments(),
             CompoundWhereFragment compound => compound.Children.SelectMany(EnumerateFragments),
             ExistsCollectionFilter exists => EnumerateFragments(exists.Inner),
+            NotWhereFragment negated => EnumerateFragments(negated.Inner),
             _ => Enumerable.Empty<ISqlFragment>()
         };
         foreach (var child in children)

@@ -13,8 +13,9 @@ namespace Marten.Linq.Members.Dictionaries;
 
 internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFilter
 {
-    private readonly string _key;
+    private readonly object? _key;
     private readonly IDictionaryMember _member;
+    private readonly string _text;
 
     public DictionaryContainsKeyFilter(IDictionaryMember member, ISerializer serializer, ConstantExpression constant)
         : this(member, serializer, constant.Value)
@@ -23,7 +24,8 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
 
     public DictionaryContainsKeyFilter(IDictionaryMember member, ISerializer serializer, object? value)
     {
-        _key = KeyFor(serializer, value);
+        _key = value is not (null or string) && member.KeyType.IsEnum ? Enum.ToObject(member.KeyType, value) : value;
+        _text = KeyFor(serializer, value);
         _member = member;
     }
 
@@ -64,19 +66,29 @@ internal class DictionaryContainsKeyFilter: ISqlFragment, ICompiledQueryAwareFil
         builder.Append("jsonb_exists(d.data #> '{");
         builder.Append(string.Join(", ", _member.JsonPathSegments()));
         builder.Append("}', ");
-        builder.AppendParameter(_key);
+        builder.AppendParameter(_text);
         builder.Append(")");
     }
 
+    // A compiled query binds a string key by its value. Any other key is there as text, which matches no member, and would
+    // be frozen at the value the plan was built with
     public bool TryMatchValue(object value, MemberInfo member)
     {
-        throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten does not (yet) support Dictionary.ContainsKey() in compiled queries");
+        return _key is not string && CompiledQueryMemberReader.IsPlannedValue(_key, value)
+            ? throw notSupportedInCompiledQueries()
+            : false;
     }
 
     public Action<Npgsql.NpgsqlParameter, object> BuildSetter()
     {
-        throw Marten.Exceptions.MartenErrorReference.BadLinq("Marten does not (yet) support Dictionary.ContainsKey() in compiled queries");
+        throw notSupportedInCompiledQueries();
     }
 
     public string ParameterName { get; } = "NONE";
+
+    private static Exception notSupportedInCompiledQueries()
+    {
+        return Marten.Exceptions.MartenErrorReference.BadLinq(
+            "Marten does not (yet) support Dictionary.ContainsKey() in compiled queries with a key that is not a string");
+    }
 }

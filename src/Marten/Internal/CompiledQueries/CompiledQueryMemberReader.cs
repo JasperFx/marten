@@ -30,4 +30,15 @@ internal static class CompiledQueryMemberReader
                 $"member kind {member.MemberType} is not supported (expected Property or Field).")
         };
     }
+
+    /// <summary>
+    /// Whether a constant of the parsed query is the value a query member was planned with, as
+    /// <see cref="ICompiledQueryAwareFilter.TryMatchValue"/> receives it: an enum arrives as its number or its name.
+    /// </summary>
+    public static bool IsPlannedValue(object? constant, object memberValue)
+    {
+        return memberValue.Equals(constant) ||
+               (constant is Enum e && (memberValue.Equals(e.ToString()) ||
+                                       (memberValue is int number && Enum.ToObject(e.GetType(), number).Equals(e))));
+    }
 }
