@@ -560,7 +560,7 @@ public static class QueryableExtensions
     /// Resolve a <see cref="FetchStreamStatePlan"/> and write the resulting stream metadata to the
     /// HttpContext response as JSON, or 404 when the stream does not exist.
     /// <para>
-    /// The response body is a <see cref="StreamStateResponse"/> rather than Marten's
+    /// The response body is a <see cref="JasperFx.Events.AspNetCore.StreamStateResponse"/> rather than Marten's
     /// <c>StreamState</c> — see that type for why.
     /// </para>
     /// </summary>
@@ -590,7 +590,7 @@ public static class QueryableExtensions
             return;
         }
 
-        await writeJson(session, StreamStateResponse.From(state), context, contentType, onFoundStatus)
+        await writeJson(session, JasperFx.Events.AspNetCore.StreamStateResponse.From(state), context, contentType, onFoundStatus)
             .ConfigureAwait(false);
     }
 
@@ -604,7 +604,7 @@ public static class QueryableExtensions
     /// to match the other single-resource results. Pass 200 to return an empty JSON array instead.
     /// </para>
     /// <para>
-    /// Each element is an <see cref="EventResponse"/> rather than Marten's <c>IEvent</c> — see that
+    /// Each element is a <see cref="JasperFx.Events.AspNetCore.EventResponse"/> rather than Marten's <c>IEvent</c> — see that
     /// type for why.
     /// </para>
     /// </summary>
@@ -636,7 +636,7 @@ public static class QueryableExtensions
             return;
         }
 
-        await writeJson(session, EventResponse.From(events), context, contentType,
+        await writeJson(session, JasperFx.Events.AspNetCore.EventResponse.From(events), context, contentType,
             events.Count == 0 ? onEmptyStatus : onFoundStatus).ConfigureAwait(false);
     }
 

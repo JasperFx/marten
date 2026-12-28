@@ -41,15 +41,6 @@ public static class MartenComplianceKnownGaps
     };
 
     /// <summary>
-    ///     JasperFx 3.41.0 StrongTypedIdentityCompliance facts that assert more than the shared contract.
-    /// </summary>
-    public static readonly IReadOnlyDictionary<string, string> StrongTypedIdentity = new Dictionary<string, string>
-    {
-        ["fetch_for_writing_by_the_strong_typed_id_itself_and_an_expected_version"] =
-            "found adopting JasperFx 3.41 (marten#6412): the fact asserts the exact EventStreamUnexpectedMaxEventIdException for a stale expected version, where Marten throws its base ConcurrencyException, the type FetchForWritingCompliance's remarks say the facts assert; the fact is to be relaxed in JasperFx"
-    };
-
-    /// <summary>
     ///     Skips the running fact if its method name is a key of <paramref name="gaps" />; the value names the issue.
     /// </summary>
     public static void SkipIfKnownGap(IReadOnlyDictionary<string, string> gaps)

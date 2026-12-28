@@ -207,12 +207,14 @@ public partial class archiving_regressions: OneOffConfigurationsContext
     }
 
     [Theory(DisplayName = "EventSourcingTests.Archiving.Bug_5675_archiving_a_tagged_stream.tag_queries_exclude_archived_events")]
-    [InlineData(DcbStorageMode.TagTables, true)]
     [InlineData(DcbStorageMode.TagTables, false)]
-    [InlineData(DcbStorageMode.HStore, true)]
     [InlineData(DcbStorageMode.HStore, false)]
     public async Task tag_queries_exclude_archived_events(DcbStorageMode mode, bool partitioned)
     {
+        // marten#6412: the partitioned rows run in the shared DcbTagLifecycleCompliance suite since JasperFx 3.42, as
+        // over_archived_partitioning_tag_reads_leave_out_an_archived_streams_events (tag tables and HStore), and the
+        // whole suite runs again over archived_partitioning_dcb_tag_lifecycle_compliance. The unpartitioned rows stay
+        // for the doubled-condition EventsExistAsync read the shared fact does not make.
         // #5677: QueryByTagsAsync / EventsExistAsync / AggregateByTagsAsync / FetchForWritingByTags used to
         // return archived events, unlike QueryAllRawEvents() and the rest of the event-query surface.
         configure(mode: mode, partitioned: partitioned);

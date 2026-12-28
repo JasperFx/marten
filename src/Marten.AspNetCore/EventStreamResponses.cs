@@ -16,7 +16,12 @@ namespace Marten.AspNetCore;
 /// ("Serialization and deserialization of 'System.Type' instances is not supported"). This record
 /// projects the aggregate type down to its simple name and is a stable contract for HTTP clients.
 /// </para>
+/// <para>
+/// Obsolete since Marten moved to JasperFx 3.42: <see cref="StreamEventState"/> writes the shared
+/// <see cref="JasperFx.Events.AspNetCore.StreamStateResponse"/>, field for field the same JSON. This copy goes in Marten 11.
+/// </para>
 /// </summary>
+[Obsolete("Use JasperFx.Events.AspNetCore.StreamStateResponse, the same JSON shared by Marten, Polecat and Fisher. Marten.AspNetCore.StreamStateResponse is removed in Marten 11.")]
 public sealed record StreamStateResponse
 {
     /// <summary>Identity of the stream when using Guid identity; <see cref="Guid.Empty"/> for string-keyed streams.</summary>
@@ -69,7 +74,12 @@ public sealed record StreamStateResponse
 /// <see cref="EventTypeName"/>, Marten's stable event type alias, to discriminate event types on
 /// the client.
 /// </para>
+/// <para>
+/// Obsolete since Marten moved to JasperFx 3.42: <see cref="StreamEvents"/> writes the shared
+/// <see cref="JasperFx.Events.AspNetCore.EventResponse"/>, field for field the same JSON. This copy goes in Marten 11.
+/// </para>
 /// </summary>
+[Obsolete("Use JasperFx.Events.AspNetCore.EventResponse, the same JSON shared by Marten, Polecat and Fisher. Marten.AspNetCore.EventResponse is removed in Marten 11.")]
 public sealed record EventResponse
 {
     /// <summary>Unique identifier of the event.</summary>

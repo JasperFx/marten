@@ -24,6 +24,19 @@ public partial class MartenComplianceFixture
     public override bool SupportsTenantPartitionedEvents => true;
 
     /// <summary>
+    ///     marten#6412 item 4: <c>Events.DcbConflictScope = DcbConflictScope.TagValue</c>, Marten 9's default and still
+    ///     an option in Marten 10. <c>TagValueRecordingEventTypes</c> has no store-neutral twin: it detects conflicts
+    ///     exactly as <c>TagValue</c> does and only writes extra version rows, so no fixture maps onto it.
+    /// </summary>
+    public override bool SupportsTagValueConflictScope => true;
+
+    /// <summary>
+    ///     marten#6412 item 5: <c>Events.UseArchivedStreamPartitioning</c>, the hot/cold split of <c>mt_events</c> and
+    ///     <c>mt_streams</c> on <c>is_archived</c>.
+    /// </summary>
+    public override bool SupportsArchivedStreamPartitioning => true;
+
+    /// <summary>
     ///     HStore keeps one value per tag type on <c>mt_events.tags</c>, and <c>EventTagOperations.BuildHstore</c>
     ///     refuses a second with a <c>MartenNotSupportedException</c>.
     /// </summary>
@@ -41,6 +54,21 @@ public partial class MartenComplianceFixture
             options.Events.DcbStorageMode = config.TagStorage.Value == ComplianceTagStorage.HStore
                 ? DcbStorageMode.HStore
                 : DcbStorageMode.TagTables;
+        }
+
+        // marten#6412 item 4 (JasperFx 3.42): the store-neutral conflict scope onto Marten's own setting. Only set when
+        // the axis asks, so every other suite keeps Marten 10's default, TagValueAndEventType
+        if (config.DcbConflictScope is { } scope)
+        {
+            options.Events.DcbConflictScope = scope == ComplianceDcbConflictScope.TagValue
+                ? DcbConflictScope.TagValue
+                : DcbConflictScope.TagValueAndEventType;
+        }
+
+        // marten#6412 item 5 (JasperFx 3.42): only switched on, never off, so the other suites keep Marten's default
+        if (config.UseArchivedStreamPartitioning)
+        {
+            options.Events.UseArchivedStreamPartitioning = true;
         }
 
         if (config.TenantPartitionedEvents)
@@ -95,4 +123,24 @@ public class MartenHStoreQuickAppendComplianceFixture: MartenComplianceFixture
 public class MartenTenantPartitionedComplianceFixture: MartenComplianceFixture
 {
     public override bool TenantPartitionedAxis => true;
+}
+
+/// <summary>
+///     marten#6412 item 4: the DCB suites under <c>DcbConflictScope.TagValue</c>, with the tags in tag tables.
+/// </summary>
+public class MartenTagValueScopeComplianceFixture: MartenComplianceFixture
+{
+    public override ComplianceDcbConflictScope? DcbConflictScopeAxis => ComplianceDcbConflictScope.TagValue;
+}
+
+/// <summary>marten#6412 item 4: <c>DcbConflictScope.TagValue</c> with the tags inline on <c>mt_events</c>.</summary>
+public class MartenHStoreTagValueScopeComplianceFixture: MartenTagValueScopeComplianceFixture
+{
+    public override ComplianceTagStorage? TagStorageAxis => ComplianceTagStorage.HStore;
+}
+
+/// <summary>marten#6412 item 5: the suites that archive, over <c>Events.UseArchivedStreamPartitioning</c>.</summary>
+public class MartenArchivedPartitioningComplianceFixture: MartenComplianceFixture
+{
+    public override bool ArchivedStreamPartitioningAxis => true;
 }

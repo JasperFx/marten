@@ -1696,6 +1696,14 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
         public Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class
             => _batch.Events.AggregateByTags<T>(query);
 
+        // marten#6412 item 6 (JasperFx 3.42): a document load beside the tag reads, through the typed overloads
+        public Task<T?> Load<T>(object id) where T : class => id switch
+        {
+            Guid guid => _batch.Load<T>(guid),
+            string text => _batch.Load<T>(text),
+            _ => _batch.Load<T>(id)
+        };
+
         public Task Execute(CancellationToken token = default) => _batch.Execute(token);
     }
 }

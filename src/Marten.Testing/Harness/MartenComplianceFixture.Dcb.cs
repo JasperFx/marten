@@ -14,4 +14,10 @@ public partial class MartenComplianceFixture
     /// forwards to.
     /// </summary>
     public override bool SupportsExplicitTagTypeRegistration => true;
+
+    /// <summary>
+    /// marten#6412 item 6. <c>IBatchedQuery.Load&lt;T&gt;</c> in the same batch as the tag reads, which
+    /// <c>MartenComplianceBatch.Load</c> forwards to.
+    /// </summary>
+    public override bool SupportsBatchedDocumentLoads => true;
 }

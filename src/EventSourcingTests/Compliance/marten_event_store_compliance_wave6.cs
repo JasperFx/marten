@@ -14,16 +14,10 @@ namespace EventSourcingTests.Compliance;
  * were shipping unrun on this store.
  */
 
+// jasperfx#1556 (JasperFx 3.42.0) relaxed fetch_for_writing_by_the_strong_typed_id_itself_and_an_expected_version to the
+// base ConcurrencyException, so marten#6412's known-gap skip of it is gone
 public class strong_typed_identity_compliance
-    : StrongTypedIdentityCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>
-{
-    // marten#6412: a 3.41 fact that pins the derived exception type, skipped by name, see MartenComplianceKnownGaps
-    public override async System.Threading.Tasks.ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        MartenComplianceKnownGaps.SkipIfKnownGap(MartenComplianceKnownGaps.StrongTypedIdentity);
-    }
-}
+    : StrongTypedIdentityCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
 
 public class stream_compacting_compliance
     : StreamCompactingCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;

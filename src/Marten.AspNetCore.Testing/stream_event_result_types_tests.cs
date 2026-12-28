@@ -52,7 +52,7 @@ public class stream_event_result_types_tests: IntegrationContext
             s.ContentTypeShouldBe("application/json");
         });
 
-        var state = result.ReadAsJson<StreamStateResponse>();
+        var state = result.ReadAsJson<JasperFx.Events.AspNetCore.StreamStateResponse>();
         state.ShouldNotBeNull();
         state.Id.ShouldBe(orderId);
         state.Version.ShouldBe(2);
@@ -73,7 +73,7 @@ public class stream_event_result_types_tests: IntegrationContext
             s.StatusCodeShouldBe(200);
         });
 
-        var state = result.ReadAsJson<StreamStateResponse>();
+        var state = result.ReadAsJson<JasperFx.Events.AspNetCore.StreamStateResponse>();
         state.AggregateTypeName.ShouldBe(nameof(Order));
     }
 
@@ -105,7 +105,7 @@ public class stream_event_result_types_tests: IntegrationContext
             s.ContentTypeShouldBe("application/json");
         });
 
-        var events = result.ReadAsJson<List<EventResponse>>();
+        var events = result.ReadAsJson<List<JasperFx.Events.AspNetCore.EventResponse>>();
         events.Count.ShouldBe(2);
 
         events[0].Version.ShouldBe(1);
@@ -128,7 +128,7 @@ public class stream_event_result_types_tests: IntegrationContext
             s.StatusCodeShouldBe(200);
         });
 
-        var events = result.ReadAsJson<List<EventResponse>>();
+        var events = result.ReadAsJson<List<JasperFx.Events.AspNetCore.EventResponse>>();
         events.Count.ShouldBe(1);
         events[0].Version.ShouldBe(1);
     }
@@ -147,7 +147,7 @@ public class stream_event_result_types_tests: IntegrationContext
             s.ContentTypeShouldBe("application/json");
         });
 
-        result.ReadAsJson<List<EventResponse>>().ShouldBeEmpty();
+        result.ReadAsJson<List<JasperFx.Events.AspNetCore.EventResponse>>().ShouldBeEmpty();
     }
 
     [Fact]
@@ -164,6 +164,66 @@ public class stream_event_result_types_tests: IntegrationContext
         result.Context.Response.ContentLength.HasValue.ShouldBeTrue();
     }
 
+    // ───────────────────────── The shared response records (JasperFx 3.42) ─────────────────────────
+
+    // jasperfx#1535: StreamEventState and StreamEvents write JasperFx.Events.AspNetCore's StreamStateResponse and
+    // EventResponse, which Polecat and Fisher write too. Marten's own copies are obsolete, and the wire is the same:
+    // the body is byte for byte what the obsolete record serializes to through the store's serializer.
+
+    [Fact]
+    public async Task stream_event_state_writes_the_same_json_as_the_obsolete_marten_record()
+    {
+        var orderId = await anOrderStream(new OrderPlaced("Widget", 99.95m), new OrderShipped());
+
+        var result = await theHost.Scenario(s =>
+        {
+            s.Get.Url($"/minimal/order/{orderId}/state");
+            s.StatusCodeShouldBe(200);
+        });
+
+        var store = theHost.Services.GetRequiredService<IDocumentStore>();
+        await using var query = store.QuerySession();
+        var state = await query.Events.FetchStreamStateAsync(orderId);
+
+#pragma warning disable CS0618 // the obsolete record is the point of the comparison
+        var legacy = serialize(store, StreamStateResponse.From(state!));
+#pragma warning restore CS0618
+
+        result.ReadAsText().ShouldBe(legacy);
+        serialize(store, JasperFx.Events.AspNetCore.StreamStateResponse.From(state!)).ShouldBe(legacy);
+    }
+
+    [Fact]
+    public async Task stream_events_writes_the_same_json_as_the_obsolete_marten_record()
+    {
+        var orderId = await anOrderStream(new OrderPlaced("Widget", 99.95m), new OrderShipped());
+
+        var result = await theHost.Scenario(s =>
+        {
+            s.Get.Url($"/minimal/order/{orderId}/events");
+            s.StatusCodeShouldBe(200);
+        });
+
+        var store = theHost.Services.GetRequiredService<IDocumentStore>();
+        await using var query = store.QuerySession();
+        var events = await query.Events.FetchStreamAsync(orderId);
+
+#pragma warning disable CS0618 // the obsolete record is the point of the comparison
+        var legacy = serialize(store, EventResponse.From(events));
+#pragma warning restore CS0618
+
+        result.ReadAsText().ShouldBe(legacy);
+        serialize(store, JasperFx.Events.AspNetCore.EventResponse.From(events)).ShouldBe(legacy);
+    }
+
+    // The same call the endpoints make
+    private static string serialize(IDocumentStore store, object value)
+    {
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        store.Options.Serializer().WriteTo(buffer, value);
+        return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
     // ───────────────────────── OpenAPI metadata ─────────────────────────
 
     [Fact]
@@ -172,7 +232,7 @@ public class stream_event_result_types_tests: IntegrationContext
         var metadata = EndpointMetadataFor("GET", "/minimal/order/{id:guid}/state");
 
         metadata.OfType<IProducesResponseTypeMetadata>()
-            .ShouldContain(m => m.StatusCode == 200 && m.Type == typeof(StreamStateResponse));
+            .ShouldContain(m => m.StatusCode == 200 && m.Type == typeof(JasperFx.Events.AspNetCore.StreamStateResponse));
         metadata.OfType<IProducesResponseTypeMetadata>()
             .ShouldContain(m => m.StatusCode == 404);
     }
@@ -183,7 +243,7 @@ public class stream_event_result_types_tests: IntegrationContext
         var metadata = EndpointMetadataFor("GET", "/minimal/order/{id:guid}/events");
 
         metadata.OfType<IProducesResponseTypeMetadata>()
-            .ShouldContain(m => m.StatusCode == 200 && m.Type == typeof(EventResponse[]));
+            .ShouldContain(m => m.StatusCode == 200 && m.Type == typeof(JasperFx.Events.AspNetCore.EventResponse[]));
         metadata.OfType<IProducesResponseTypeMetadata>()
             .ShouldContain(m => m.StatusCode == 404);
     }

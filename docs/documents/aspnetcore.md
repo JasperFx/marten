@@ -542,6 +542,28 @@ alias, to discriminate event types on the client. The assembly qualified .NET ty
 ]
 ```
 
+#### The response types come from JasperFx <Badge type="tip" text="10.8" /> {#shared-event-stream-response-types}
+
+`StreamStateResponse` and `EventResponse` live in `JasperFx.Events.AspNetCore` now, shared with Polecat and
+Fisher, so an HTTP client reads the same shape whichever store is behind the endpoint. `StreamEventState` and
+`StreamEvents` write the shared types, and their OpenAPI metadata names them. The JSON is unchanged, field for field
+and byte for byte, and the OpenAPI schema names stay `StreamStateResponse` and `EventResponse`.
+
+Marten's own `Marten.AspNetCore.StreamStateResponse` and `Marten.AspNetCore.EventResponse` still compile, but they
+are marked `[Obsolete]` and go away in Marten 11. Code that reads a response back, a test deserializing the body
+for example, should switch to the JasperFx types:
+
+```cs
+using JasperFx.Events.AspNetCore;
+
+var state = result.ReadAsJson<StreamStateResponse>();
+var events = result.ReadAsJson<List<EventResponse>>();
+```
+
+A file that imports both `Marten.AspNetCore` and `JasperFx.Events.AspNetCore` sees two types of each name while the
+obsolete ones remain, and the compiler reports the name as ambiguous (CS0104). Qualify the name, or add a using
+alias such as `using EventResponse = JasperFx.Events.AspNetCore.EventResponse;`.
+
 #### Empty streams: 404 or an empty array?
 
 `FetchStreamAsync` yields an empty list both for a stream that does not exist _and_ for a filter that

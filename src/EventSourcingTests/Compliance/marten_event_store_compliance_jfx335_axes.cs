@@ -192,3 +192,57 @@ public class partitioned_snapshot_lifecycle_compliance
     : SnapshotLifecycleCompliance<MartenTenantPartitionedComplianceFixture, IDocumentOperations, IQuerySession>;
 
 #endregion
+
+#region TagValue conflict scope axis (marten#6412 item 4, JasperFx 3.42)
+
+// Replaces the TagValue rows of dcb_append_condition_exploration and Bug_6078. Only the two suites whose facts read the
+// conflict scope: the other DCB suites assume the event-type-scoped check.
+public class tag_value_scope_dcb_append_condition_compliance
+    : DcbAppendConditionCompliance<MartenTagValueScopeComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class tag_value_scope_dcb_tag_lifecycle_compliance
+    : DcbTagLifecycleCompliance<MartenTagValueScopeComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_tag_value_scope_dcb_append_condition_compliance
+    : DcbAppendConditionCompliance<MartenHStoreTagValueScopeComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class hstore_tag_value_scope_dcb_tag_lifecycle_compliance
+    : DcbTagLifecycleCompliance<MartenHStoreTagValueScopeComplianceFixture, IDocumentOperations, IQuerySession>;
+
+#endregion
+
+#region Archived stream partitioning axis (marten#6412 item 5, JasperFx 3.42)
+
+// The suites that archive, over Events.UseArchivedStreamPartitioning. Replaces the partitioned rows of
+// Bug_5675.tag_queries_exclude_archived_events, aggregate_stream_stats_with_archived_partitioning (marten#6152) and
+// event_range_counts_with_archived_stream_partitioning (marten#6206). The archivedPartitioning: true rows of
+// Bug_6080.assign_tag_where_tags_only_the_session_tenants_events stay: they read the tag and version rows themselves,
+// the storage half the shared fact leaves with the store.
+public class archived_partitioning_stream_archiving_compliance
+    : StreamArchivingCompliance<MartenArchivedPartitioningComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class archived_partitioning_dcb_tag_lifecycle_compliance
+    : DcbTagLifecycleCompliance<MartenArchivedPartitioningComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class archived_partitioning_dcb_conjoined_tenancy_compliance
+    : DcbConjoinedTenancyCompliance<MartenArchivedPartitioningComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class archived_partitioning_aggregate_stream_stats_compliance
+    : AggregateStreamStatsCompliance<MartenArchivedPartitioningComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class archived_partitioning_event_range_count_compliance
+    : EventRangeCountCompliance<MartenArchivedPartitioningComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class archived_partitioning_pending_event_age_compliance
+    : PendingEventAgeCompliance<MartenArchivedPartitioningComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class archived_partitioning_tag_value_listing_compliance
+    : TagValueListingCompliance<MartenArchivedPartitioningComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class archived_partitioning_stream_state_query_compliance
+    : StreamStateQueryCompliance<MartenArchivedPartitioningComplianceFixture, IDocumentOperations, IQuerySession>;
+
+public class archived_partitioning_event_data_masking_compliance
+    : EventDataMaskingCompliance<MartenArchivedPartitioningComplianceFixture, IDocumentOperations, IQuerySession>;
+
+#endregion

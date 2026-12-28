@@ -22,7 +22,8 @@ namespace Marten.AspNetCore;
 /// running off the end is expected rather than exceptional.
 /// </para>
 /// <para>
-/// Elements are <see cref="EventResponse"/>, not Marten's <c>IEvent</c> directly:
+/// Elements are <see cref="JasperFx.Events.AspNetCore.EventResponse"/> (shared with Polecat and Fisher since
+/// JasperFx 3.42), not Marten's <c>IEvent</c> directly:
 /// <c>IEvent.EventType</c> is a <see cref="Type"/> and System.Text.Json refuses to serialize those.
 /// Use <c>EventTypeName</c>, Marten's stable event type alias, to discriminate event types client
 /// side; the assembly qualified .NET type name is deliberately not written to the wire.
@@ -105,7 +106,7 @@ public sealed class StreamEvents: IResult, IEndpointMetadataProvider
         if (builder == null) throw new ArgumentNullException(nameof(builder));
 
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
-            StatusCodes.Status200OK, typeof(EventResponse[]), new[] { "application/json" }));
+            StatusCodes.Status200OK, typeof(JasperFx.Events.AspNetCore.EventResponse[]), new[] { "application/json" }));
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
             StatusCodes.Status404NotFound, typeof(void), Array.Empty<string>()));
     }

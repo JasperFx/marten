@@ -17,7 +17,8 @@ namespace Marten.AspNetCore;
 /// when it does.
 /// </para>
 /// <para>
-/// The response body is a <see cref="StreamStateResponse"/>, not Marten's <c>StreamState</c>
+/// The response body is a <see cref="JasperFx.Events.AspNetCore.StreamStateResponse"/> (shared with Polecat and
+/// Fisher since JasperFx 3.42), not Marten's <c>StreamState</c>
 /// directly: <c>StreamState.AggregateType</c> is a <see cref="Type"/> and System.Text.Json refuses
 /// to serialize those, so the aggregate type is projected down to its simple name.
 /// </para>
@@ -86,7 +87,7 @@ public sealed class StreamEventState: IResult, IEndpointMetadataProvider
         if (builder == null) throw new ArgumentNullException(nameof(builder));
 
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
-            StatusCodes.Status200OK, typeof(StreamStateResponse), new[] { "application/json" }));
+            StatusCodes.Status200OK, typeof(JasperFx.Events.AspNetCore.StreamStateResponse), new[] { "application/json" }));
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
             StatusCodes.Status404NotFound, typeof(void), Array.Empty<string>()));
     }
