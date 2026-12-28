@@ -183,7 +183,10 @@ internal class QueryCompiler
     {
         eliminateStringNulls(query);
 
-        var plan = new CompiledQueryPlan(query.GetType(), typeof(TOut)){TenantId = session.TenantId};
+        var plan = new CompiledQueryPlan(query.GetType(), typeof(TOut))
+        {
+            TenantId = session.TenantId, Serializer = ((IMartenSession)session).Options.Serializer()
+        };
 
         assertValidityOfQueryType(plan, query.GetType(), ((IMartenSession)session).Options);
 

@@ -41,6 +41,11 @@ public class CompiledQueryPlan : ICommandBuilder
     public List<MemberInfo> IncludeMembers { get; } = new();
     internal List<IIncludePlan> IncludePlans { get; } = new();
 
+    /// <summary>
+    ///     Set to plan enum members with numbers that belong to no value of their type
+    /// </summary>
+    internal ISerializer? Serializer { get; init; }
+
     private readonly List<CommandPlan> _commands = new();
 
     /// <summary>
@@ -394,6 +399,24 @@ public class CompiledQueryPlan : ICommandBuilder
 
     public object TryCreateUniqueTemplate(Type type)
     {
+        if (Serializer != null && QueryMembers.Any(x => x.Type.IsEnum))
+        {
+            try
+            {
+                return createUniqueTemplate(type, new UniqueValueSource(Serializer));
+            }
+            catch (Exception)
+            {
+                // The query type can refuse a number that is no value of its enum, such as in the switch of a computed
+                // property. Plan with the values of the enum then
+            }
+        }
+
+        return createUniqueTemplate(type, new UniqueValueSource());
+    }
+
+    private object createUniqueTemplate(Type type, UniqueValueSource valueSource)
+    {
         var constructor = type.GetConstructors().MaxBy(x => x.GetParameters().Length);
 
 
@@ -402,8 +425,6 @@ public class CompiledQueryPlan : ICommandBuilder
             throw new InvalidOperationException("Cannot find a suitable constructor for query planning for type " +
                                                 type.FullNameInCode());
         }
-
-        var valueSource = new UniqueValueSource();
 
         var ctorArgs = valueSource.ArgsFor(constructor);
         var query = Activator.CreateInstance(type, ctorArgs);
