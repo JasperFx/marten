@@ -27,7 +27,12 @@ public class compliance_suite_inventory
                     + "a rebuild yet: its composite teardown still tears down every member rather than asking "
                     + "CompositeProjection.MembersToTearDownAsync, and its compliance builder does not implement "
                     + "KeepUnchangedMembers(). That is the adoption marten#5247 tracks; "
-                    + "SupportsKeepingUnchangedCompositeMembers stays false until then"
+                    + "SupportsKeepingUnchangedCompositeMembers stays false until then",
+                [typeof(ProjectionRolloutCompliance<,,>)] =
+                    "New in JasperFx 3.40.0 (jasperfx#1504, StartWhenReleased). Marten's side is marten#6421, held "
+                    + "until the KeepPriorVersion work is reviewed; until it lands Marten's projection graph keeps "
+                    + "CanStoreRollouts false and refuses StartWhenReleased at startup. SupportsProjectionRollouts "
+                    + "stays false until then"
             });
     }
 
