@@ -160,8 +160,10 @@ left out of its document and recorded as a dead letter once its page is committe
 
 ## Multi-tenancy
 
-- **Conjoined tenancy:** one plan for the projection, and one queue with every tenant's streams. The queue is worked
-  through one tenant after the other, and newest stream first within each tenant.
+- **Conjoined tenancy:** every tenant that has a stream to rebuild has its own plan and its own queue, all with the
+  same ceiling. They are worked through one tenant after the other, newest stream first within each, and the
+  projection's progress moves once, when the last tenant is done. `ReadRebuildByIdentityStatusAsync()` adds the
+  tenants' plans up, and `ReadRebuildByIdentityPlansAsync()` returns each tenant's.
 - **Tenant-partitioned events:** every tenant's shard has its own plan, queue and ceiling. Pass a tenant id to
   `RebuildProjectionAsync()`, `ResumeRebuildAsync()` or `AbandonRebuildAsync()` to work on one tenant. An unfinished
   rebuild of one tenant doesn't hold back the others.

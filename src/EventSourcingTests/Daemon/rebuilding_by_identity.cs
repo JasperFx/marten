@@ -322,7 +322,7 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task a_conjoined_queue_is_worked_through_tenant_by_tenant_newest_first_within_each()
+    public async Task every_tenant_of_a_conjoined_store_has_its_own_plan_and_its_own_queue()
     {
         StoreOptions(opts =>
         {
@@ -342,52 +342,63 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
 
         var source = ((IEventStore)theStore).RebuildByIdentitySourceFor(theDatabase);
         var ceiling = await theDatabase.FetchHighestEventSequenceNumber(TestContext.Current.CancellationToken);
-        var plan = await source.PrepareAsync(new RebuildByIdentityRequest(theShard, ceiling, IdentityAccess.SingleStream)
+        var plans = await source.PrepareAsync(new RebuildByIdentityRequest(theShard, ceiling, IdentityAccess.SingleStream)
         {
             IdentityType = typeof(Guid),
             EventTypes = [typeof(LedgerOpened), typeof(LedgerPosted), typeof(LedgerBroken)]
         }, TestContext.Current.CancellationToken);
 
-        // One plan, stored without a tenant, and every queue row under its identity's tenant
-        plan.Status.Total.ShouldBe(3);
-        (await scalarAsync<string>("select tenant_id from {schema}.mt_rebuild_plan")).ShouldBe("");
-        (await scalarAsync<long>("select count(distinct tenant_id) from {schema}.mt_rebuild_queue")).ShouldBe(2);
+        // One plan for each tenant, stored under the tenant, with one ceiling and one start
+        plans.Select(x => (x.TenantId, x.Status.Total)).ShouldBe([("blue", 1L), ("red", 2L)]);
+        plans.Select(x => x.Ceiling).Distinct().Single().ShouldBe(ceiling);
+        plans.Select(x => x.Status.StartedAt).Distinct().Count().ShouldBe(1);
+        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_plan where tenant_id in ('blue', 'red')"))
+            .ShouldBe(2);
 
-        // The ordinals number the identities newest first across the tenants. The queue is read in the order of its
-        // key, so by tenant first.
-        var tickets = await source.NextIdentitiesAsync(plan, null, 10, TestContext.Current.CancellationToken);
-        tickets.Select(x => (x.TenantId, x.Identity, x.Ordinal)).ShouldBe([
-            ("blue", shared.ToString("D"), 2L),
+        var stored = await theDatabase.ReadRebuildByIdentityPlansAsync(theShard, TestContext.Current.CancellationToken);
+        stored.Select(x => x.TenantId).ShouldBe(["blue", "red"]);
+        var rolledUp = (await statusAsync()).ShouldNotBeNull();
+        (rolledUp.State, rolledUp.Total, rolledUp.Plans, rolledUp.TenantId)
+            .ShouldBe((RebuildByIdentityState.Rebuilding, 3, 2, null));
+
+        // Each plan numbers its own queue from 1, newest first
+        var blue = await source.NextIdentitiesAsync(plans[0], null, 10, TestContext.Current.CancellationToken);
+        blue.Select(x => (x.TenantId, x.Identity, x.Ordinal)).ShouldBe([("blue", shared.ToString("D"), 1L)]);
+        var red = await source.NextIdentitiesAsync(plans[1], null, 10, TestContext.Current.CancellationToken);
+        red.Select(x => (x.TenantId, x.Identity, x.Ordinal)).ShouldBe([
             ("red", other.ToString("D"), 1L),
-            ("red", shared.ToString("D"), 3L)
+            ("red", shared.ToString("D"), 2L)
         ]);
 
-        // From a ticket on, as a seek on the key
-        (await source.NextIdentitiesAsync(plan, tickets[0], 1, TestContext.Current.CancellationToken)).Single()
-            .ShouldBe(tickets[1]);
-        (await source.NextIdentitiesAsync(plan, tickets[2], 10, TestContext.Current.CancellationToken)).ShouldBeEmpty();
+        // From a ticket on, as a seek on the key, and never into another tenant's queue
+        (await source.NextIdentitiesAsync(plans[1], red[0], 1, TestContext.Current.CancellationToken)).Single()
+            .ShouldBe(red[1]);
+        (await source.NextIdentitiesAsync(plans[1], red[1], 10, TestContext.Current.CancellationToken)).ShouldBeEmpty();
+        (await source.NextIdentitiesAsync(plans[0], blue[0], 10, TestContext.Current.CancellationToken)).ShouldBeEmpty();
 
-        // A page that names blue's stream and not red's gets blue's events only, though the id is the same
-        var loaded = await source.LoadEventsAsync(plan, [tickets[0], tickets[1]], TestContext.Current.CancellationToken);
-        loaded.Select(x => x.Ticket).ShouldBe([tickets[0], tickets[1]]);
-        loaded[0].Events.Count.ShouldBe(2);
-        loaded[0].Events.ShouldAllBe(x => x.TenantId == "blue");
-        loaded[1].Events.Count.ShouldBe(1);
+        // Blue's page gets blue's events only, though red has a stream with the same id
+        var loaded = await source.LoadEventsAsync(plans[0], blue, TestContext.Current.CancellationToken);
+        loaded.Single().Events.Count.ShouldBe(2);
+        loaded.Single().Events.ShouldAllBe(x => x.TenantId == "blue");
+        (await source.LoadEventsAsync(plans[1], red, TestContext.Current.CancellationToken))
+            .Select(x => x.Events.Count).ShouldBe([1, 3]);
 
         await source.AbandonAsync(theShard, TestContext.Current.CancellationToken);
         (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_queue")).ShouldBe(0);
+        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_plan")).ShouldBe(0);
 
         await daemon.RebuildProjectionAsync(theShard.Name, Generous, TestContext.Current.CancellationToken);
 
-        await using var red = theStore.QuerySession("red");
-        await using var blue = theStore.QuerySession("blue");
-        (await red.LoadAsync<GuidLedger>(shared, TestContext.Current.CancellationToken)).ShouldNotBeNull().Postings.ShouldBe(2);
-        (await blue.LoadAsync<GuidLedger>(shared, TestContext.Current.CancellationToken)).ShouldNotBeNull().Postings.ShouldBe(1);
-        (await red.LoadAsync<GuidLedger>(other, TestContext.Current.CancellationToken)).ShouldNotBeNull().Postings.ShouldBe(0);
-        (await blue.LoadAsync<GuidLedger>(other, TestContext.Current.CancellationToken)).ShouldBeNull();
+        await using var inRed = theStore.QuerySession("red");
+        await using var inBlue = theStore.QuerySession("blue");
+        (await inRed.LoadAsync<GuidLedger>(shared, TestContext.Current.CancellationToken)).ShouldNotBeNull().Postings.ShouldBe(2);
+        (await inBlue.LoadAsync<GuidLedger>(shared, TestContext.Current.CancellationToken)).ShouldNotBeNull().Postings.ShouldBe(1);
+        (await inRed.LoadAsync<GuidLedger>(other, TestContext.Current.CancellationToken)).ShouldNotBeNull().Postings.ShouldBe(0);
+        (await inBlue.LoadAsync<GuidLedger>(other, TestContext.Current.CancellationToken)).ShouldBeNull();
 
         var status = (await statusAsync()).ShouldNotBeNull();
-        (status.State, status.Total, status.Completed).ShouldBe((RebuildByIdentityState.Completed, 3, 3));
+        (status.State, status.Total, status.Completed, status.Plans)
+            .ShouldBe((RebuildByIdentityState.Completed, 3, 3, 2));
     }
 
     [Fact]
@@ -410,14 +421,14 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
         };
 
         // A runner holds a page of the first plan
-        var old = await source.PrepareAsync(request, TestContext.Current.CancellationToken);
+        var old = (await source.PrepareAsync(request, TestContext.Current.CancellationToken)).Single();
         var page = await source.NextIdentitiesAsync(old, null, 2, TestContext.Current.CancellationToken);
 
         // Somebody starts over: the new plan numbers its queue from 1 again, so the old ticket is pending in it
         await source.BeginAbandonAsync(theShard, TestContext.Current.CancellationToken);
         await aLedgerAsync(1);
-        var replaced = await source.PrepareAsync(request with { Ceiling = ceiling + 2 },
-            TestContext.Current.CancellationToken);
+        var replaced = (await source.PrepareAsync(request with { Ceiling = ceiling + 2 },
+            TestContext.Current.CancellationToken)).Single();
         replaced.Resumed.ShouldBeFalse();
 
         async Task completeAsync(RebuildByIdentityPlan plan, IReadOnlyList<RebuildIdentityTicket> tickets)
