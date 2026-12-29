@@ -243,7 +243,7 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
     }
 
     [Fact]
-    public async Task abandoning_removes_the_plan_and_the_queue_and_empties_the_projection()
+    public async Task abandoning_removes_the_queue_and_the_documents_and_keeps_the_plan_until_a_rebuild()
     {
         StoreOptions(opts =>
             opts.Projections.Snapshot<GuidLedger>(SnapshotLifecycle.Async, o => o.RebuildByIdentityPageSize = 1));
@@ -261,20 +261,33 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
         (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_queue")).ShouldBe(2);
 
         #region sample_abandon_rebuild_by_identity
-        // Give up an interrupted rebuild. The projection is left empty, with no progress.
+        // Give up an interrupted rebuild. The projection is left empty and stopped, until it is rebuilt.
         await daemon.AbandonRebuildAsync("GuidLedger", tenantId: null, TestContext.Current.CancellationToken);
         #endregion
 
-        (await statusAsync()).ShouldBeNull();
-        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_plan")).ShouldBe(0);
+        // The plan stays, as abandoned, and its queue is gone
+        (await statusAsync()).ShouldNotBeNull().State.ShouldBe(RebuildByIdentityState.Abandoned);
+        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_plan")).ShouldBe(1);
         (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_queue")).ShouldBe(0);
         (await theDatabase.ProjectionProgressFor(theShard, TestContext.Current.CancellationToken)).ShouldBe(0);
 
-        await using var query = theStore.QuerySession();
-        foreach (var id in ids)
+        await using (var query = theStore.QuerySession())
         {
-            (await query.LoadAsync<GuidLedger>(id, TestContext.Current.CancellationToken)).ShouldBeNull();
+            foreach (var id in ids)
+            {
+                (await query.LoadAsync<GuidLedger>(id, TestContext.Current.CancellationToken)).ShouldBeNull();
+            }
         }
+
+        // The shard doesn't start over an empty projection, which would run every side effect again
+        (await Should.ThrowAsync<ShardStartException>(() =>
+                daemon.StartAgentAsync(theShard, TestContext.Current.CancellationToken)))
+            .Reason.ShouldBe(ShardStartFailureReason.RebuildIncomplete);
+
+        // A rebuild replaces the abandoned plan
+        await daemon.RebuildProjectionAsync(theShard.Name, Generous, TestContext.Current.CancellationToken);
+        var status = (await statusAsync()).ShouldNotBeNull();
+        (status.State, status.Total, status.Completed).ShouldBe((RebuildByIdentityState.Completed, 3, 3));
     }
 
     [Fact]

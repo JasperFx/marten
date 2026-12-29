@@ -56,6 +56,7 @@ A projection is rebuilt by identity when all of this is true:
 - It isn't a [composite projection](/events/projections/composite), or a member of one.
 - It starts at the first event, without `SubscribeFromSequence()` or a similar setting.
 - It is registered directly, not resolved from your application's container for each batch.
+- It runs asynchronously. An inline projection is rebuilt by sequence.
 
 Any other projection is rebuilt by sequence, even when you asked for `ByIdentity`. The daemon logs why, and publishes
 the reason on `ShardState.RebuildStrategy`.
@@ -80,9 +81,8 @@ that.
 All events of a page are in memory at once. If your streams are very long, set a smaller
 `RebuildByIdentityPageSize`.
 
-The timeout you pass to `RebuildProjectionAsync()` covers the whole rebuild of a shard, and is five minutes if you
-pass none. Seeding the queue of a large store reads every event of the projection's types once, so give a large
-rebuild a longer timeout. A rebuild that runs into its timeout keeps its queue, and you can resume it.
+Filling the queue reads every event of the projection's types once. On a large store that is the slow part before
+the first document comes back.
 
 ## Watching it
 
@@ -125,21 +125,25 @@ starts over, with a new ceiling and a new queue. Or you give it up:
 <!-- snippet: sample_abandon_rebuild_by_identity -->
 <a id='snippet-sample_abandon_rebuild_by_identity'></a>
 ```cs
-// Give up an interrupted rebuild. The projection is left empty, with no progress.
+// Give up an interrupted rebuild. The projection is left empty and stopped, until it is rebuilt.
 await daemon.AbandonRebuildAsync("GuidLedger", tenantId: null, TestContext.Current.CancellationToken);
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Daemon/rebuilding_by_identity.cs#L263-L266' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_abandon_rebuild_by_identity' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-Until you do one of the three, the shard doesn't start. `StartAllAsync()` passes over it with a warning, and starting
+Until the rebuild is finished, the shard doesn't start. `StartAllAsync()` passes over it with a warning, and starting
 it by name throws a `ShardStartException` whose `Reason` is `RebuildIncomplete`. Some of the documents already hold
 every event up to the ceiling while the projection's progress is still 0, so a running shard would apply those events
 a second time.
 
-::: warning
-`AbandonRebuildAsync()` leaves the projection empty. If you start the shard after that, it reads every event as if it
-were new, and side effects do run. Rebuild the projection instead if you don't want that.
-:::
+`AbandonRebuildAsync()` removes what the rebuild wrote and its queue, and leaves the projection empty. The shard stays
+stopped after that too: started over an empty projection it would read every event as if it were new and run every
+side effect again. The plan row stays in `mt_rebuild_plan` as `Abandoned` until you rebuild the projection, which is
+the only way on.
+
+The timeout of a rebuild by identity is an idle timeout: it runs out when no page was committed for that long, five
+minutes by default, and filling the queue isn't counted. A rebuild that runs into it throws a `TimeoutException`,
+keeps its queue, and can be resumed.
 
 ## When an event fails
 

@@ -308,18 +308,42 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
         }
     }
 
-    public Task BeginAbandonAsync(ShardName shard, CancellationToken token)
+    public async Task BeginAbandonAsync(ShardName shard, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(shard);
 
-        var command = RebuildByIdentityStorage.PlanCommand(_events, shard,
-            "update {plan} set status = :abandoned where shard_name = :shard and tenant_id = :tenant and status <> :completed");
-        command.Parameters.AddWithValue("abandoned", NpgsqlDbType.Varchar,
-            RebuildByIdentityStorage.TextOf(RebuildByIdentityState.Abandoned));
-        command.Parameters.AddWithValue("completed", NpgsqlDbType.Varchar,
-            RebuildByIdentityStorage.TextOf(RebuildByIdentityState.Completed));
+        await _database.EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
 
-        return executeNonQueryAsync(command, token);
+        await using var conn = _database.CreateConnection();
+        await conn.OpenAsync(token).ConfigureAwait(false);
+
+        try
+        {
+            await using var tx = await conn.BeginTransactionAsync(token).ConfigureAwait(false);
+
+            await using var command = RebuildByIdentityStorage.PlanCommand(_events, shard,
+                "update {plan} set status = :abandoned where shard_name = :shard and tenant_id = :tenant and status <> :completed");
+            command.Parameters.AddWithValue("abandoned", NpgsqlDbType.Varchar,
+                RebuildByIdentityStorage.TextOf(RebuildByIdentityState.Abandoned));
+            command.Parameters.AddWithValue("completed", NpgsqlDbType.Varchar,
+                RebuildByIdentityStorage.TextOf(RebuildByIdentityState.Completed));
+            command.Connection = conn;
+            command.Transaction = tx;
+
+            // The abandoned plan stays, and keeps the shard from starting until the projection is rebuilt. Its
+            // queue goes with the change of state: nothing reads it again.
+            if (await command.ExecuteNonQueryAsync(token).ConfigureAwait(false) > 0)
+            {
+                await runAsync(conn, tx, shard, "delete from {queue} where shard_name = :shard", token)
+                    .ConfigureAwait(false);
+            }
+
+            await tx.CommitAsync(token).ConfigureAwait(false);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
     }
 
     public async Task AbandonAsync(ShardName shard, CancellationToken token)
