@@ -273,6 +273,7 @@ const config: UserConfig<DefaultTheme.Config> = {
                     { text: 'Inline Projections', link: '/events/projections/inline' },
                     { text: 'Testing Projections', link: '/events/projections/testing' },
                     { text: 'Rebuilding Projections', link: '/events/projections/rebuilding' },
+                    { text: 'Tracking Projection Definitions', link: '/events/projections/definitions' },
                     { text: 'Projections and IoC Services', link: '/events/projections/ioc' },
                     { text: 'Ancillary Stores in Projections', link: '/events/projections/ancillary-stores' },
                     { text: 'Projections with F#', link: '/events/projections/fsharp' },

@@ -9,6 +9,11 @@ and asynchronous projections can be rebuilt with the async daemon.
 
 Rebuilds can be performed via the [command line](/configuration/cli) or in code as below.
 
+::: tip
+Not sure whether a change to a projection needs a rebuild? [Tracking Projection Definitions](/events/projections/definitions)
+compares the projection before and after the change and says what the change needs.
+:::
+
 For example, if we have this projection:
 
 <!-- snippet: sample_rebuild-shop_projection -->
