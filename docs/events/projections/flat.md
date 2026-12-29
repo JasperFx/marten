@@ -197,9 +197,17 @@ Neighbours in that order still share a statement where PostgreSQL gives the same
 with one `INSERT`, which writes its rows from first to last, and rows that are deleted. These are always written
 by a statement of their own:
 
-* An event that maps only some of the columns and changes a column of a unique index. A page of nothing but such
-  events was the one kind that we measured about 25% slower than with the upsert functions before 10.8.
+* An event that maps only some of the columns and changes a column of a unique index.
 * Events that create or delete a row in a table with a foreign key to itself.
+
+On a table with a unique index, two kinds of page are slower than they were with the upsert functions before 10.8.
+Each number is from pages of 500 events in our own measurements:
+
+* Every event in the page maps only some of the columns and changes a column of the unique index: about 28% slower.
+* Two event types that both create rows strictly alternate, so that no neighbours can share an `INSERT`: about 11%
+  slower.
+
+Pages that mix these with other events were faster than before.
 
 If a page violates both a unique index and a foreign key, the error can name the other of the two violations than
 one statement per event would have named. The page fails either way.
