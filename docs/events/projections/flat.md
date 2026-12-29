@@ -174,17 +174,39 @@ statement could not guarantee that, Marten writes the events of that row one by 
   is stored.
 * An event that only updates changes a column before the event that creates the row, in the same page.
   What that writes depends on whether the row was already there.
-* The key of the row is null, or longer than a `varchar(n)` primary key allows.
+* The key of the row is null.
 
-For some tables Marten keeps to the order of the events. It then only combines events for the same row that
-follow each other directly, and writes everything else by one statement per event:
+#### Tables with a unique index or a foreign key {#unique-indexes-and-foreign-keys}
 
-* The primary key is not a `uuid`, a text or an integer column. For a timestamp, for example, two different
-  .NET values can be the same row.
-* The table has a unique index or a foreign key. Combined statements write the rows of a page in another order
-  than the events happened in, which such a constraint can notice.
+A unique index or a foreign key can notice the order in which rows are written. When one row gives a unique
+value away and another row takes it in the same page, the statements have to run in that order. For such a table
+Marten keeps the events that a constraint can notice in their order:
 
-You can also turn the combining off for one projection, which gives one statement per event:
+* events that create or delete a row, and
+* events that change a column of the unique index or the foreign key.
+
+None of these is skipped in favor of a later event, so a value that violates a constraint is refused even when a
+later event in the same page would have replaced it. All other events are combined by row as described above. In
+most projections those are the majority.
+
+Neighbours in that order still share a statement where PostgreSQL gives the same answer: rows that are created
+with one `INSERT`, which writes its rows from first to last, and rows that are deleted. These are always written
+by a statement of their own:
+
+* An event that maps only some of the columns and changes a column of a unique index. A page of nothing but such
+  events was the one kind that we measured about 25% slower than with the upsert functions before 10.8.
+* Events that create or delete a row in a table with a foreign key to itself.
+
+If a page violates both a unique index and a foreign key, the error can name the other of the two violations than
+one statement per event would have named. The page fails either way.
+
+#### When events are written in their order
+
+* The primary key has a type where two different .NET values can be the same row, such as `citext` or
+  `timestamp(3)`. Marten then only combines events for the same row that follow each other directly. The types
+  that do not have this restriction are `uuid`, `text`, `varchar`, the integer types, `numeric` without a scale,
+  `boolean`, `date`, `timestamp` and `timestamptz`.
+* You turned the combining off for the projection. Every event is then one statement:
 
 ```cs
 public class FlatImportProjection: FlatTableProjection
@@ -198,6 +220,11 @@ public class FlatImportProjection: FlatTableProjection
     }
 }
 ```
+
+Writing one statement per event is the slower choice, because PostgreSQL plans every statement again. In our
+measurements a page of 500 events took 40 to 50% longer than with the upsert functions that Marten used before
+10.8. Combining the events made the same page faster than before. Set `Max Auto Prepare` in the
+[connection string](/configuration/storeoptions#prepared-statements-and-max-auto-prepare) if you need this for a busy projection.
 
 #### Rebuilding in SQL <Badge type="tip" text="10.8" /> {#rebuilding-in-sql}
 
@@ -216,7 +243,8 @@ rebuilding, and logs the reason, when it cannot guarantee that in SQL:
   types and nested members (`x => x.Customer.Id`) are read from the deserialized event only. The same holds
   for the member that the primary key is read from.
 * A column that is incremented or decremented is not an integer or a `numeric` without a scale.
-* The table has a unique index or a foreign key, for the same reason as above.
+* The table has a unique index or a foreign key, because the rebuild writes the rows of a range in another order
+  than the events happened in.
 * An event type is stored with a binary serializer, is the target of an upcaster, or shares its event type
   name with another event type.
 * An enum is stored differently in the event than in the column (`EnumStorage` of the serializer against

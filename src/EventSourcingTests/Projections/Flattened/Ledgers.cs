@@ -36,6 +36,9 @@ public record LedgerAdjusted(int? Units);
 // Maps every column as well, with additions where LedgerOpened sets
 public record LedgerRestated(string Name, int Units, decimal Amount, LedgerKind Kind, Guid Owner, bool Active);
 
+// Maps only the owner, which some of the tests put a unique index on
+public record LedgerTransferred(Guid Owner);
+
 public record LedgerClosed;
 
 public class LedgerProjection: FlatTableProjection
@@ -110,6 +113,8 @@ public class LedgerProjection: FlatTableProjection
             map.Decrement("events");
             map.Increment("credits");
         });
+
+        Project<LedgerTransferred>(map => map.Map(x => x.Owner));
 
         Delete<LedgerClosed>();
     }

@@ -430,24 +430,25 @@ public class flat_table_batched_writes: OneOffConfigurationsContext
 
         var events = new[]
         {
-            // Three events for one row that follow each other: one statement
             eventFor(first, new LedgerOpened("one", 1, 1m, LedgerKind.Cash, Guid.NewGuid(), true)),
             eventFor(first, new LedgerCredited(2, 2m)),
             eventFor(first, new LedgerCredited(3, 3m)),
 
-            // Another row in between, so the next event for the first row is on its own
+            // The two rows are created in this order, by one statement. The other events change no column of
+            // the index, so they are part of the row they follow.
             eventFor(second, new LedgerOpened("two", 1, 1m, LedgerKind.Cash, Guid.NewGuid(), true)),
             eventFor(first, new LedgerDebited(1, 1m)),
             eventFor(second, new LedgerRenamed("renamed")),
-            eventFor(second, new LedgerRenamed("renamed again"))
+            eventFor(second, new LedgerRenamed("renamed again")),
+
+            // The row is written again: a step of its own, after the first two
+            eventFor(first, new LedgerOpened("one again", 1, 1m, LedgerKind.Cash, Guid.NewGuid(), true))
         };
 
         var statements = await statementsFor(unique, events);
-        statements.Count.ShouldBe(4);
+        statements.Count.ShouldBe(2);
         statements[0].ShouldStartWith("INSERT INTO");
         statements[1].ShouldBe(nameof(SqlOperation));
-        statements[2].ShouldBe(nameof(SqlOperation));
-        statements[3].ShouldStartWith("UPDATE");
 
         await statementsFor(_single, events);
         await Ledgers.ShouldHaveTheSameRowsAsync(SchemaName, "ledger_single", "ledger_ordered");
@@ -561,7 +562,8 @@ public class TimedProjection: FlatTableProjection
 {
     public TimedProjection(): base("timed_readings", SchemaNameSource.DocumentSchema)
     {
-        Table.AddColumn<DateTimeOffset>("at").AsPrimaryKey();
+        // With a precision of its own, PostgreSQL rounds the key, and different values are one row
+        Table.AddColumn("at", "timestamp(3) with time zone").AsPrimaryKey();
 
         Project<TimedReading>(map => map.Increment(x => x.Value), x => x.At);
     }

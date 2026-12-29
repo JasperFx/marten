@@ -199,6 +199,8 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
                         $"{entry.Key.FullNameInCode()} maps the column {op.ColumnName} twice, or maps the primary key");
                 }
             }
+
+            layout.ReadConstraintUse(entry.Value);
         }
 
         _layout = layout;

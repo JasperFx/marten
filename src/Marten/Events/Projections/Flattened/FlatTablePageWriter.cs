@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -153,12 +154,32 @@ internal sealed class FlatTableRowsOperation: IStorageOperation, Weasel.Storage.
 ///         it is stored;</item>
 ///         <item>an event that cannot create the row changes a column before the event that creates it, because
 ///         the result then depends on whether the row was there;</item>
-///         <item>the key of the row is null, or longer than its column.</item>
+///         <item>the key of the row is null.</item>
 ///     </list>
 ///     <para>
-///         A table with a unique index or a foreign key, or with a key whose values PostgreSQL may compare
-///         differently than .NET does, is written in the order of the events. There, only events for one row that
-///         follow each other directly are combined.
+///         In a table with a unique index or a foreign key, a constraint can notice the order of two rows. The
+///         events a constraint can notice are the ones that create or delete a row, and the ones that change a
+///         column of the constraint. They keep their order among each other, and none of them is dropped in favor
+///         of a later one, so every value a constraint would have checked is still checked, and in the same
+///         order. All other events are combined by row: each moves back to the last such event of its own row,
+///         or to the start of the page. That passes only events for other rows, which it has nothing to do with.
+///         Neighbours in the kept order are written by one statement only when that statement cannot tell the
+///         difference:
+///     </para>
+///     <list type="bullet">
+///         <item>Events that create rows, by an INSERT with several rows. PostgreSQL inserts the rows of a list
+///         of values from first to last and checks a unique index as it writes each row.</item>
+///         <item>Events that delete rows. Deleting can free a value of a unique index and never takes one.</item>
+///         <item>Events that update a column of a foreign key and none of a unique index. The rows a foreign
+///         key refers to do not change here. An UPDATE of several rows has no order of its own, so a change to
+///         a column of a unique index is always a statement by itself.</item>
+///         <item>None of these when the table has a foreign key to itself. A foreign key is checked at the end
+///         of a statement, and would find a row that was inserted after the one that refers to it.</item>
+///     </list>
+///     <para>
+///         When the key has a type whose values PostgreSQL may compare differently than .NET does, or a key in the
+///         page is longer than its column, the page is written in the order of its events. There, only events for
+///         one row that follow each other directly are combined.
 ///     </para>
 /// </remarks>
 internal static class FlatTablePageWriter
@@ -168,6 +189,7 @@ internal static class FlatTablePageWriter
     internal const int MaxRowsPerStatement = 1000;
 
     private const string ValuesAlias = "mt_v";
+    private const string ShapesAlias = "mt_s";
 
     public static void Write(FlatTableLayout layout, ImHashMap<Type, IEventHandler> handlers,
         IDocumentOperations operations, IReadOnlyList<IEvent> events)
@@ -178,53 +200,209 @@ internal static class FlatTablePageWriter
             return;
         }
 
-        if (layout.WhyNotBatched != null || events.Count < 2)
+        if (events.Count < 2 || (layout.WhyNotBatched != null && !layout.KeepsConstraintOrder))
         {
             writeOneByOne(handlers, operations, events);
             return;
         }
 
+        var changes = new List<Change>(events.Count);
+        var scratch = new NpgsqlParameter();
+
+        foreach (var e in events)
+        {
+            if (!handlers.TryFind(e.EventType, out var handler)) continue;
+
+            scratch.Value = null;
+            handler.KeySetter.SetValue(scratch, e);
+
+            object? key = null;
+            if (scratch.Value != null && scratch.Value is not DBNull && !layout.TryReadKey(scratch, out key))
+            {
+                // Nothing here says which other events write the same row
+                writeInOrder(layout, handlers, operations, events);
+                return;
+            }
+
+            changes.Add(new Change(handler, e, key));
+        }
+
+        if (changes.Count < 2)
+        {
+            foreach (var change in changes) change.Handler.Handle(operations, change.Event);
+            return;
+        }
+
+        if (layout.KeepsConstraintOrder)
+        {
+            writeInConstraintOrder(layout, operations, changes);
+        }
+        else
+        {
+            writeByRow(layout, operations, changes);
+        }
+    }
+
+    // One event of the page. The key is null when the event has none.
+    private readonly record struct Change(IEventHandler Handler, IEvent Event, object? Key);
+
+    // For a table without a unique index or a foreign key: everything that happens to a row is one change, and
+    // the rows that change in the same way are one statement
+    private static void writeByRow(FlatTableLayout layout, IDocumentOperations operations, List<Change> changes)
+    {
         var rows = new Dictionary<object, Row>();
         var ordered = new List<Row>();
 
         // Events that are not combined: in their order, each by its own statement
         var single = new List<(IEventHandler Handler, IEvent Event)>();
 
-        var scratch = new NpgsqlParameter();
-        var handled = 0;
-
-        foreach (var e in events)
+        foreach (var (handler, e, key) in changes)
         {
-            if (!handlers.TryFind(e.EventType, out var handler)) continue;
-
-            handled++;
-
-            scratch.Value = null;
-            handler.KeySetter.SetValue(scratch, e);
-            var key = scratch.Value;
-
-            if (!isCombinableKey(layout, key))
+            if (key == null)
             {
                 single.Add((handler, e));
                 continue;
             }
 
-            if (!rows.TryGetValue(key!, out var row))
+            if (!rows.TryGetValue(key, out var row))
             {
                 row = new Row(layout.Columns.Length, handler.KeySetter, e);
-                rows.Add(key!, row);
+                rows.Add(key, row);
                 ordered.Add(row);
             }
 
             row.Events.Add((handler, e));
         }
 
-        if (handled < 2)
+        writeRows(layout, operations, ordered, single);
+    }
+
+    // For a table with a unique index or a foreign key. See the remarks of the class for the rule.
+    private static void writeInConstraintOrder(FlatTableLayout layout, IDocumentOperations operations,
+        List<Change> changes)
+    {
+        // The last step of each row so far. The events after it that no constraint can notice are part of it.
+        var last = new Dictionary<object, Row>();
+
+        // The events before the first one of their row that a constraint can notice
+        var first = new List<Row>();
+
+        // One step for each event a constraint can notice, in the order of the events
+        var steps = new List<(Row Row, object? Key, FlatTableConstraintUse Use)>();
+
+        foreach (var (handler, e, key) in changes)
         {
-            writeOneByOne(handlers, operations, events);
+            var use = layout.ConstraintUseOf(handler);
+
+            if (key != null && use == FlatTableConstraintUse.None)
+            {
+                if (!last.TryGetValue(key, out var current))
+                {
+                    current = new Row(layout.Columns.Length, handler.KeySetter, e);
+                    last.Add(key, current);
+                    first.Add(current);
+                }
+
+                current.Events.Add((handler, e));
+                continue;
+            }
+
+            var step = new Row(layout.Columns.Length, handler.KeySetter, e);
+            step.Events.Add((handler, e));
+            steps.Add((step, key, use));
+            if (key != null) last[key] = step;
+        }
+
+        writeRows(layout, operations, first, []);
+
+        // Neighbours that one statement can write
+        var group = new List<Row>();
+        var keys = new HashSet<object>();
+
+        foreach (var (step, key, use) in steps)
+        {
+            if (key != null) fold(layout, step);
+
+            var alone = key == null || step.Irreducible || layout.ReferencesItself ||
+                        (!step.Deleted && !step.IsUpsert && use == FlatTableConstraintUse.Unique);
+
+            if (group.Count > 0 && (alone || !isSameKindOfChange(group[0], step) || keys.Contains(key!)))
+            {
+                writeGroup(layout, operations, group);
+                group.Clear();
+                keys.Clear();
+            }
+
+            if (alone)
+            {
+                writeAlone(layout, operations, step, key != null);
+                continue;
+            }
+
+            group.Add(step);
+            keys.Add(key!);
+        }
+
+        writeGroup(layout, operations, group);
+    }
+
+    private static bool isSameKindOfChange(Row left, Row right)
+    {
+        // An INSERT can hold rows that change an existing row in different ways. Splitting it by those ways would
+        // change the order of the rows.
+        if (left.IsUpsert && right.IsUpsert) return true;
+
+        return left.IsUpsert == right.IsUpsert && left.Deleted == right.Deleted && left.Shape == right.Shape;
+    }
+
+    private static void writeGroup(FlatTableLayout layout, IDocumentOperations operations, List<Row> group)
+    {
+        if (group.Count == 0) return;
+
+        if (group.Count == 1)
+        {
+            writeAlone(layout, operations, group[0], true);
             return;
         }
 
+        writeFolded(layout, operations, group);
+    }
+
+    // The events of one row, which are folded already when they can be
+    private static void writeAlone(FlatTableLayout layout, IDocumentOperations operations, Row row, bool folded)
+    {
+        if (folded && !row.Irreducible && row.Events.Count > 1)
+        {
+            writeFolded(layout, operations, [row]);
+            return;
+        }
+
+        foreach (var (handler, e) in row.Events)
+        {
+            handler.Handle(operations, e);
+        }
+    }
+
+    // Rows of one kind of change: all deletes, all updates that change the same columns, or all upserts
+    private static void writeFolded(FlatTableLayout layout, IDocumentOperations operations, List<Row> rows)
+    {
+        if (rows[0].Deleted) writeDeletes(layout, operations, rows);
+        if (rows[0].Shape == null) return;
+
+        if (rows[0].IsUpsert)
+        {
+            writeUpserts(layout, operations, rows);
+        }
+        else
+        {
+            writeUpdates(layout, operations, rows);
+        }
+    }
+
+    // Rows of which none depends on another, with all their events
+    private static void writeRows(FlatTableLayout layout, IDocumentOperations operations, List<Row> ordered,
+        List<(IEventHandler Handler, IEvent Event)> single)
+    {
         var deletes = new List<Row>();
         var upserts = new Dictionary<string, List<Row>>();
         var updates = new Dictionary<string, List<Row>>();
@@ -288,8 +466,9 @@ internal static class FlatTablePageWriter
         }
     }
 
-    // For a table whose rows have to be written in the order of the events: events for one row that follow each
-    // other are combined into one statement, and nothing else is. No statement moves ahead of another row's.
+    // For keys that cannot be compared here: events for one row that follow each other are combined into one
+    // statement, and nothing else is. No statement moves ahead of another row's. An event a constraint can notice
+    // starts a new statement, so that no value the constraint would have checked is lost.
     private static void writeInOrder(FlatTableLayout layout, ImHashMap<Type, IEventHandler> handlers,
         IDocumentOperations operations, IReadOnlyList<IEvent> events)
     {
@@ -314,7 +493,8 @@ internal static class FlatTablePageWriter
             }
 
             // Two keys that are equal here are the same row, whatever the type of the key
-            if (run == null || !Equals(runKey, key))
+            if (run == null || !Equals(runKey, key) ||
+                layout.ConstraintUseOf(handler) != FlatTableConstraintUse.None)
             {
                 flush(layout, operations, run);
                 run = new Row(layout.Columns.Length, handler.KeySetter, e);
@@ -336,38 +516,7 @@ internal static class FlatTablePageWriter
             fold(layout, run);
         }
 
-        if (run.Events.Count == 1 || run.Irreducible)
-        {
-            foreach (var (handler, e) in run.Events)
-            {
-                handler.Handle(operations, e);
-            }
-
-            return;
-        }
-
-        var rows = new List<Row> { run };
-        if (run.Deleted) writeDeletes(layout, operations, rows);
-        if (run.Shape == null) return;
-
-        if (run.IsUpsert)
-        {
-            writeUpserts(layout, operations, rows);
-        }
-        else
-        {
-            writeUpdates(layout, operations, rows);
-        }
-    }
-
-    private static bool isCombinableKey(FlatTableLayout layout, object? key)
-    {
-        return key switch
-        {
-            Guid or int or long or short => true,
-            string text => layout.KeyMaxLength == null || text.Length <= layout.KeyMaxLength,
-            _ => false
-        };
+        writeAlone(layout, operations, run, run.Events.Count > 1);
     }
 
     private enum Mode
@@ -744,10 +893,10 @@ internal static class FlatTablePageWriter
 
     private static void writeUpserts(FlatTableLayout layout, IDocumentOperations operations, List<Row> rows)
     {
-        // Every row of the group has the same shape. Skip the "U:" in front of it.
-        var shape = rows[0].Shape!.AsSpan(2);
+        // Rows of several shapes have their key in the statement a second time
+        var mixed = rows.Exists(x => x.Shape != rows[0].Shape);
 
-        foreach (var group in chunk(rows, x => parameterCount(x.Absent)))
+        foreach (var group in chunk(rows, x => parameterCount(x.Absent) + (mixed ? 1 : 0)))
         {
             var sql = new FlatTableSqlFragment($"INSERT INTO {layout.TableReference} ({layout.QuotedPrimaryKey}");
             foreach (var column in layout.Columns)
@@ -772,23 +921,86 @@ internal static class FlatTablePageWriter
 
             sql.Append($" ON CONFLICT ON CONSTRAINT {layout.QuotedPrimaryKeyName} DO UPDATE SET ");
 
-            for (var i = 0; i < layout.Columns.Length; i++)
-            {
-                if (i > 0) sql.Append(", ");
-
-                var column = layout.Columns[i].Quoted;
-                sql.Append(shape[i] switch
-                {
-                    'S' => $"{column} = excluded.{column}",
-                    'A' => $"{column} = {layout.ExistingRow}.{column} + excluded.{column}",
-
-                    // A new row starts at 0 where an existing row loses 1
-                    _ => $"{column} = {layout.ExistingRow}.{column} + excluded.{column} - 1"
-                });
-            }
+            appendAssignments(layout, sql, group);
 
             operations.QueueOperation(new FlatTableRowsOperation(sql));
         }
+    }
+
+    // What an upsert does to a row that is there
+    private static void appendAssignments(FlatTableLayout layout, FlatTableSqlFragment sql, List<Row> group)
+    {
+        var shapes = group.GroupBy(x => x.Shape!).ToList();
+        var different = new List<int>();
+
+        var assigned = false;
+        for (var i = 0; i < layout.Columns.Length; i++)
+        {
+            if (shapes.Exists(x => modeOf(x, i) != modeOf(shapes[0], i)))
+            {
+                different.Add(i);
+                continue;
+            }
+
+            if (assigned) sql.Append(", ");
+            assigned = true;
+            sql.Append(layout.Columns[i].Quoted).Append(" = ").Append(newValue(layout, i, modeOf(shapes[0], i)));
+        }
+
+        if (different.Count == 0) return;
+
+        // The rows of the first shape are the ELSE. The rows of every other shape are found by their key.
+        if (assigned) sql.Append(", ");
+        sql.Append("(").Append(string.Join(", ", different.Select(i => layout.Columns[i].Quoted))).Append(") = (SELECT ");
+
+        for (var d = 0; d < different.Count; d++)
+        {
+            if (d > 0) sql.Append(", ");
+
+            sql.Append("CASE");
+            for (var s = 1; s < shapes.Count; s++)
+            {
+                sql.Append($" WHEN {ShapesAlias}.s{s} THEN ")
+                    .Append(newValue(layout, different[d], modeOf(shapes[s], different[d])));
+            }
+
+            sql.Append(" ELSE ").Append(newValue(layout, different[d], modeOf(shapes[0], different[d]))).Append(" END");
+        }
+
+        sql.Append(" FROM (SELECT ");
+        for (var s = 1; s < shapes.Count; s++)
+        {
+            if (s > 1) sql.Append(", ");
+
+            sql.Append($"excluded.{layout.QuotedPrimaryKey} IN (");
+            var first = true;
+            foreach (var row in shapes[s])
+            {
+                if (!first) sql.Append(", ");
+                first = false;
+                sql.Append(row.Key());
+            }
+
+            sql.Append($") AS s{s}");
+        }
+
+        sql.Append($") AS {ShapesAlias})");
+    }
+
+    // The part of the shape for one column. "U:" is in front of the columns.
+    private static char modeOf(IGrouping<string, Row> shape, int column) => shape.Key[column + 2];
+
+    private static string newValue(FlatTableLayout layout, int index, char mode)
+    {
+        var column = layout.Columns[index].Quoted;
+        return mode switch
+        {
+            'S' => $"excluded.{column}",
+            'A' => $"{layout.ExistingRow}.{column} + excluded.{column}",
+
+            // A new row starts at 0 where an existing row loses 1
+            _ => $"{layout.ExistingRow}.{column} + excluded.{column} - 1"
+        };
     }
 
     private static void writeUpdates(FlatTableLayout layout, IDocumentOperations operations, List<Row> rows)
