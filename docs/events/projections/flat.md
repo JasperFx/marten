@@ -176,6 +176,10 @@ statement could not guarantee that, Marten writes the events of that row one by 
   What that writes depends on whether the row was already there.
 * The key of the row is null.
 
+One difference is by design. The values added to an integer column in one page are summed before they are written.
+If the column would go past the limit of its type and come back below it within the page, one statement per
+event fails with an overflow, and the combined statement succeeds.
+
 #### Tables with a unique index or a foreign key {#unique-indexes-and-foreign-keys}
 
 A unique index or a foreign key can notice the order in which rows are written. When one row gives a unique
@@ -260,9 +264,10 @@ process rebuilds and catches up that projection by applying the events, where th
 [error handling](/events/async-daemon/errors#error-handling) of the daemon decides whether such an event is
 skipped.
 
-A member that an older event does not have reads as the default of its .NET type (`null`, `0`, `false`), as
-it does when the event is deserialized. If an event class initializes such a member to something else, turn
-the SQL rebuild off for the projection:
+One difference is known. A member that an older event does not have reads as the default of its .NET type
+(`null`, `0`, `false`), as it does when the event is deserialized. If an event class initializes such a member to
+something else, as in `public string Status { get; init; } = "new";`, the deserialized event has that value and
+the SQL rebuild does not see it. Turn the SQL rebuild off for such a projection:
 
 ```cs
 public class FlatImportProjection: FlatTableProjection
