@@ -1,0 +1,495 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using EventSourcingTests.Parking;
+using JasperFx;
+using JasperFx.Core;
+using JasperFx.Events;
+using JasperFx.Events.Daemon;
+using JasperFx.Events.Projections;
+using Marten;
+using Marten.Events;
+using Marten.Events.Daemon.Rebuilds;
+using Marten.Events.Projections;
+using Marten.Storage;
+using Marten.Testing.Harness;
+using Npgsql;
+using Shouldly;
+using Weasel.Postgresql;
+using Weasel.Postgresql.Migrations;
+using Xunit;
+
+namespace EventSourcingTests.Daemon;
+
+/// <summary>
+/// marten#6518: what the shared <c>RebuildByIdentityCompliance</c> suite can't see of Marten's rebuild by identity:
+/// the rows in <c>mt_rebuild_plan</c> and <c>mt_rebuild_queue</c>, string stream identities, the order of a conjoined
+/// queue, natural keys, and a database per tenant.
+/// </summary>
+public class rebuilding_by_identity: OneOffConfigurationsContext
+{
+    private static readonly TimeSpan Generous = 60.Seconds();
+
+    private readonly List<(string Tenant, object Stream)> _poisoned = new();
+
+    private new DocumentStore StoreOptions(Action<StoreOptions> configure, bool cleanAll = true)
+        => base.StoreOptions(opts =>
+        {
+            #region sample_default_rebuild_strategy_by_identity
+            // Every projection that can be rebuilt by identity is, unless it says otherwise
+            opts.Projections.DefaultRebuildStrategy = RebuildStrategy.ByIdentity;
+            #endregion
+
+            // A failing identity stops the rebuild here. Marten's default parks it and carries on.
+            opts.Projections.Errors.ApplyErrors = ProjectionErrorAction.Pause;
+            opts.Projections.RebuildErrors.ApplyErrors = ProjectionErrorAction.Pause;
+
+            configure(opts);
+            opts.Projections.SlowPollingTime = 100.Milliseconds();
+            opts.Projections.FastPollingTime = 50.Milliseconds();
+        }, cleanAll);
+
+    public override async ValueTask DisposeAsync()
+    {
+        foreach (var (tenant, stream) in _poisoned) LedgerPoison.Off(tenant, stream);
+        await base.DisposeAsync();
+    }
+
+    private void poison(object stream, string tenantId = StorageConstants.DefaultTenantId)
+    {
+        LedgerPoison.On(tenantId, stream);
+        _poisoned.Add((tenantId, stream));
+    }
+
+    private IEventDatabase theDatabase => (MartenDatabase)theStore.Storage.Database;
+
+    private ShardName theShard => theStore.Options.Projections.All.Single().ShardNames().Single();
+
+    private Task<RebuildByIdentityStatus?> statusAsync()
+        => theDatabase.ReadRebuildByIdentityStatusAsync(theShard, TestContext.Current.CancellationToken);
+
+    private async Task<IProjectionDaemon> aCaughtUpDaemonAsync()
+    {
+        var daemon = await theStore.BuildProjectionDaemonAsync();
+        await daemon.StartAllAsync();
+        await theStore.WaitForNonStaleProjectionDataAsync(Generous);
+        return daemon;
+    }
+
+    private async Task<T> scalarAsync<T>(string sql)
+    {
+        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
+        await conn.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = conn.CreateCommand();
+        command.CommandText = sql.Replace("{schema}", SchemaName);
+        return (T)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    private async Task<Guid> aLedgerAsync(int postings, bool broken = false, string? tenantId = null, Guid? id = null,
+        string? number = null)
+    {
+        var stream = id ?? Guid.NewGuid();
+        var events = new List<object> { new LedgerOpened(number ?? stream.ToString()) };
+        events.AddRange(Enumerable.Range(0, postings).Select(_ => (object)new LedgerPosted()));
+        if (broken) events.Add(new LedgerBroken());
+
+        await using var session = tenantId == null ? theStore.LightweightSession() : theStore.LightweightSession(tenantId);
+        session.Events.StartStream(stream, events);
+        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return stream;
+    }
+
+    [Fact]
+    public async Task streams_with_string_identities_are_rebuilt()
+    {
+        StoreOptions(opts =>
+        {
+            opts.Events.StreamIdentity = StreamIdentity.AsString;
+            opts.Projections.Snapshot<StringLedger>(SnapshotLifecycle.Async, o => o.RebuildByIdentityPageSize = 2);
+        });
+
+        var keys = Enumerable.Range(0, 5).Select(i => $"ledger-{i}-{Guid.NewGuid():N}").ToArray();
+        for (var i = 0; i < keys.Length; i++)
+        {
+            await using var session = theStore.LightweightSession();
+            session.Events.StartStream(keys[i],
+                new object[] { new LedgerOpened(keys[i]) }.Concat(Enumerable.Range(0, i + 1)
+                    .Select(_ => (object)new LedgerPosted())).ToArray());
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var daemon = await aCaughtUpDaemonAsync();
+
+        await using (var session = theStore.LightweightSession())
+        {
+            foreach (var key in keys) session.Store(new StringLedger { Id = key, Postings = 999 });
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await daemon.RebuildProjectionAsync(theShard.Name, Generous, TestContext.Current.CancellationToken);
+
+        await using var query = theStore.QuerySession();
+        for (var i = 0; i < keys.Length; i++)
+        {
+            (await query.LoadAsync<StringLedger>(keys[i], TestContext.Current.CancellationToken)).ShouldNotBeNull()
+                .Postings.ShouldBe(i + 1);
+        }
+
+        var status = (await statusAsync()).ShouldNotBeNull();
+        status.State.ShouldBe(RebuildByIdentityState.Completed);
+        (status.Total, status.Completed, status.Failed).ShouldBe((5, 5, 0));
+
+        // mt_rebuild_plan has no column for it
+        status.EventsApplied.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task a_page_leaves_the_queue_as_it_commits_and_the_end_marks_the_shard_continuous()
+    {
+        StoreOptions(opts =>
+            opts.Projections.Snapshot<GuidLedger>(SnapshotLifecycle.Async, o => o.RebuildByIdentityPageSize = 2));
+
+        // Newest first in pages of two: (4, 3), then (2, 1) which fails on 2, then (0)
+        var ids = new List<Guid>();
+        for (var i = 0; i < 5; i++) ids.Add(await aLedgerAsync(i, broken: i == 2));
+
+        using var daemon = await aCaughtUpDaemonAsync();
+        var ceiling = await theDatabase.ProjectionProgressFor(theShard, TestContext.Current.CancellationToken);
+        ceiling.ShouldBeGreaterThan(0);
+
+        poison(ids[2]);
+        await Should.ThrowAsync<Exception>(() =>
+            daemon.RebuildProjectionAsync(theShard.Name, Generous, TestContext.Current.CancellationToken));
+        LedgerPoison.Off(StorageConstants.DefaultTenantId, ids[2]);
+
+        // The two finished identities are gone from the queue, and their documents are there
+        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_queue")).ShouldBe(3);
+        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_queue where status <> 'pending'")).ShouldBe(0);
+        (await scalarAsync<string>("select stream_id from {schema}.mt_rebuild_queue order by ordinal limit 1"))
+            .ShouldBe(ids[2].ToString("D"));
+        (await scalarAsync<int>($"select attempts from {{schema}}.mt_rebuild_queue where stream_id = '{ids[2]:D}'"))
+            .ShouldBe(1);
+        (await scalarAsync<string>($"select last_error from {{schema}}.mt_rebuild_queue where stream_id = '{ids[2]:D}'"))
+            .ShouldContain("poisoned");
+
+        var interrupted = (await statusAsync()).ShouldNotBeNull();
+        (interrupted.State, interrupted.Total, interrupted.Completed).ShouldBe((RebuildByIdentityState.Rebuilding, 5, 2));
+        interrupted.Ceiling.ShouldBe(ceiling);
+        (await theDatabase.ProjectionProgressFor(theShard, TestContext.Current.CancellationToken)).ShouldBe(0);
+
+        await using (var query = theStore.QuerySession())
+        {
+            (await query.LoadAsync<GuidLedger>(ids[4], TestContext.Current.CancellationToken)).ShouldNotBeNull();
+            (await query.LoadAsync<GuidLedger>(ids[3], TestContext.Current.CancellationToken)).ShouldNotBeNull();
+            (await query.LoadAsync<GuidLedger>(ids[1], TestContext.Current.CancellationToken)).ShouldBeNull();
+        }
+
+        #region sample_resume_rebuild_by_identity
+        // Do the rest of an interrupted rebuild, up to the ceiling it started with
+        await daemon.ResumeRebuildAsync("GuidLedger", tenantId: null, TestContext.Current.CancellationToken);
+        #endregion
+
+        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_queue")).ShouldBe(0);
+        var finished = (await statusAsync()).ShouldNotBeNull();
+        (finished.State, finished.Total, finished.Completed).ShouldBe((RebuildByIdentityState.Completed, 5, 5));
+        finished.StartedAt.ShouldBe(interrupted.StartedAt);
+
+        (await theDatabase.ProjectionProgressFor(theShard, TestContext.Current.CancellationToken)).ShouldBe(ceiling);
+        (await scalarAsync<string>(
+                $"select mode from {{schema}}.mt_event_progression where name = '{theShard.Identity}'"))
+            .ShouldBe("continuous");
+
+        await using (var query = theStore.QuerySession())
+        {
+            for (var i = 0; i < ids.Count; i++)
+            {
+                // The broken event counts as a posting once it applies
+                (await query.LoadAsync<GuidLedger>(ids[i], TestContext.Current.CancellationToken)).ShouldNotBeNull()
+                    .Postings.ShouldBe(i == 2 ? 3 : i);
+            }
+        }
+
+        // A reset of the event data takes the plans with it
+        await theStore.Advanced.Clean.DeleteAllEventDataAsync(TestContext.Current.CancellationToken);
+        (await statusAsync()).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task a_conjoined_queue_is_worked_through_tenant_by_tenant_newest_first_within_each()
+    {
+        StoreOptions(opts =>
+        {
+            opts.Events.TenancyStyle = TenancyStyle.Conjoined;
+            opts.Policies.AllDocumentsAreMultiTenanted();
+            opts.Projections.Snapshot<GuidLedger>(SnapshotLifecycle.Async, o => o.RebuildByIdentityPageSize = 1);
+        });
+
+        // The same stream id in two tenants is two identities. Oldest first: red/shared, blue/shared, red/other
+        var shared = Guid.NewGuid();
+        await aLedgerAsync(2, tenantId: "red", id: shared);
+        await aLedgerAsync(1, tenantId: "blue", id: shared);
+        var other = await aLedgerAsync(0, tenantId: "red");
+
+        using var daemon = await aCaughtUpDaemonAsync();
+        await daemon.StopAllAsync();
+
+        var source = (RebuildByIdentitySource)((IEventStore)theStore).RebuildByIdentitySourceFor(theDatabase);
+        var ceiling = await theDatabase.FetchHighestEventSequenceNumber(TestContext.Current.CancellationToken);
+        var plan = await source.PrepareAsync(new RebuildByIdentityRequest(theShard, ceiling, IdentityAccess.SingleStream)
+        {
+            IdentityType = typeof(Guid),
+            EventTypes = [typeof(LedgerOpened), typeof(LedgerPosted), typeof(LedgerBroken)]
+        }, TestContext.Current.CancellationToken);
+
+        // One plan, stored without a tenant, and every queue row under its identity's tenant
+        plan.Status.Total.ShouldBe(3);
+        (await scalarAsync<string>("select tenant_id from {schema}.mt_rebuild_plan")).ShouldBe("");
+        (await scalarAsync<long>("select count(distinct tenant_id) from {schema}.mt_rebuild_queue")).ShouldBe(2);
+
+        // The ordinals number the identities newest first across the tenants. The queue is read in the order of its
+        // key, so by tenant first.
+        var tickets = await source.NextIdentitiesAsync(plan, 10, TestContext.Current.CancellationToken);
+        tickets.Select(x => (x.TenantId, x.Identity, x.Ordinal)).ShouldBe([
+            ("blue", shared.ToString("D"), 2L),
+            ("red", other.ToString("D"), 1L),
+            ("red", shared.ToString("D"), 3L)
+        ]);
+
+        // From a ticket on, as a seek on the key
+        (await source.NextIdentitiesAsync(plan, tickets[0], 1, TestContext.Current.CancellationToken)).Single()
+            .ShouldBe(tickets[1]);
+        (await source.NextIdentitiesAsync(plan, tickets[2], 10, TestContext.Current.CancellationToken)).ShouldBeEmpty();
+
+        // A page that names blue's stream and not red's gets blue's events only, though the id is the same
+        var loaded = await source.LoadEventsAsync(plan, [tickets[0], tickets[1]], TestContext.Current.CancellationToken);
+        loaded.Select(x => x.Ticket).ShouldBe([tickets[0], tickets[1]]);
+        loaded[0].Events.Count.ShouldBe(2);
+        loaded[0].Events.ShouldAllBe(x => x.TenantId == "blue");
+        loaded[1].Events.Count.ShouldBe(1);
+
+        await source.AbandonAsync(theShard, TestContext.Current.CancellationToken);
+        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_queue")).ShouldBe(0);
+
+        await daemon.RebuildProjectionAsync(theShard.Name, Generous, TestContext.Current.CancellationToken);
+
+        await using var red = theStore.QuerySession("red");
+        await using var blue = theStore.QuerySession("blue");
+        (await red.LoadAsync<GuidLedger>(shared, TestContext.Current.CancellationToken)).ShouldNotBeNull().Postings.ShouldBe(2);
+        (await blue.LoadAsync<GuidLedger>(shared, TestContext.Current.CancellationToken)).ShouldNotBeNull().Postings.ShouldBe(1);
+        (await red.LoadAsync<GuidLedger>(other, TestContext.Current.CancellationToken)).ShouldNotBeNull().Postings.ShouldBe(0);
+        (await blue.LoadAsync<GuidLedger>(other, TestContext.Current.CancellationToken)).ShouldBeNull();
+
+        var status = (await statusAsync()).ShouldNotBeNull();
+        (status.State, status.Total, status.Completed).ShouldBe((RebuildByIdentityState.Completed, 3, 3));
+    }
+
+    [Fact]
+    public async Task a_page_of_a_plan_that_was_replaced_does_not_commit_into_the_new_plan()
+    {
+        StoreOptions(opts =>
+            opts.Projections.Snapshot<GuidLedger>(SnapshotLifecycle.Async, o => o.RebuildByIdentityPageSize = 2));
+
+        var id = await aLedgerAsync(1);
+        using var daemon = await aCaughtUpDaemonAsync();
+        await daemon.StopAllAsync();
+
+        var store = (IEventStore<IDocumentOperations, IQuerySession>)theStore;
+        var source = store.RebuildByIdentitySourceFor(theDatabase);
+        var ceiling = await theDatabase.FetchHighestEventSequenceNumber(TestContext.Current.CancellationToken);
+        var request = new RebuildByIdentityRequest(theShard, ceiling, IdentityAccess.SingleStream)
+        {
+            IdentityType = typeof(Guid),
+            EventTypes = [typeof(LedgerOpened), typeof(LedgerPosted), typeof(LedgerBroken)]
+        };
+
+        // A runner holds a page of the first plan
+        var old = await source.PrepareAsync(request, TestContext.Current.CancellationToken);
+        var page = await source.NextIdentitiesAsync(old, 2, TestContext.Current.CancellationToken);
+
+        // Somebody starts over: the new plan numbers its queue from 1 again, so the old ticket is pending in it
+        await source.BeginAbandonAsync(theShard, TestContext.Current.CancellationToken);
+        await aLedgerAsync(1);
+        var replaced = await source.PrepareAsync(request with { Ceiling = ceiling + 2 },
+            TestContext.Current.CancellationToken);
+        replaced.Resumed.ShouldBeFalse();
+
+        async Task completeAsync(RebuildByIdentityPlan plan, IReadOnlyList<RebuildIdentityTicket> tickets)
+        {
+            var range = new EventRange(theShard, plan.Ceiling) { Events = [], WritesProgression = false };
+            await using var batch = await store.StartProjectionBatchAsync(range, theDatabase,
+                ShardExecutionMode.Rebuild, new AsyncOptions(), TestContext.Current.CancellationToken);
+            source.EnlistCompletion(batch, plan, tickets.Select(x => new RebuildIdentityOutcome(x, 2)).ToList());
+            await batch.ExecuteAsync(TestContext.Current.CancellationToken);
+        }
+
+        (await Should.ThrowAsync<Exception>(() => completeAsync(old, page)))
+            .ToString().ShouldContain("is no longer in progress");
+
+        // The new plan is as it was
+        var status = (await statusAsync()).ShouldNotBeNull();
+        (status.State, status.Total, status.Completed).ShouldBe((RebuildByIdentityState.Rebuilding, 2, 0));
+        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_queue")).ShouldBe(2);
+        (await scalarAsync<long>($"select count(*) from {{schema}}.mt_rebuild_queue where stream_id = '{id:D}'"))
+            .ShouldBe(1);
+
+        // And a page of the plan itself commits once. A second runner with the same page fails as a whole.
+        var current = await source.NextIdentitiesAsync(replaced, 1, TestContext.Current.CancellationToken);
+        await completeAsync(replaced, current);
+        (await Should.ThrowAsync<Exception>(() => completeAsync(replaced, current)))
+            .ToString().ShouldContain("no longer pending");
+
+        (await statusAsync()).ShouldNotBeNull().Completed.ShouldBe(1);
+
+        // No page moved the shard's progression, which is where the daemon left it before these plans
+        (await theDatabase.ProjectionProgressFor(theShard, TestContext.Current.CancellationToken)).ShouldBe(ceiling);
+    }
+
+    [Fact]
+    public async Task natural_keys_are_written_again()
+    {
+        StoreOptions(opts =>
+            opts.Projections.Snapshot<NaturalKeyLedger>(SnapshotLifecycle.Async, o => o.RebuildByIdentityPageSize = 2));
+
+        var numbers = Enumerable.Range(0, 3).Select(i => $"L-{i}-{Guid.NewGuid():N}").ToArray();
+        var ids = new List<Guid>();
+        foreach (var number in numbers) ids.Add(await aLedgerAsync(1, number: number));
+
+        using var daemon = await aCaughtUpDaemonAsync();
+        await daemon.RebuildProjectionAsync(theShard.Name, Generous, TestContext.Current.CancellationToken);
+
+        // The teardown emptied the table, and each page wrote the keys of its own streams
+        (await scalarAsync<long>("select count(*) from {schema}.mt_natural_key_naturalkeyledger")).ShouldBe(3);
+
+        await using var session = theStore.LightweightSession();
+        for (var i = 0; i < numbers.Length; i++)
+        {
+            (await session.Events.FetchLatest<NaturalKeyLedger, LedgerNumber>(new LedgerNumber(numbers[i]),
+                TestContext.Current.CancellationToken)).ShouldNotBeNull().Id.ShouldBe(ids[i]);
+        }
+
+        (await statusAsync()).ShouldNotBeNull().State.ShouldBe(RebuildByIdentityState.Completed);
+    }
+}
+
+/// <summary>
+/// marten#6518: with a database per tenant, each database has its own plan and queue, as it has its own events.
+/// The shared suite has no fact for it.
+/// </summary>
+public class rebuilding_by_identity_with_a_database_per_tenant: IAsyncLifetime
+{
+    private static readonly string[] TenantDatabases = ["rebuild_by_identity_north", "rebuild_by_identity_south"];
+    private const string SchemaName = "rebuild_by_identity_per_database";
+    private static readonly TimeSpan Generous = 60.Seconds();
+
+    private readonly Dictionary<string, string> _connectionStrings = new();
+    private DocumentStore _store = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        await using (var conn = new NpgsqlConnection(ConnectionSource.ConnectionString))
+        {
+            await conn.OpenAsync();
+            foreach (var db in TenantDatabases)
+            {
+                if (!await conn.DatabaseExists(db))
+                {
+                    await new DatabaseSpecification().BuildDatabase(conn, db);
+                }
+
+                _connectionStrings[db] =
+                    new NpgsqlConnectionStringBuilder(ConnectionSource.ConnectionString) { Database = db }
+                        .ConnectionString;
+            }
+        }
+
+        // The databases outlive the run, so start from an empty schema
+        foreach (var connectionString in _connectionStrings.Values)
+        {
+            await using var conn = new NpgsqlConnection(connectionString);
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"drop schema if exists {SchemaName} cascade";
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        _store = DocumentStore.For(opts =>
+        {
+            opts.MultiTenantedDatabases(x =>
+            {
+                x.AddSingleTenantDatabase(_connectionStrings[TenantDatabases[0]], "north");
+                x.AddSingleTenantDatabase(_connectionStrings[TenantDatabases[1]], "south");
+            });
+            opts.DatabaseSchemaName = SchemaName;
+            opts.AutoCreateSchemaObjects = AutoCreate.All;
+            opts.Projections.DefaultRebuildStrategy = RebuildStrategy.ByIdentity;
+            opts.Projections.Snapshot<GuidLedger>(SnapshotLifecycle.Async, o => o.RebuildByIdentityPageSize = 2);
+            opts.Projections.SlowPollingTime = 100.Milliseconds();
+            opts.Projections.FastPollingTime = 50.Milliseconds();
+        });
+
+        await _store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _store.DisposeAsync();
+    }
+
+    private async Task<Guid> aLedgerAsync(string tenantId, int postings)
+    {
+        var stream = Guid.NewGuid();
+        await using var session = _store.LightweightSession(tenantId);
+        session.Events.StartStream(stream,
+            new object[] { new LedgerOpened(stream.ToString()) }.Concat(Enumerable.Range(0, postings)
+                .Select(_ => (object)new LedgerPosted())).ToArray());
+        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return stream;
+    }
+
+    [Fact]
+    public async Task each_database_has_its_own_plan_and_queue()
+    {
+        var north = new[] { await aLedgerAsync("north", 1), await aLedgerAsync("north", 2), await aLedgerAsync("north", 3) };
+        var south = await aLedgerAsync("south", 4);
+
+        using var northDaemon = await _store.BuildProjectionDaemonAsync("north");
+        using var southDaemon = await _store.BuildProjectionDaemonAsync("south");
+        await northDaemon.StartAllAsync();
+        await southDaemon.StartAllAsync();
+        await northDaemon.WaitForNonStaleData(Generous);
+        await southDaemon.WaitForNonStaleData(Generous);
+
+        var shard = _store.Options.Projections.All.Single().ShardNames().Single();
+        IEventDatabase northDatabase = (MartenDatabase)await _store.Storage.FindOrCreateDatabase("north");
+        IEventDatabase southDatabase = (MartenDatabase)await _store.Storage.FindOrCreateDatabase("south");
+
+        await northDaemon.RebuildProjectionAsync(shard.Name, Generous, TestContext.Current.CancellationToken);
+
+        var status = (await northDatabase.ReadRebuildByIdentityStatusAsync(shard, TestContext.Current.CancellationToken))
+            .ShouldNotBeNull();
+        (status.State, status.Total, status.Completed).ShouldBe((RebuildByIdentityState.Completed, 3, 3));
+        status.Ceiling.ShouldBe(await northDatabase.FetchHighestEventSequenceNumber(TestContext.Current.CancellationToken));
+
+        // The other database never heard of it
+        (await southDatabase.ReadRebuildByIdentityStatusAsync(shard, TestContext.Current.CancellationToken))
+            .ShouldBeNull();
+
+        await southDaemon.RebuildProjectionAsync(shard.Name, Generous, TestContext.Current.CancellationToken);
+        var southern = (await southDatabase.ReadRebuildByIdentityStatusAsync(shard, TestContext.Current.CancellationToken))
+            .ShouldNotBeNull();
+        (southern.State, southern.Total).ShouldBe((RebuildByIdentityState.Completed, 1));
+
+        await using var northSession = _store.QuerySession("north");
+        for (var i = 0; i < north.Length; i++)
+        {
+            (await northSession.LoadAsync<GuidLedger>(north[i], TestContext.Current.CancellationToken)).ShouldNotBeNull()
+                .Postings.ShouldBe(i + 1);
+        }
+
+        await using var southSession = _store.QuerySession("south");
+        (await southSession.LoadAsync<GuidLedger>(south, TestContext.Current.CancellationToken)).ShouldNotBeNull()
+            .Postings.ShouldBe(4);
+    }
+}

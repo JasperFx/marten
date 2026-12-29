@@ -198,10 +198,12 @@ namespace Marten.Events
 
         /// <summary>
         /// Obsolete and a no-op (#6211). Marten 7's stream-by-stream rebuild was removed in 8.0, and since
-        /// then setting this has changed nothing. A real identity-by-identity rebuild is planned under a new
-        /// opt-in (jasperfx#1321), so a store that sets this flag gets no silent behaviour change.
+        /// then setting this has changed nothing. Rebuilding by identity (marten#6518) has its own opt-in,
+        /// <c>RebuildStrategy.ByIdentity</c> on a projection's <c>Options.RebuildStrategy</c> or on
+        /// <c>StoreOptions.Projections.DefaultRebuildStrategy</c>, so a store that sets this flag gets no silent
+        /// behaviour change.
         /// </summary>
-        [Obsolete("UseOptimizedProjectionRebuilds has done nothing since Marten 8.0 removed the stream-by-stream rebuild, and setting it changes nothing. A real identity-by-identity rebuild is planned under a new opt-in, see https://github.com/JasperFx/jasperfx/issues/1321.")]
+        [Obsolete("UseOptimizedProjectionRebuilds has done nothing since Marten 8.0 removed the stream-by-stream rebuild, and setting it changes nothing. To rebuild a projection one identity at a time, set RebuildStrategy.ByIdentity on the projection's Options.RebuildStrategy or on StoreOptions.Projections.DefaultRebuildStrategy.")]
         public bool UseOptimizedProjectionRebuilds { get; set; }
 
         /// <summary>

@@ -10,14 +10,16 @@ namespace Marten.Events.Schema;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Storage only, for now.</b> Nothing writes this table until jasperfx#1321's rebuild is built. It ships in Marten
-/// 10 so the schema change lands with the major, and it stays empty on a store that never rebuilds by identity.
+/// Written by <c>RebuildByIdentitySource</c> (marten#6518). It shipped in Marten 10.0 so the schema change landed
+/// with the major, and it stays empty on a store that never rebuilds by identity.
 /// </para>
 /// <para>
-/// The same shape as Polecat's (polecat#1167) and Fisher's (fisher#708). <c>tenant_id</c> is part of the primary key,
-/// so a store-global plan is stored under the empty string, as in <see cref="EventRangeMarkTable" />: one plan per
-/// tenant under conjoined tenancy and per-tenant partitioning, one per database under database-per-tenant. Not gated
-/// on any option, for the reason given on <see cref="EventProgressionTable" /> (#5309).
+/// The same shape as Polecat's (polecat#1167) and Fisher's (fisher#708). <c>shard_name</c> is the shard's identity,
+/// its tenant included. <c>tenant_id</c> is part of the primary key, so a store-global plan is stored under the
+/// empty string, as in <see cref="EventRangeMarkTable" />. That is one plan for all tenants under conjoined
+/// tenancy, whose queue rows carry each identity's tenant; one plan per tenant under per-tenant partitioning, where
+/// each tenant has its own shard; and one per database under database-per-tenant. Not gated on any option, for the
+/// reason given on <see cref="EventProgressionTable" /> (#5309).
 /// </para>
 /// </remarks>
 internal class RebuildPlanTable: Table
