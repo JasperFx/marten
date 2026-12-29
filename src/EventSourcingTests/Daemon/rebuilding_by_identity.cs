@@ -11,6 +11,7 @@ using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using Marten;
 using Marten.Events;
+using Marten.Events.Aggregation;
 using Marten.Events.Daemon.Rebuilds;
 using Marten.Events.Projections;
 using Marten.Storage;
@@ -22,6 +23,20 @@ using Weasel.Postgresql.Migrations;
 using Xunit;
 
 namespace EventSourcingTests.Daemon;
+
+#region sample_rebuild_strategy_by_identity_on_a_projection
+public partial class LedgerProjection: SingleStreamProjection<GuidLedger, Guid>
+{
+    public LedgerProjection()
+    {
+        // Rebuild this projection one stream at a time
+        Options.RebuildStrategy = RebuildStrategy.ByIdentity;
+
+        // How many streams are loaded, folded and committed together. 100 is the default.
+        Options.RebuildByIdentityPageSize = 200;
+    }
+}
+#endregion
 
 /// <summary>
 /// marten#6518: what the shared <c>RebuildByIdentityCompliance</c> suite can't see of Marten's rebuild by identity:
@@ -174,6 +189,17 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
         (await scalarAsync<string>($"select last_error from {{schema}}.mt_rebuild_queue where stream_id = '{ids[2]:D}'"))
             .ShouldContain("poisoned");
 
+        #region sample_read_rebuild_by_identity_status
+        var database = (MartenDatabase)theStore.Storage.Database;
+        var stored = await database.ReadRebuildByIdentityStatusAsync(new ShardName("GuidLedger"));
+
+        // stored.State is Seeding, Rebuilding, Completed or Abandoned
+        // stored.Total, stored.Completed and stored.Failed count identities
+        // stored.Ceiling is the event sequence the rebuild goes up to
+        #endregion
+
+        stored.ShouldNotBeNull().State.ShouldBe(RebuildByIdentityState.Rebuilding);
+
         var interrupted = (await statusAsync()).ShouldNotBeNull();
         (interrupted.State, interrupted.Total, interrupted.Completed).ShouldBe((RebuildByIdentityState.Rebuilding, 5, 2));
         interrupted.Ceiling.ShouldBe(ceiling);
@@ -214,6 +240,72 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
         // A reset of the event data takes the plans with it
         await theStore.Advanced.Clean.DeleteAllEventDataAsync(TestContext.Current.CancellationToken);
         (await statusAsync()).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task abandoning_removes_the_plan_and_the_queue_and_empties_the_projection()
+    {
+        StoreOptions(opts =>
+            opts.Projections.Snapshot<GuidLedger>(SnapshotLifecycle.Async, o => o.RebuildByIdentityPageSize = 1));
+
+        var ids = new List<Guid>();
+        for (var i = 0; i < 3; i++) ids.Add(await aLedgerAsync(i, broken: i == 1));
+
+        using var daemon = await aCaughtUpDaemonAsync();
+
+        poison(ids[1]);
+        await Should.ThrowAsync<Exception>(() =>
+            daemon.RebuildProjectionAsync(theShard.Name, Generous, TestContext.Current.CancellationToken));
+        LedgerPoison.Off(StorageConstants.DefaultTenantId, ids[1]);
+
+        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_queue")).ShouldBe(2);
+
+        #region sample_abandon_rebuild_by_identity
+        // Give up an interrupted rebuild. The projection is left empty, with no progress.
+        await daemon.AbandonRebuildAsync("GuidLedger", tenantId: null, TestContext.Current.CancellationToken);
+        #endregion
+
+        (await statusAsync()).ShouldBeNull();
+        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_plan")).ShouldBe(0);
+        (await scalarAsync<long>("select count(*) from {schema}.mt_rebuild_queue")).ShouldBe(0);
+        (await theDatabase.ProjectionProgressFor(theShard, TestContext.Current.CancellationToken)).ShouldBe(0);
+
+        await using var query = theStore.QuerySession();
+        foreach (var id in ids)
+        {
+            (await query.LoadAsync<GuidLedger>(id, TestContext.Current.CancellationToken)).ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public async Task a_projection_asks_for_it_in_its_own_options()
+    {
+        // No store default here: only the projection says so
+        base.StoreOptions(opts =>
+        {
+            opts.Projections.Add(new LedgerProjection(), ProjectionLifecycle.Async);
+            opts.Projections.SlowPollingTime = 100.Milliseconds();
+            opts.Projections.FastPollingTime = 50.Milliseconds();
+        });
+
+        theStore.Options.Projections.DefaultRebuildStrategy.ShouldBe(RebuildStrategy.BySequence);
+
+        var ids = new List<Guid>();
+        for (var i = 0; i < 3; i++) ids.Add(await aLedgerAsync(i));
+
+        using var daemon = await aCaughtUpDaemonAsync();
+        await daemon.RebuildProjectionAsync(theShard.Name, Generous, TestContext.Current.CancellationToken);
+
+        // A plan is only ever stored by a rebuild that went by identity
+        var status = (await statusAsync()).ShouldNotBeNull();
+        (status.State, status.Total, status.Completed).ShouldBe((RebuildByIdentityState.Completed, 3, 3));
+
+        await using var query = theStore.QuerySession();
+        for (var i = 0; i < ids.Count; i++)
+        {
+            (await query.LoadAsync<GuidLedger>(ids[i], TestContext.Current.CancellationToken)).ShouldNotBeNull()
+                .Postings.ShouldBe(i);
+        }
     }
 
     [Fact]

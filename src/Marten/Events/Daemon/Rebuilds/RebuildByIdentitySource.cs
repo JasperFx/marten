@@ -79,6 +79,7 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
             // A plan whose queue is complete is carried on with, whatever ceiling this run asked for. Anything else
             // is replaced, and the new plan is committed as 'seeding' before its queue is filled: a monitor sees it,
             // and the shard can't be started over a queue that is half there.
+            DateTimeOffset startedAt;
             await using (var tx = await conn.BeginTransactionAsync(token).ConfigureAwait(false))
             {
                 var stored = await RebuildByIdentityStorage
@@ -96,14 +97,15 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
                     "delete from {plan} where shard_name = :shard and tenant_id = :tenant", token).ConfigureAwait(false);
 
                 await using var insert = RebuildByIdentityStorage.PlanCommand(_events, request.Shard,
-                    "insert into {plan} (shard_name, tenant_id, ceiling, status) values (:shard, :tenant, :ceiling, :status)");
+                    "insert into {plan} (shard_name, tenant_id, ceiling, status) values (:shard, :tenant, :ceiling, :status) returning started_at");
                 insert.Parameters.AddWithValue("ceiling", NpgsqlDbType.Bigint, request.Ceiling);
                 insert.Parameters.AddWithValue("status", NpgsqlDbType.Varchar,
                     RebuildByIdentityStorage.TextOf(RebuildByIdentityState.Seeding));
                 insert.Connection = conn;
                 insert.Transaction = tx;
 
-                await insert.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                // The database's clock, which with the ceiling tells this plan from any other of the shard
+                startedAt = (DateTimeOffset)(DateTime)(await insert.ExecuteScalarAsync(token).ConfigureAwait(false))!;
                 await tx.CommitAsync(token).ConfigureAwait(false);
             }
 
@@ -114,8 +116,9 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
                 var total = await seedAsync(conn, tx, request, token).ConfigureAwait(false);
 
                 await using var start = RebuildByIdentityStorage.PlanCommand(_events, request.Shard,
-                    "update {plan} set status = :status, total = :total where shard_name = :shard and tenant_id = :tenant and status = :seeding" +
+                    "update {plan} set status = :status, total = :total where shard_name = :shard and tenant_id = :tenant and status = :seeding and started_at = :started" +
                     RebuildByIdentityStorage.ReturningPlan);
+                start.Parameters.AddWithValue("started", NpgsqlDbType.TimestampTz, startedAt.ToUniversalTime());
                 start.Parameters.AddWithValue("status", NpgsqlDbType.Varchar,
                     RebuildByIdentityStorage.TextOf(RebuildByIdentityState.Rebuilding));
                 start.Parameters.AddWithValue("seeding", NpgsqlDbType.Varchar,
@@ -162,9 +165,11 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
         ArgumentNullException.ThrowIfNull(plan);
 
         // In the order of the primary key and from a key on it, so a page is a range of one index scan: nothing is
-        // sorted, and with a ticket to start after, nothing that is done is read again
+        // sorted, and with a ticket to start after, nothing that is done is read again. Every row of the queue is
+        // pending, and saying so here would cost that plan: on a queue that was just filled and has no statistics
+        // yet, a filter on status made the planner read the shard's whole queue and sort it, for every page.
         await using var command = new NpgsqlCommand(
-            $"select tenant_id, stream_id, ordinal, attempts from {queueTable} where shard_name = :shard and status = '{RebuildByIdentityStorage.Pending}'" +
+            $"select tenant_id, stream_id, ordinal, attempts from {queueTable} where shard_name = :shard" +
             (after == null ? "" : " and (tenant_id, ordinal) > (:tenant, :ordinal)") +
             " order by tenant_id, ordinal limit :count");
         command.Parameters.AddWithValue("shard", NpgsqlDbType.Varchar,
@@ -252,7 +257,7 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
 
             await using var complete = RebuildByIdentityStorage.PlanCommand(_events, plan.Shard,
                 "update {plan} set status = :completed where shard_name = :shard and tenant_id = :tenant and status = :rebuilding and ceiling = :ceiling and started_at = :started " +
-                $"and not exists (select 1 from {{queue}} where shard_name = :shard and status = '{RebuildByIdentityStorage.Pending}')");
+                "and not exists (select 1 from {queue} where shard_name = :shard)");
             complete.Parameters.AddWithValue("completed", NpgsqlDbType.Varchar,
                 RebuildByIdentityStorage.TextOf(RebuildByIdentityState.Completed));
             complete.Parameters.AddWithValue("rebuilding", NpgsqlDbType.Varchar,
