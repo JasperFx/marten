@@ -193,7 +193,7 @@ None of these is skipped in favor of a later event, so a value that violates a c
 later event in the same page would have replaced it. All other events are combined by row as described above. In
 most projections those are the majority.
 
-Neighbours in that order still share a statement where PostgreSQL gives the same answer: rows that are created
+Neighbors in that order still share a statement where PostgreSQL gives the same answer: rows that are created
 with one `INSERT`, which writes its rows from first to last, and rows that are deleted. These are always written
 by a statement of their own:
 
@@ -204,7 +204,7 @@ On a table with a unique index, two kinds of page are slower than they were with
 Each number is from pages of 500 events in our own measurements:
 
 * Every event in the page maps only some of the columns and changes a column of the unique index: about 28% slower.
-* Two event types that both create rows strictly alternate, so that no neighbours can share an `INSERT`: about 11%
+* Two event types that both create rows strictly alternate, so that no neighbors can share an `INSERT`: about 11%
   slower.
 
 Pages that mix these with other events were faster than before.
@@ -427,7 +427,7 @@ NpgsqlDbType 'Integer'`, and mapping a registered value-type property threw
 [#4291](https://github.com/JasperFx/marten/issues/4291).
 :::
 
-### Partial-Mapping Events (Update-Only) <Badge type="tip" text="8.x" />
+### Partial-Mapping Events (Update-Only) <Badge type="tip" text="8.x" /> {#partial-mapping-events-update-only}
 
 When an event mapped into a `FlatTableProjection` does not populate every non-primary-key
 column on the target table, Marten writes that event with an **UPDATE-only** statement:
