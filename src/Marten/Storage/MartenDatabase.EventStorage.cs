@@ -1112,9 +1112,18 @@ select count(*) from {Options.Events.DatabaseSchemaName}.mt_streams;
                     continue;
                 }
 
-                // Newest version wins; tie-break on the furthest-along sequence.
+                // marten#6005: no progress, only what keeps a projection in slice ranges from running as one shard
+                if (ShardLayout.IsFence(sequence))
+                {
+                    continue;
+                }
+
+                // Newest version wins; tie-break on the furthest-along sequence. The shards of a projection in slice
+                // ranges (#6005) have the streams between them, so together they are as far as the one furthest behind.
+                var isRange = SliceRange.TryParse(shard.ShardKey, out _);
                 if (best is null || shard.Version > best.Version ||
-                    (shard.Version == best.Version && sequence > bestSequence))
+                    (shard.Version == best.Version &&
+                     (isRange ? sequence < bestSequence : sequence > bestSequence)))
                 {
                     best = shard;
                     bestSequence = sequence;
@@ -1162,6 +1171,56 @@ select count(*) from {Options.Events.DatabaseSchemaName}.mt_streams;
         return await reader.IsDBNullAsync(index, token).ConfigureAwait(false)
             ? null
             : await reader.GetFieldValueAsync<T>(index, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// marten#6005 / marten#6420: the position of every shard of every version of one projection, read with a query
+    /// for that projection alone. The daemon asks before it starts a shard. Unlike
+    /// <see cref="AllProjectionProgress(string?,CancellationToken)" /> it includes the
+    /// <see cref="ShardLayout.Fence" /> of a projection in slice ranges, which the daemon has to see.
+    /// </summary>
+    public async Task<IReadOnlyList<ProjectionPosition>> FetchProjectionPositionsAsync(string projectionName,
+        CancellationToken token = default)
+    {
+        await EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
+
+        await using var conn = CreateConnection();
+        try
+        {
+            await conn.OpenAsync(token).ConfigureAwait(false);
+
+            var prefix = projectionName + ":";
+            var builder = new CommandBuilder();
+            builder.Append(
+                $"select name, coalesce(last_seq_id, 0) from {Options.EventGraph.DatabaseSchemaName}.mt_event_progression where lower(left(name, char_length(");
+            builder.AppendParameter(prefix);
+            builder.Append("))) = lower(");
+            builder.AppendParameter(prefix);
+            builder.Append(")");
+
+            var positions = new List<ProjectionPosition>();
+            await using var reader = await conn.ExecuteReaderAsync(builder, token).ConfigureAwait(false);
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                if (ShardName.TryParse(await reader.GetFieldValueAsync<string>(0, token).ConfigureAwait(false),
+                        out var name))
+                {
+                    positions.Add(new ProjectionPosition(name!,
+                        await reader.GetFieldValueAsync<long>(1, token).ConfigureAwait(false)));
+                }
+            }
+
+            return positions;
+        }
+        catch (Exception e) when (isMissingEventStorage(e))
+        {
+            logMissingEventStorage(e, nameof(FetchProjectionPositionsAsync));
+            return [];
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>
