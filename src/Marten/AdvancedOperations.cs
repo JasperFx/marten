@@ -780,6 +780,40 @@ public class AdvancedOperations
                 dropAged: true, token).ConfigureAwait(false);
     }
 
+    /// <summary>
+    ///     Drop the <c>mt_upsert_{table}_{event type}</c> functions that flat table projections were written through
+    ///     before Marten 10.8. Nothing calls them any more, and Marten never drops them by itself: not at startup,
+    ///     and not in a migration.
+    ///     <para>
+    ///         Call this once every node that writes to the database runs Marten 10.8 or later. An older node
+    ///         still calls the functions.
+    ///     </para>
+    ///     <para>
+    ///         Only the functions of the event types and tables that the registered flat table projections map
+    ///         now are found, by their exact names, in every database of the store. A function is dropped only when
+    ///         it is one that wrote to that flat table. The upsert functions of documents are never touched. It is
+    ///         safe to call this again: what is gone already is skipped.
+    ///     </para>
+    /// </summary>
+    /// <returns>
+    ///     The functions that were dropped, with their arguments. A function that was in several databases is listed
+    ///     once for each.
+    /// </returns>
+    public async Task<IReadOnlyList<string>> DropUnusedFlatTableFunctionsAsync(CancellationToken token)
+    {
+        var candidates = _store.UnusedFlatTableFunctions();
+        if (candidates.Count == 0) return [];
+
+        var dropped = new List<string>();
+        var databases = await _store.Tenancy.BuildDatabases().ConfigureAwait(false);
+        foreach (var database in databases.OfType<MartenDatabase>())
+        {
+            dropped.AddRange(await database.DropFlatTableFunctionsAsync(candidates, token).ConfigureAwait(false));
+        }
+
+        return dropped;
+    }
+
     private ILogger rollingPartitionLogger() =>
         _store.Options.LogFactory?.CreateLogger<DocumentStore>() ?? NullLogger<DocumentStore>.Instance;
 

@@ -63,4 +63,18 @@ public partial class DocumentStore
 
         await session.SaveChangesAsync(token).ConfigureAwait(false);
     }
+
+    /// <summary>
+    ///     #6521: the functions the registered flat table projections were written through before Marten 10.8, by
+    ///     the names those versions gave them
+    /// </summary>
+    internal IReadOnlyList<FlatTableFunction> UnusedFlatTableFunctions()
+    {
+        return Options.Projections.All
+            .SelectMany(StoreWideRebuild.FlatTablesOf)
+            .SelectMany(projection => projection.LegacyUpsertFunctions(Events)
+                .Select(x => new FlatTableFunction(x.Schema, x.Name, projection.Table.Identifier.Name)))
+            .Distinct()
+            .ToList();
+    }
 }

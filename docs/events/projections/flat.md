@@ -310,9 +310,22 @@ are not part of Marten's schema model any more, so `ApplyAllConfiguredChangesToD
 alone and `AssertDatabaseMatchesConfigurationAsync()` does not report them as a difference. A migration never
 drops them.
 
-The left-over functions do no harm. If you want to remove them, drop them yourself. Take care with a
-pattern: Marten's document upsert functions are named `mt_upsert_{document}` and must stay. The functions of
-a flat table projection are named after its table and each of its event types, in lower case:
+The left-over functions do no harm. To remove them, ask for it once every node that writes to the database runs
+10.8 or later, because an older node still calls them:
+
+```cs
+// The functions that were dropped, in every database of the store
+var dropped = await store.Advanced.DropUnusedFlatTableFunctionsAsync(cancellationToken);
+```
+
+This looks for the functions of the flat table projections that are registered now, by their exact names, and drops
+the ones that wrote to that projection's table. It never drops the upsert function that Marten 8 and earlier created
+for a document, even when that has the same name. You can call it again at any time. Marten never does this by itself.
+
+The function of a projection or an event type that you no longer have is not found that way. Drop it yourself, by
+its name. The functions are named after the table and each of its event types, in lower case. Do not drop by the
+pattern `mt_upsert_%` in a database that an application on Marten 8 or earlier still uses, because the documents of
+those versions have functions named `mt_upsert_{document}`:
 
 ```sql
 DROP FUNCTION IF EXISTS mt_upsert_import_history_importstarted;

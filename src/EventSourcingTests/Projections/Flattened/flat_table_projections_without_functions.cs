@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using JasperFx;
 using JasperFx.Events.Projections;
@@ -173,6 +174,102 @@ $function$;
         }
 
         (await changed.Storage.Database.Functions()).Select(x => x.Name).ShouldContain("mt_upsert_values_valuesset");
+    }
+
+    // Marten 10.7's functions for the table "values" and two of the event types
+    private async Task createOldFunctions()
+    {
+        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
+        await conn.OpenAsync();
+        await conn.CreateCommand($@"
+CREATE OR REPLACE FUNCTION {SchemaName}.mt_upsert_values_valuesset(p_id uuid, p_a integer) RETURNS void LANGUAGE plpgsql
+AS $function$
+BEGIN
+UPDATE {SchemaName}.""values"" SET a = p_a
+  WHERE id = p_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION {SchemaName}.mt_upsert_values_valuesadded(p_id uuid, p_a integer) RETURNS void LANGUAGE plpgsql
+AS $function$
+BEGIN
+UPDATE {SchemaName}.""values"" SET a = ""values"".a + p_a
+  WHERE id = p_id;
+END;
+$function$;
+").ExecuteNonQueryAsync();
+    }
+
+    private async Task<string[]> upsertFunctions()
+    {
+        return (await theStore.Storage.Database.Functions()).Select(x => x.Name)
+            .Where(x => x.StartsWith("mt_upsert_")).Order().ToArray();
+    }
+
+    [Fact]
+    public async Task the_unused_functions_are_dropped_on_request_and_only_then()
+    {
+        theValuesProjection();
+        await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        await createOldFunctions();
+
+        // Not a function of a flat table: another table's, and one a user wrote
+        await using (var conn = new NpgsqlConnection(ConnectionSource.ConnectionString))
+        {
+            await conn.OpenAsync();
+            await conn.CreateCommand($@"
+create function {SchemaName}.mt_upsert_other_valuesset(p_id uuid) returns void language plpgsql as $f$ begin update {SchemaName}.""values"" set a = 1; end; $f$;
+create function {SchemaName}.mt_upsert_values_valuesset(p_id uuid) returns void language plpgsql as $f$ begin perform 1; end; $f$;
+").ExecuteNonQueryAsync();
+        }
+
+        await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        (await upsertFunctions()).Count(x => x.StartsWith("mt_upsert_values_")).ShouldBe(3);
+
+        (await theStore.Advanced.DropUnusedFlatTableFunctionsAsync(CancellationToken.None)).ShouldBe([
+            $"{SchemaName}.mt_upsert_values_valuesadded(uuid,integer)",
+            $"{SchemaName}.mt_upsert_values_valuesset(uuid,integer)"
+        ]);
+
+        (await upsertFunctions()).ShouldBe(["mt_upsert_other_valuesset", "mt_upsert_values_valuesset"]);
+
+        // Again, with nothing left to do
+        (await theStore.Advanced.DropUnusedFlatTableFunctionsAsync(CancellationToken.None)).ShouldBeEmpty();
+
+        await using var session = theStore.LightweightSession();
+        session.Events.StartStream(Guid.NewGuid(), new ValuesSet { A = 1, B = 2, C = 3, D = 4 });
+        await session.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task the_upsert_function_of_a_document_with_the_same_name_is_not_dropped()
+    {
+        theValuesProjection();
+        await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+
+        // Before Marten 9 a document had an upsert function as well. This one is of a document with the alias
+        // "values_valuesset", which is the name of the table and the event type together.
+        await using (var conn = new NpgsqlConnection(ConnectionSource.ConnectionString))
+        {
+            await conn.OpenAsync();
+            await conn.CreateCommand($@"
+create function {SchemaName}.mt_upsert_values_valuesset(doc jsonb, docdotnettype varchar, docid uuid, docversion uuid) returns uuid language plpgsql as $function$
+declare
+  final_version uuid;
+begin
+insert into {SchemaName}.mt_doc_values_valuesset (""data"", ""mt_dotnet_type"", ""id"", ""mt_version"", mt_last_modified) values (doc, docdotnettype, docid, docversion, transaction_timestamp())
+  on conflict (id)
+  do update set ""data"" = doc, ""mt_dotnet_type"" = docdotnettype, ""mt_version"" = docversion, mt_last_modified = transaction_timestamp();
+
+  select mt_version from {SchemaName}.mt_doc_values_valuesset into final_version where id = docid;
+  return final_version;
+end;
+$function$;
+").ExecuteNonQueryAsync();
+        }
+
+        (await theStore.Advanced.DropUnusedFlatTableFunctionsAsync(CancellationToken.None)).ShouldBeEmpty();
+        (await upsertFunctions()).ShouldBe(["mt_upsert_values_valuesset"]);
     }
 }
 
