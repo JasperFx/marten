@@ -24,8 +24,9 @@ public enum ProjectionDefinitionTracking
     /// <summary>
     ///     Store the definition and refuse to run the projection while its documents would be a mix of two
     ///     definitions: an async shard does not start, and a session that would run an inline projection does not
-    ///     save. Both throw <see cref="ProjectionDefinitionChangedException" /> until the projection is rebuilt or
-    ///     the change is accepted.
+    ///     save. The start fails with <c>ShardStartFailureReason.DefinitionChanged</c>, and the save throws. Both
+    ///     carry a <see cref="ProjectionDefinitionChangedException" /> that lists what changed and how to clear it,
+    ///     until the projection is rebuilt or the change is accepted.
     /// </summary>
     Throw
 }

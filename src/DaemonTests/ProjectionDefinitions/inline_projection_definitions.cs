@@ -5,7 +5,6 @@ using JasperFx.Events.Projections;
 using JasperFx.Events.Projections.Definitions;
 using Marten;
 using Marten.Events.Projections;
-using Marten.Exceptions;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using Xunit;
@@ -86,7 +85,9 @@ public class inline_projection_definitions: DefinitionTestContext
 
         var refusal = await Should.ThrowAsync<ProjectionDefinitionChangedException>(() =>
             AppendTripAsync(changed, new DefTripStarted("two")));
-        refusal.Comparison.Answer.ShouldBe(ProjectionChangeAnswer.Refold);
+        refusal.ProjectionName.ShouldBe(Projection);
+        refusal.Message.ShouldContain("Re-fold");
+        refusal.Message.ShouldContain($"projections fingerprint --accept {Projection}");
 
         // And again: the documents must not become a mix by waiting
         await Should.ThrowAsync<ProjectionDefinitionChangedException>(() =>

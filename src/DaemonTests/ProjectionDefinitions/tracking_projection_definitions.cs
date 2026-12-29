@@ -13,7 +13,6 @@ using JasperFx.Events.Projections.Definitions;
 using JasperFx.MultiTenancy;
 using Marten;
 using Marten.Events.Projections;
-using Marten.Exceptions;
 using Marten.Storage;
 using Microsoft.Extensions.Logging;
 using Shouldly;
@@ -308,18 +307,27 @@ public class tracking_projection_definitions: DefinitionTestContext
 
         using var daemon = await theStore.BuildProjectionDaemonAsync();
 
-        var thrown = await Should.ThrowAsync<Exception>(() => daemon.StartAgentAsync(shard, Token));
-        var refusal = findRefusal(thrown).ShouldNotBeNull();
+        // A refusal of its own kind, not a fault
+        var thrown = await Should.ThrowAsync<ShardStartException>(() => daemon.StartAgentAsync(shard, Token));
+        thrown.Reason.ShouldBe(ShardStartFailureReason.DefinitionChanged);
+
+        var refusal = thrown.InnerException.ShouldBeOfType<ProjectionDefinitionChangedException>();
         refusal.ProjectionName.ShouldBe(Projection);
-        refusal.Comparison.Answer.ShouldBe(ProjectionChangeAnswer.Refold);
+        refusal.Shard.ShouldBe(shard);
+        refusal.Message.ShouldContain("Re-fold");
         refusal.Message.ShouldContain(DefinitionTypeNames.For(typeof(DefTripEnded)));
+        refusal.Message.ShouldContain(theStore.Tenancy.Default.Database.Identifier);
         refusal.Message.ShouldContain("AcceptProjectionDefinitionAsync");
+        refusal.Message.ShouldContain($"projections fingerprint --accept {Projection}");
         refusal.Message.ShouldContain("projections rebuild");
 
         daemon.CurrentAgents().ShouldBeEmpty();
 
-        // Refused again, for as long as nothing clears it
-        findRefusal(await Should.ThrowAsync<Exception>(() => daemon.StartAgentAsync(shard, Token))).ShouldNotBeNull();
+        // Refused again, for as long as nothing clears it, by the shard's identity as well
+        (await Should.ThrowAsync<ShardStartException>(() => daemon.StartAgentAsync(shard, Token)))
+            .Reason.ShouldBe(ShardStartFailureReason.DefinitionChanged);
+        (await Should.ThrowAsync<ShardStartException>(() => daemon.StartAgentAsync(shard.Identity, Token)))
+            .Reason.ShouldBe(ShardStartFailureReason.DefinitionChanged);
 
         // The new build never ran, so the document is as the old build left it
         await using (var query = theStore.QuerySession())
@@ -433,15 +441,5 @@ public class tracking_projection_definitions: DefinitionTestContext
 
         theStore = SeparateStore(Node<DefTripProjectionB>(tracking, theLogger));
         await RunNodeAsync(theStore);
-    }
-
-    private static ProjectionDefinitionChangedException? findRefusal(Exception? e)
-    {
-        for (var current = e; current != null; current = current.InnerException)
-        {
-            if (current is ProjectionDefinitionChangedException refusal) return refusal;
-        }
-
-        return null;
     }
 }

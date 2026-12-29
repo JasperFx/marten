@@ -152,14 +152,16 @@ The three modes differ in how a change is reported:
 
 Under `Throw`:
 
-- **An async shard is not started.** The daemon logs the failed start and starts its other shards as usual.
-  `IProjectionDaemon.StartAgentAsync()` for that shard throws a `ShardStartException` whose inner exception is a
-  `ProjectionDefinitionChangedException`. Every later start is refused the same way until the change is cleared.
+- **An async shard is not started.** The daemon logs the refusal as a warning, once, and starts its other shards
+  as usual. `IProjectionDaemon.StartAgentAsync()` for that shard throws a `ShardStartException` with the reason
+  `ShardStartFailureReason.DefinitionChanged` and a `ProjectionDefinitionChangedException` as its inner
+  exception. It is a refusal and not a fault, and it is not transient: every later start is refused the same way
+  until the change is cleared.
 - **A session that would run an inline projection does not save.** `SaveChangesAsync()` throws a
   `ProjectionDefinitionChangedException` and nothing of the save is stored. The projection is compared again on
   the next save, so clearing the change lets the sessions through without a restart.
 
-The exception lists the changed components, the answer, and how to clear it.
+The exception names the database, and lists the changed components, the answer, and how to clear it.
 
 For added event types the store asks the database whether it holds any event of those types. With
 `opts.Events.EnableEventTypeIndex` that is answered from an index. Without it the question is a scan of the events

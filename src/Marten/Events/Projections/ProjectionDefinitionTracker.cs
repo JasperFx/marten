@@ -13,7 +13,6 @@ using JasperFx.Events.Projections;
 using JasperFx.Events.Projections.Composite;
 using JasperFx.Events.Projections.Definitions;
 using JasperFx.Events.Subscriptions;
-using Marten.Exceptions;
 using Marten.Storage;
 using Microsoft.Extensions.Logging;
 
@@ -78,7 +77,7 @@ internal sealed class ProjectionDefinitionTracker
         if (database is not MartenDatabase martenDatabase) return Task.CompletedTask;
 
         var source = findSource(name.Name, name.Version);
-        return source == null ? Task.CompletedTask : evaluateAsync(martenDatabase, source, tracking, token);
+        return source == null ? Task.CompletedTask : evaluateAsync(martenDatabase, source, name, tracking, token);
     }
 
     /// <summary>
@@ -123,7 +122,10 @@ internal sealed class ProjectionDefinitionTracker
         {
             if (source.Lifecycle != ProjectionLifecycle.Inline || !ProjectionDefinition.HasDefinition(source)) continue;
 
-            await evaluateAsync(database, source, tracking, CancellationToken.None).ConfigureAwait(false);
+            // An inline projection has no shard. A refusal names the one it would have as an async projection
+            var shard = new ShardName(source.Name, ShardName.All, source.Version);
+
+            await evaluateAsync(database, source, shard, tracking, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -342,7 +344,7 @@ internal sealed class ProjectionDefinitionTracker
         }
     }
 
-    private async Task evaluateAsync(MartenDatabase database, ISubscriptionSource source,
+    private async Task evaluateAsync(MartenDatabase database, ISubscriptionSource source, ShardName shard,
         ProjectionDefinitionTracking tracking, CancellationToken token)
     {
         var running = definitionFor(source);
@@ -399,13 +401,13 @@ internal sealed class ProjectionDefinitionTracker
 
                     if (tracking == ProjectionDefinitionTracking.Throw)
                     {
-                        throw refusal(database, running, comparison);
+                        throw refusal(database, shard, comparison.Describe());
                     }
 
                     report(database, running, "StillMixed:" + comparison.Answer, levelFor(tracking),
                         "The stored documents of projection {Projection} (version {Version}) in database {Database} are still a mix of two definitions. Its definition changed without a version bump at {ChangedAt}, and the projection has not been rebuilt, nor the change accepted, since.\n{Description}\n{HowToClear}",
                         running.Name, running.Version, database.Identifier, row!.State.ChangedAt,
-                        comparison.Describe(), ProjectionDefinitionMessages.HowToClear(running.Name));
+                        comparison.Describe(), howToClear(running.Name));
                     return;
                 }
 
@@ -437,13 +439,13 @@ internal sealed class ProjectionDefinitionTracker
 
                     if (tracking == ProjectionDefinitionTracking.Throw)
                     {
-                        throw refusal(database, running, comparison);
+                        throw refusal(database, shard, description);
                     }
 
                     report(database, running, "Changed:" + comparison.Answer, levelFor(tracking),
                         "The definition of projection {Projection} (version {Version}) changed without a version bump. From now on its stored documents in database {Database} are a mix of two definitions.\n{Description}\n{HowToClear}",
                         running.Name, running.Version, database.Identifier, description,
-                        ProjectionDefinitionMessages.HowToClear(running.Name));
+                        howToClear(running.Name));
                     return;
                 }
             }
@@ -454,12 +456,26 @@ internal sealed class ProjectionDefinitionTracker
             running.Name, running.Version, database.Identifier, MaxAttempts);
     }
 
-    // The one place the Throw mode's exception is made, for a shard start and for an inline save alike. JasperFx
-    // is getting an exception type of its own for a start refused over a changed definition, with its own
-    // ShardStartFailureReason. When the pack has it, this is the line that changes.
-    private static Exception refusal(MartenDatabase database, ProjectionDefinition running,
-        ProjectionDefinitionComparison comparison)
-        => new ProjectionDefinitionChangedException(running.Name, running.Version, database.Identifier, comparison);
+    // The one place the Throw mode's exception is made, for a shard start and for an inline save alike. It is
+    // JasperFx's type: thrown from BeforeShardStartAsync, the daemon reports the start as refused
+    // (ShardStartFailureReason.DefinitionChanged) and not as faulted, and logs it as a warning once for each
+    // description. So nothing that differs from one attempt to the next goes into the description.
+    private static ProjectionDefinitionChangedException refusal(MartenDatabase database, ShardName shard,
+        string whatChanged)
+    {
+        return new ProjectionDefinitionChangedException(shard,
+            $"Its documents in database '{database.Identifier}' were built under another definition, and the store " +
+            $"runs under {nameof(ProjectionDefinitionTracking)}.{nameof(ProjectionDefinitionTracking.Throw)}, so the " +
+            $"projection does not run.\n{whatChanged}\n{howToClear(shard.Name)}");
+    }
+
+    private static string howToClear(string projectionName)
+    {
+        return
+            $"To clear it: rebuild the projection ('projections rebuild --projection {projectionName}', or IProjectionDaemon.RebuildProjectionAsync), " +
+            $"bump its version, or accept the change as it is with 'projections fingerprint --accept {projectionName}' " +
+            $"or store.Advanced.AcceptProjectionDefinitionAsync(\"{projectionName}\", token).";
+    }
 
     private static LogLevel levelFor(ProjectionDefinitionTracking tracking)
         => tracking == ProjectionDefinitionTracking.Record ? LogLevel.Information : LogLevel.Warning;
