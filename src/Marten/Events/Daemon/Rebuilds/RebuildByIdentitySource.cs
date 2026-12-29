@@ -432,12 +432,6 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
             $"Marten rebuilds by identity only where an identity is a stream so far, and '{request.Shard.Identity}' is {request.IdentityAccess}");
     }
 
-    // The projection the plan's shard belongs to, when it is registered. The request carries its event types, but
-    // not whether it reads the events' tags, which the daemon's loader takes from the projection.
-    private EventFilterable? projectionFor(ShardName shard)
-        => _store.Options.Projections.All
-            .FirstOrDefault(x => x.Name.EqualsIgnoreCase(shard.Name) && x.Version == shard.Version) as EventFilterable;
-
     // The daemon loader's filters. The request's event types are the projection's IncludedEventTypes, which already
     // hold Archived and the aggregate's Compacted<T>, so no aggregate type is passed for the loader to add them.
     private ISqlFragment[] filtersFor(RebuildByIdentityRequest request)
@@ -658,7 +652,7 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
             }
         }
 
-        if (projectionFor(plan.Shard) is { IncludeEventTags: true })
+        if (request.IncludeEventTags)
         {
             await EventTagHydrator.HydrateAsync(_events, session, loaded, token).ConfigureAwait(false);
         }

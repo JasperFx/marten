@@ -14,6 +14,7 @@ using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Tags;
 using Marten.Events.Archiving;
+using Marten.Events.Dcb;
 using Marten.Events.Schema;
 using Marten.Exceptions;
 using Marten.Internal.Sessions;
@@ -320,15 +321,25 @@ internal sealed class IdentityRebuildEventLoader
             builder.Append(" and d.tags @> hstore(");
             builder.AppendParameter(registration.TableSuffix, NpgsqlDbType.Text);
             builder.Append(", ");
-            builder.AppendParameter(Convert.ToString(spec.IdentityValue, CultureInfo.InvariantCulture)!,
-                NpgsqlDbType.Text);
+            builder.AppendParameter(TagValueCodec.Format(spec.IdentityValue!), NpgsqlDbType.Text);
             builder.Append(')');
             return;
         }
 
         builder.Append(
-            $" and d.seq_id in (select t.seq_id from {EventTagTable.QualifiedNameFor(events.DatabaseSchemaName, registration)} as t where t.value = ");
-        appendIdentityValue(builder, spec.IdentityValue!);
+            $" and d.seq_id in (select t.seq_id from {EventTagTable.QualifiedNameFor(events.DatabaseSchemaName, registration)} as t where ");
+        if (spec.IdentityValue is DateOnly)
+        {
+            // #6488: bound as the day, which no appendIdentityValue parameter type is
+            DcbTagValueSql.AppendEquals(builder, "t.value", spec.IdentityValue);
+        }
+        else
+        {
+            builder.Append("t.value = ");
+            appendIdentityValue(builder, spec.IdentityValue!);
+        }
+
+
         if (conjoined && spec.TenantId != null)
         {
             builder.Append(" and t.tenant_id = ");

@@ -21,7 +21,11 @@ public partial class MartenComplianceFixture
 
     public override bool SupportsHStoreTagStorage => true;
 
-    public override bool SupportsTenantPartitionedEvents => true;
+    /// <summary>
+    ///     Not over <c>UseArchivedStreamPartitioning</c>, which Marten can't combine with it (marten#4596). See
+    ///     <see cref="SupportsArchivedStreamPartitioning" /> for the other direction.
+    /// </summary>
+    public override bool SupportsTenantPartitionedEvents => !ArchivedStreamPartitioningAxis;
 
     /// <summary>
     ///     marten#6412 item 4: <c>Events.DcbConflictScope = DcbConflictScope.TagValue</c>, Marten 9's default and still

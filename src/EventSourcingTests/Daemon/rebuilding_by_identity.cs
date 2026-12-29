@@ -433,7 +433,7 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
 
         async Task completeAsync(RebuildByIdentityPlan plan, IReadOnlyList<RebuildIdentityTicket> tickets)
         {
-            var range = new EventRange(theShard, plan.Ceiling) { WritesProgression = false };
+            var range = new EventRange(theShard, plan.Ceiling) { WritesProgression = false, Events = [] };
             await using var batch = await store.StartProjectionBatchAsync(range, theDatabase,
                 ShardExecutionMode.Rebuild, new AsyncOptions(), TestContext.Current.CancellationToken);
             source.EnlistCompletion(batch, plan, tickets.Select(x => new RebuildIdentityOutcome(x, 2)).ToList());
