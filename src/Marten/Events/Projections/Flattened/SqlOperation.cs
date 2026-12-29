@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
@@ -11,26 +12,30 @@ using Weasel.Postgresql;
 
 namespace Marten.Events.Projections.Flattened;
 
-internal class SqlOperation: IStorageOperation
+/// <summary>
+///     The statement of a flat table projection for one event
+/// </summary>
+/// <remarks>
+///     #6521: an <c>INSERT</c>, <c>UPDATE</c> or <c>DELETE</c>, where it used to be a <c>select</c> of the upsert
+///     function. It returns no result set, so it carries the marker that keeps the unit of work from reading one
+///     for it. Without the marker, the operation after it reads the wrong result.
+/// </remarks>
+internal class SqlOperation: IStorageOperation, Weasel.Storage.NoDataReturnedCall
 {
-    private readonly string _sql;
+    private readonly FlatTableStatement _statement;
     private readonly IEvent _source;
     private readonly IParameterSetter<IEvent>[] _parameterSetters;
 
-    public SqlOperation(string sql, IEvent source, IParameterSetter<IEvent>[] parameterSetters)
+    public SqlOperation(FlatTableStatement statement, IEvent source, IParameterSetter<IEvent>[] parameterSetters)
     {
-        _sql = sql;
+        _statement = statement;
         _source = source;
         _parameterSetters = parameterSetters;
     }
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
-        var parameters = builder.AppendWithParameters(_sql);
-        for (int i = 0; i < _parameterSetters.Length; i++)
-        {
-            _parameterSetters[i].SetValue(parameters[i], _source);
-        }
+        _statement.Write(builder, _source, _parameterSetters);
     }
 
     public Type DocumentType => typeof(StorageFeatures);

@@ -1,18 +1,16 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using JasperFx.Events;
-using JasperFx.Events.Daemon;
-using Marten.Events.CodeGeneration;
-using Weasel.Core;
 using Weasel.Postgresql.Tables;
+using Weasel.Storage.Flattened;
 
 namespace Marten.Events.Projections.Flattened;
 
-internal class EventDeleter<T> : IEventHandler
+internal class EventDeleter<T>: IEventHandler
 {
-    private string _sql;
+    private FlatTableStatement? _statement;
     private IParameterSetter<IEvent>? _parameter;
     private readonly MemberInfo[] _pkMembers;
 
@@ -31,28 +29,36 @@ internal class EventDeleter<T> : IEventHandler
         {
             _parameter = events.StreamIdentity == StreamIdentity.AsGuid
                 ? (IParameterSetter<IEvent>)new ParameterSetter<IEvent, Guid>(e => e.StreamId)
-                : new ParameterSetter<IEvent, string>(e => e.StreamKey);
+                : new ParameterSetter<IEvent, string>(e => e.StreamKey!);
         }
 
-        _sql = $"delete from {table.Identifier} where {table.PrimaryKeyColumns[0]} = ?";
+        // A table without exactly one primary key column is refused when the projection is validated
+        _statement = table.PrimaryKeyColumns.Count == 1
+            ? FlatTableStatement.Parse(FlatTableStatementBuilder.Delete(PostgresqlFlatTableDialect.Instance, table))
+            : null;
     }
 
     public Type EventType => typeof(T);
 
+    public FlatTableEventKind Kind => FlatTableEventKind.Delete;
+
+    public IParameterSetter<IEvent> KeySetter => _parameter!;
+
+    public MemberInfo[] KeyMembers => _pkMembers;
+
+    public IReadOnlyList<FlatTableColumnOp> Ops => [];
+
+    internal string? Sql => _statement?.Preview();
+
     public void Handle(IDocumentOperations operations, IEvent e)
     {
-        operations.QueueOperation(new SqlOperation(_sql, e, [_parameter]));
-    }
+        if (_statement == null)
+        {
+            throw new InvalidOperationException(
+                $"The flat table deletion for {typeof(T).FullName} has not been compiled");
+        }
 
-    public bool AssertValid(EventGraph events, out string? message)
-    {
-        message = null;
-        return true;
-    }
-
-    public IEnumerable<ISchemaObject> BuildObjects(EventGraph events, Table table)
-    {
-        yield break;
+        operations.QueueOperation(new SqlOperation(_statement, e, [_parameter!]));
     }
 
     public string? UpsertFunctionName(Table table) => null;
