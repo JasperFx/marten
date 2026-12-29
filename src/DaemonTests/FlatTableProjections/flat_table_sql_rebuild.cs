@@ -167,6 +167,46 @@ public class flat_table_sql_rebuild: OneOffConfigurationsContext
     }
 
     [Fact]
+    public async Task a_range_that_fails_stops_the_rebuild_and_the_next_one_applies_the_events()
+    {
+        twoLedgers(opts => opts.Projections.RebuildErrors.SkipSerializationErrors = true);
+        await appendRandomEvents(71);
+
+        // An event that neither SQL nor the serializer can read, beyond the events that are compared before
+        // the rebuild starts
+        await using (var conn = theStore.Storage.Database.CreateConnection())
+        {
+            await conn.OpenAsync(TestContext.Current.CancellationToken);
+            var cmd = conn.CreateCommand();
+            cmd.CommandText =
+                $"update {SchemaName}.mt_events set data = jsonb_set(data, '{{Units}}', '\"many\"') where seq_id = (select min(seq_id) from {SchemaName}.mt_events where type = 'ledger_credited' and seq_id > 650)";
+            (await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+        }
+
+        using var daemon = await theStore.BuildProjectionDaemonAsync();
+
+        await Should.ThrowAsync<Exception>(() =>
+            daemon.RebuildProjectionAsync("ledger_sql", TestContext.Current.CancellationToken));
+
+        _sql.SqlRebuildFailure.ShouldNotBeNull();
+        _sql.SqlRebuildFailure.ShouldStartWith("the SQL rebuild failed for the events");
+
+        var written = _sql.SqlRebuildRangesWritten;
+        written.ShouldBeGreaterThan(3);
+
+        // From here on the projection is rebuilt through the events, which skip the one that cannot be read
+        _sql.TryBuildSqlRebuild(theStore, new ShardName("ledger_sql", ShardName.All, 1), out _, out var reason)
+            .ShouldBeFalse();
+        reason.ShouldBe(_sql.SqlRebuildFailure);
+
+        await daemon.RebuildProjectionAsync("ledger_sql", TestContext.Current.CancellationToken);
+        await daemon.RebuildProjectionAsync("ledger_events", TestContext.Current.CancellationToken);
+
+        _sql.SqlRebuildRangesWritten.ShouldBe(written);
+        await Ledgers.ShouldHaveTheSameRowsAsync(SchemaName, "ledger_events", "ledger_sql");
+    }
+
+    [Fact]
     public async Task mappings_that_cannot_be_expressed_in_sql_say_why_and_are_rebuilt_event_by_event()
     {
         var meters = new MeterProjection("meter_rebuilt");

@@ -224,6 +224,16 @@ internal sealed class FlatTableReplayExecutor: IReplayExecutor
                 _logger.LogWarning(
                     "Stopping the SQL rebuild of the flat table projection {Name} at {Floor}; agent status is {Status}",
                     _shardName.Identity, floor, agent.Status);
+
+                // A range that failed, and not a shard that was stopped. The progress stands at the last range
+                // that was written, and the next start or rebuild in this process goes through the events, which
+                // can skip or dead letter an event that SQL could not read.
+                if (agent.Status == AgentStatus.Paused || agent.Failure != null)
+                {
+                    _projection.SqlRebuildFailure =
+                        $"the SQL rebuild failed for the events {floor} to {top}{(agent.Failure?.Message is { } message ? ": " + message : string.Empty)}";
+                }
+
                 return;
             }
 

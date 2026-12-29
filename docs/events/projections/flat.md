@@ -224,6 +224,12 @@ Before the first range, Marten reads a sample of the events both ways, in SQL an
 what the projection would write. A serializer that stores a member under another name or in another form shows
 there, and the rebuild then applies the events instead. That is logged as a warning.
 
+If a range fails, for example on an event whose stored value cannot be read, the rebuild stops there with the
+error, as a rebuild does. The progress stays at the last range that was written. From then on the same
+process rebuilds and catches up that projection by applying the events, where the
+[error handling](/events/async-daemon/errors#error-handling) of the daemon decides whether such an event is
+skipped.
+
 A member that an older event does not have reads as the default of its .NET type (`null`, `0`, `false`), as
 it does when the event is deserialized. If an event class initializes such a member to something else, turn
 the SQL rebuild off for the projection:

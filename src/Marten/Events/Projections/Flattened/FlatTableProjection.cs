@@ -99,6 +99,12 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
     internal string? LastSqlRebuildFallbackReason { get; set; }
 
     /// <summary>
+    ///     Set when a range of the SQL rebuild failed. From then on, in this process, the projection is rebuilt
+    ///     and caught up through the events, which can skip or dead letter an event that SQL could not read.
+    /// </summary>
+    internal string? SqlRebuildFailure { get; set; }
+
+    /// <summary>
     ///     How many ranges of the event sequence the SQL rebuild has written for this projection
     /// </summary>
     internal int SqlRebuildRangesWritten;
@@ -138,6 +144,13 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
         [NotNullWhen(true)] out FlatTableSqlRebuild? rebuild, out string? reason)
     {
         EnsureCompiled(store.Options.EventGraph);
+
+        if (SqlRebuildFailure != null)
+        {
+            rebuild = null;
+            reason = SqlRebuildFailure;
+            return false;
+        }
 
         // In a fixed order, so that the statements read the same on every start
         var handlers = _handlers.Enumerate().Select(x => x.Value).OrderBy(x => x.EventType.FullName).ToList();
