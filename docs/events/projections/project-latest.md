@@ -67,11 +67,11 @@ the session already holds, rather than loading or building a fresh copy first. T
 state in hand, so reading it again would only cost another database round trip, or another replay of the
 stream. That instance is:
 
+- for an `Inline` aggregate in an identity map or dirty-tracked session, the document the session tracks,
+  whether you loaded it with `LoadAsync()` or it came from `FetchForWriting()`.
 - the write handle's `stream.Aggregate`, when you called `FetchForWriting()` on the stream earlier in the same
   session. This needs `UseIdentityMapForAggregates`, which is on by default. With it off, `FetchForWriting()`
   doesn't leave the aggregate in the session, and `ProjectLatest` reads the aggregate again.
-- for an `Inline` aggregate in an identity map or dirty-tracked session, the document the session tracks,
-  whether you loaded it with `LoadAsync()` or it came from `FetchForWriting()`.
 
 What that means for your code:
 
@@ -84,7 +84,9 @@ What that means for your code:
 - **Each pending event is applied once.** After folding, Marten lets go of that instance: it leaves the
   session's identity map and, for an `Inline` aggregate, the session's document tracking. A second
   `ProjectLatest` in the same session, and the inline projection at `SaveChangesAsync()`, start again from
-  the stored state, so neither applies the pending events a second time.
+  the stored state, so neither applies the pending events a second time. A `Store()` of that document still
+  pending in the session stays queued, but the inline projection's write at `SaveChangesAsync()` lands after it,
+  so the `Store()`'s changes are not committed ([#6513](https://github.com/JasperFx/marten/issues/6513)).
 
 If your code needs `stream.Aggregate` to stay exactly as it was fetched, use an immutable aggregate, or don't
 read the write handle's aggregate after calling `ProjectLatest`. `FetchLatest` before the commit follows the

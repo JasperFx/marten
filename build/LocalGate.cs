@@ -378,7 +378,29 @@ partial class Build
             if (suite.Tracks.Length > 0) project.On(suite.Tracks);
         }
 
+        if (GateOnly.Length == 0) declareNotGated(gate, suites);
+
         return gate;
+    }
+
+    /// <summary>
+    /// #6512: a full run checks every test project in src/Marten.slnx against the declaration (Bobcat's
+    /// UngatedProjects, bobcat#989) and aborts before the build when one runs nowhere. A slice
+    /// (<c>--gate-only</c>) declares only part of the gate, so it leaves the check off.
+    /// </summary>
+    void declareNotGated(GateDeclaration gate, IReadOnlyList<GateSuite> suites)
+    {
+        gate.UngatedProjects = GateCheck.Fail;
+
+        gate.NotGated("DaemonTests.ManualOnly", "slow daemon integration tests: run by hand, in no gate or workflow");
+        gate.NotGated("DocSamples", "documentation samples: compiled with the solution, run in no gate or workflow");
+
+        // An opt-in suite this run did not include is left out on purpose.
+        foreach (var suite in gateSuites().Where(s => s.OptIn is not null && suites.All(x => x.Name != s.Name)))
+        {
+            gate.NotGated(Path.GetFileNameWithoutExtension(suite.Project),
+                $"opt-in: run it with --gate-include {suite.OptIn}");
+        }
     }
 
     /// <summary>

@@ -225,6 +225,11 @@ runs even when another fails. The target fails when any unit failed or could not
   the budget directly.
 - **Durations.** `.bobcat/gate-durations.json` (ignored) records each unit's wall clock on this machine
   and orders the next run. `.bobcat/test-ledger/` keeps the folded test ledgers that balance lanes.
+- **No test project runs nowhere** (#6512, Bobcat 1.6's `UngatedProjects`). A full run, one without
+  `--gate-only`, checks every test project in `src/Marten.slnx` against the suites and aborts before the
+  build, exit code 2, when one is neither a suite nor left out with a reason. The reasons are
+  `declareNotGated` in `build/LocalGate.cs`: `DaemonTests.ManualOnly` and `DocSamples`, plus each opt-in
+  suite the run did not include. A new test project goes in `gateSuites()` or in that list.
 - **`BOBCAT_RUN_TAG`** is the prefix: each unit publishes to the monitor as `<tag>/<project>.<tfm>`.
 - **The AOT runtime smoke under the JIT** runs after the suites (#6064), on its own database
   (`--gate-only AotRuntimeJit` runs it alone). The native run is still `./build.sh test-aot-runtime`.

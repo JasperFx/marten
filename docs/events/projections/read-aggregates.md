@@ -191,10 +191,10 @@ The optimization above means that, before `SaveChangesAsync()`, what `FetchLates
 lifecycle and on the order of your calls. Say a session calls `FetchForWriting()`, appends one event, and then
 reads the aggregate again without committing:
 
-| Lifecycle       | First `FetchLatest`        | `ProjectLatest`            | Any `FetchLatest` after that |
-|-----------------|----------------------------|----------------------------|------------------------------|
-| `Live`, `Async` | includes the pending event | includes the pending event | committed state only         |
-| `Inline`        | committed state only       | includes the pending event | committed state only         |
+| Lifecycle       | First `FetchLatest`        | Any `FetchLatest` after that | `ProjectLatest`, at any point |
+|-----------------|----------------------------|------------------------------|-------------------------------|
+| `Live`, `Async` | includes the pending event | committed state only         | includes the pending event    |
+| `Inline`        | committed state only       | committed state only         | includes the pending event    |
 
 On a `Live` or `Async` aggregate, the first `FetchLatest` folds the write handle's pending events onto its
 `stream.Aggregate`, so a mutable aggregate is changed in place, and then lets go of that instance. Every later read
