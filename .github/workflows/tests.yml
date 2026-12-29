@@ -404,10 +404,13 @@ jobs:
           # and kills the job before a test runs. Letting the server write postgresql.auto.conf
           # into whatever its own data dir is keeps one tuning step correct for every image in
           # the matrix.
+          # max_connections is what docker-compose.yml sets for local runs: the lanes of EventSourcingTests
+          # need more than the stock 100 ("53300: sorry, too many clients already").
           docker exec "$PG_CONTAINER_NAME" psql -U "$pg_user" -d postgres -v ON_ERROR_STOP=1 \
             -c "ALTER SYSTEM SET fsync = off;" \
             -c "ALTER SYSTEM SET full_page_writes = off;" \
-            -c "ALTER SYSTEM SET synchronous_commit = off;"
+            -c "ALTER SYSTEM SET synchronous_commit = off;" \
+            -c "ALTER SYSTEM SET max_connections = 500;"
           docker container restart "$PG_CONTAINER_NAME"
         shell: bash
 
