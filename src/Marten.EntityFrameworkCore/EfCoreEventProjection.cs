@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events;
+using JasperFx.Events.Projections.Definitions;
 using Marten.Events.Projections;
 using Marten.Internal.Sessions;
 using Marten.Storage;
@@ -18,9 +19,28 @@ namespace Marten.EntityFrameworkCore;
 /// <typeparam name="TDbContext">The EF Core DbContext type to use</typeparam>
 public abstract class EfCoreEventProjection<
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
-    TDbContext>: IProjection
+    TDbContext>: IProjection, IProjectionDefinitionSource
     where TDbContext : DbContext
 {
+    /// <summary>
+    /// marten#6006: what this projection adds to its definition. <see cref="ProjectAsync" /> is handed every
+    /// event, so the handled event types are not known from a signature, and the entities it writes are whatever
+    /// the method does with the <typeparamref name="TDbContext" />. The definition names the DbContext type, and
+    /// says whether the source generator saw the class.
+    /// </summary>
+    void IProjectionDefinitionSource.DescribeDefinition(ProjectionDefinitionBuilder builder)
+    {
+        builder.HandlesEveryEvent();
+        builder.Set(DbContextDefinitionKey, DefinitionTypeNames.For(typeof(TDbContext)));
+        builder.CodeOfProjection(GetType());
+    }
+
+    /// <summary>
+    /// The component of a projection definition that names the DbContext type an EF Core projection writes
+    /// through.
+    /// </summary>
+    internal const string DbContextDefinitionKey = "efcore.dbContext";
+
     /// <summary>
     /// Optional configuration for the DbContextOptionsBuilder.
     /// Override to customize EF Core options (e.g., model configuration).

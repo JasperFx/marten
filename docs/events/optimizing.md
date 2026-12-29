@@ -51,8 +51,9 @@ applicability and drawbacks of the "Quick" event appending.
 See [Optimizing FetchForWriting with Inline Aggregates](/scenarios/command_handler_workflow.html#optimizing-fetchforwriting-with-inline-aggregates) for more information
 about the `UseIdentityMapForAggregates` option.
 
-`UseOptimizedProjectionRebuilds` is obsolete and does nothing. See
-[Optimized Projection Rebuilds](/events/projections/rebuilding.html#optimized-projection-rebuilds) for what to use instead.
+`UseOptimizedProjectionRebuilds` is obsolete and does nothing. To rebuild a projection one stream at a time, see
+[Rebuilding by Identity](/events/projections/rebuilding-by-identity), and
+[Optimized Projection Rebuilds](/events/projections/rebuilding.html#optimized-projection-rebuilds) for the other options.
 
 For a tour of these options and when to reach for each one, see [Every Lever Marten Gives You for Scaling a Big Event Sourcing System](https://jasperfx.net/news/scaling-event-sourcing-with-marten). [Tenants Taking Turns](https://jasperfx.net/news/tenants-taking-turns) is a worked example from a system with thousands of tenants.
 

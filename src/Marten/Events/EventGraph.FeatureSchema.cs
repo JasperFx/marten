@@ -149,6 +149,13 @@ public partial class EventGraph: IFeatureSchema
         // schema never disagree about it
         yield return new ParkedIdentitiesTable(this);
 
+        // marten#6006: the stored projection definitions. Only for a store that tracks them
+        // (opts.Projections.TrackDefinitions()), by decision: a store that never opts in gets no table
+        if (Options.Projections.DefinitionTracking != null)
+        {
+            yield return new ProjectionDefinitionsTable(this);
+        }
+
         // marten#6003: one slice index per multi-stream projection version that opts in with UseSliceIndex()
         foreach (var table in SliceIndexTables())
         {

@@ -96,7 +96,7 @@ public interface IReadOnlyEventStoreOptions
     /// Obsolete and a no-op (#6211). It has done nothing since Marten 8.0, see
     /// <see cref="IEventStoreOptions.UseOptimizedProjectionRebuilds"/>.
     /// </summary>
-    [System.Obsolete("UseOptimizedProjectionRebuilds has done nothing since Marten 8.0 removed the stream-by-stream rebuild, and setting it changes nothing. A real identity-by-identity rebuild is planned under a new opt-in, see https://github.com/JasperFx/jasperfx/issues/1321.")]
+    [System.Obsolete("UseOptimizedProjectionRebuilds has done nothing since Marten 8.0 removed the stream-by-stream rebuild, and setting it changes nothing. To rebuild a projection one identity at a time, set RebuildStrategy.ByIdentity on the projection's Options.RebuildStrategy or on StoreOptions.Projections.DefaultRebuildStrategy.")]
     bool UseOptimizedProjectionRebuilds { get; }
 
     /// <summary>

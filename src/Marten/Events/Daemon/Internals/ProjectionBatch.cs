@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +9,7 @@ using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using Marten.Events.Daemon.Parking;
+using Marten.Events.Daemon.Rebuilds;
 using Marten.Events.Operations;
 using Marten.Events.Daemon.Progress;
 using Marten.Internal.Sessions;
@@ -34,6 +36,10 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
 
     public async ValueTask RecordProgress(EventRange range)
     {
+        // jasperfx#1321: a page of a rebuild by identity holds some identities' whole history, not a stretch of the
+        // sequence, so it moves no progression. The rebuild sets it to its ceiling once, at the end.
+        if (!range.WritesProgression) return;
+
         if (range.SequenceFloor == 0)
         {
             await _batch.Queue.PostAsync(new InsertProjectionProgress(((IMartenSession)_session).Options.EventGraph, range)).ConfigureAwait(false);
@@ -64,6 +70,13 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
         if (rows.Entries.Count == 0) return;
 
         _batch.Queue.Post(new AppendSliceIndexOperation(((IMartenSession)_session).Options.EventGraph, rows));
+    }
+
+    // marten#6518: a page of a rebuild by identity leaves the queue in the transaction that writes its documents
+    public void CompleteRebuildIdentities(RebuildByIdentityPlan plan, IReadOnlyList<RebuildIdentityOutcome> outcomes)
+    {
+        _batch.Queue.Post(new CompleteRebuildIdentitiesOperation(((IMartenSession)_session).Options.EventGraph, plan,
+            outcomes));
     }
 
     public async Task ExecuteAsync(CancellationToken token)

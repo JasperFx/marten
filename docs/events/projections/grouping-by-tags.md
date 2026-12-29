@@ -124,6 +124,9 @@ events for account X", so the only way to find one account's events is to read e
 
 * **Rebuilding or replaying one identity.** `RebuildIdentityAsync()` re-folds one document from its tagged events,
   without rebuilding the whole projection (see the sample below).
+* **Rebuilding by identity.** <Badge type="tip" text="10.8" /> With `RebuildStrategy.ByIdentity`, a rebuild of the whole
+  projection goes through the accounts one by one and writes each document once. See
+  [Rebuilding by Identity](/events/projections/rebuilding-by-identity).
 * **Parking instead of pausing.** When your projection code throws on one account's event, the daemon
   [parks that one account](/events/async-daemon/errors#parking-a-failing-identity) and keeps building every other
   one. A delegate-grouped projection can't park, so the same error pauses the whole projection.
@@ -151,7 +154,8 @@ index (`UseSliceIndex()`) is the other way to make a multi-stream projection par
 described in the JasperFx documentation for
 [parking a failing projection identity](https://shared-libs.jasperfx.net/events/parked-identities).
 
-You can mix `IdentityFromTag()` with `IdentityFromStream<TEvent>()` rules in one projection and keep all of the above.
+You can mix `IdentityFromTag()` with `IdentityFromStream<TEvent>()` rules in one projection and keep all of the above,
+except the rebuild by identity: a projection with both kinds of rule is rebuilt by sequence.
 Adding even one `Identity()` delegate makes it `ScanOnly`.
 
 ## The Tags Are the Grouping

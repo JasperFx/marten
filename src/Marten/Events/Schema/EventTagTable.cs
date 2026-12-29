@@ -111,10 +111,13 @@ internal class EventTagTable: Table
     /// <summary>
     ///     #6341: the SQL text of a tag table's value column, the same text <see cref="TagValueCodec.Format" /> writes.
     ///     A plain <c>::text</c> cast of a <c>date</c> follows the session's DateStyle, so a date is rendered with
-    ///     <c>to_char</c> as <c>YYYY-MM-DD</c> instead.
+    ///     <c>to_char</c> as <c>YYYY-MM-DD</c> instead. <c>to_char</c> is null for the infinities a rich append stored for
+    ///     the first and the last day before #6488, so those are written as the days they stand for.
     /// </summary>
     internal static string ValueAsText(string column, Type simpleType)
     {
-        return simpleType == typeof(DateOnly) ? $"to_char({column}, 'YYYY-MM-DD')" : $"{column}::text";
+        return simpleType == typeof(DateOnly)
+            ? $"coalesce(to_char({column}, 'YYYY-MM-DD'), case when {column} = 'infinity'::date then '9999-12-31' when {column} = '-infinity'::date then '0001-01-01' end)"
+            : $"{column}::text";
     }
 }

@@ -1328,8 +1328,9 @@ deploying.
 The event store schema has two new tables, `mt_rebuild_plan` and `mt_rebuild_queue`
 ([#6212](https://github.com/JasperFx/marten/issues/6212)). They're the storage for a rebuild that works through a
 projection one stream identity at a time and can resume after a crash
-([jasperfx#1321](https://github.com/JasperFx/jasperfx/issues/1321)). That rebuild comes in a later release. Nothing
-writes the tables yet, and they stay empty on a store that never uses it.
+([jasperfx#1321](https://github.com/JasperFx/jasperfx/issues/1321)). That rebuild arrived in Marten 10.8, see
+[Rebuilding by Identity](/events/projections/rebuilding-by-identity). Nothing in 10.0 writes the tables, and they stay
+empty on a store that never rebuilds by identity.
 
 They ship now so the schema change lands with the major rather than a minor. Both are always created, whatever the
 configuration, and `RestoreV9Defaults()` doesn't remove them. The first schema apply after upgrading adds them; under
@@ -1360,9 +1361,9 @@ is unchanged.
 `opts.Events.UseOptimizedProjectionRebuilds` is marked `[Obsolete]` and does nothing
 ([#6211](https://github.com/JasperFx/marten/issues/6211)). It hasn't done anything since Marten 8.0, which removed the
 Marten 7 stream-by-stream rebuild it switched on, so a store that sets it rebuilds exactly as it did on Marten 9. You
-can delete the line. A rebuild that works through a projection one identity at a time is planned for later, under a new
-opt-in ([jasperfx#1321](https://github.com/JasperFx/jasperfx/issues/1321)), so a store that kept the old flag won't
-silently pick up the new behavior.
+can delete the line. A rebuild that works through a projection one identity at a time came in Marten 10.8 under its own
+opt-in, [`RebuildStrategy.ByIdentity`](/events/projections/rebuilding-by-identity), so a store that kept the old flag
+doesn't silently pick up the new behavior.
 
 The `rebuild_threshold` and `assigned_node` columns of `mt_event_progression` are now `bigint` instead of `integer`,
 since a rebuild threshold is an event sequence and can pass 2^31. The first schema apply after upgrading widens both

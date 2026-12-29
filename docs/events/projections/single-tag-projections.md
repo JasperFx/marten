@@ -85,7 +85,7 @@ public partial class RoomProjection: SingleTagProjection<Room, RoomNumber, int>
 opts.Events.RegisterTagType<RoomNumber>("room");
 opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Inline);
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L153-L158' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L155-L160' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Or key the document by the tag itself with `SingleTagProjection<TDoc, TTag>`. A Marten document identity has to be an
@@ -139,7 +139,7 @@ session.Events.StartStream(Guid.NewGuid(), cleaning);
 
 await session.SaveChangesAsync();
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L261-L277' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_tagging_events_for_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L245-L261' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_tagging_events_for_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Tagging at each call site is easy to forget, and an event with no tag of the projection's type reaches no document, even
@@ -160,13 +160,14 @@ A single-tag projection runs with either lifecycle:
 // The async daemon reads each event's stored RoomNumber tags back to group it
 opts.Projections.Add<RoomProjection>(ProjectionLifecycle.Async);
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L367-L372' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_an_async_single_tag_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L312-L317' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_an_async_single_tag_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Because the grouping is a tag, the async projection shows up as `Tag` in `describe` and in the daemon's startup log, and
 when your code throws on one room's event, the daemon
 [parks that one room](/events/async-daemon/errors#parking-a-failing-identity) and keeps building the others.
-A full `RebuildProjectionAsync()` works as it does for any projection.
+A full `RebuildProjectionAsync()` works as it does for any projection. It can also go through the tag values one by one,
+see [Rebuilding by Identity](/events/projections/rebuilding-by-identity).
 
 ## `[AggregateByTag]` Documents {#aggregate-by-tag}
 
@@ -200,7 +201,7 @@ and register it with `Snapshot<T>()`, inline or async:
 opts.Events.RegisterTagType<RoomNumber>("room");
 opts.Projections.Snapshot<Housekeeping>(SnapshotLifecycle.Inline);
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L198-L203' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_an_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L200-L205' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_registering_an_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Marten builds a closed `SingleTagProjection` over the document's identity member, so the identity member has to be the
@@ -226,7 +227,7 @@ opts.Projections.CompositeProjectionFor("rooms", composite =>
     composite.Snapshot<Housekeeping>();
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L247-L258' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_single_tag_projection_in_a_composite' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L231-L242' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_single_tag_projection_in_a_composite' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ::: warning Before 10.2
@@ -247,7 +248,7 @@ it wraps, and a tenant id when the store is multi-tenanted:
 // The tag, or the int it wraps
 await theStore.Advanced.RebuildSingleTagAsync<Room>(new RoomNumber(101));
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L303-L308' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_rebuilding_one_tag_value' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Dcb/single_tag_projections.cs#L287-L292' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_marten_rebuilding_one_tag_value' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 For an inline projection, the document is folded right there over every committed event. For an async projection,
