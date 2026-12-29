@@ -10,8 +10,8 @@ namespace Marten.Events.Schema;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Storage only, for now.</b> Nothing writes this table until jasperfx#1321's rebuild is built. It ships in Marten
-/// 10 so the schema change lands with the major, and it stays empty on a store that never rebuilds by identity.
+/// Written by <c>RebuildByIdentitySource</c> (marten#6518). It shipped in Marten 10.0 so the schema change landed
+/// with the major, and it stays empty on a store that never rebuilds by identity.
 /// </para>
 /// <para>
 /// The same shape as Polecat's (polecat#1167) and Fisher's (fisher#708). <c>tenant_id</c> is part of the primary key,

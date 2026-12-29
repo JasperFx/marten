@@ -218,6 +218,12 @@ THEN delete from {Options.Events.DatabaseSchemaName}.{LateEventsTable.Name}; END
 IF EXISTS(SELECT * FROM information_schema.tables
 WHERE table_name = '{ParkedIdentitiesTable.Name}' AND table_schema = '{Options.Events.DatabaseSchemaName}')
 THEN delete from {Options.Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name}; END IF;
+IF EXISTS(SELECT * FROM information_schema.tables
+WHERE table_name = '{RebuildPlanTable.Name}' AND table_schema = '{Options.Events.DatabaseSchemaName}')
+THEN delete from {Options.Events.DatabaseSchemaName}.{RebuildPlanTable.Name}; END IF;
+IF EXISTS(SELECT * FROM information_schema.tables
+WHERE table_name = '{RebuildQueueTable.Name}' AND table_schema = '{Options.Events.DatabaseSchemaName}')
+THEN delete from {Options.Events.DatabaseSchemaName}.{RebuildQueueTable.Name}; END IF;
 END; $$;
 DO $$ DECLARE r record; BEGIN
 FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = '{Options.Events.DatabaseSchemaName}' AND tablename LIKE 'mt\_slice\_index\_%' LOOP

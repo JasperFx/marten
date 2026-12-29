@@ -606,9 +606,13 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         // ShardExecutionMode.Rebuild — harmless while ProjectionUpdateBatch.Mode was unused,
         // but the BulkWriter (binary COPY) rebuild flush keys off the batch's mode, and a
         // continuous batch masquerading as Rebuild would wrongly opt into it.
+        // marten#6518: a range made from a shard and a ceiling alone has no events list at all. A batch that holds
+        // nothing but a rebuild's queue completion is built over one.
+        var hasEvents = range.Events is { Count: > 0 };
+
         var batch = new ProjectionUpdateBatch(Options.Projections, session, mode, token)
         {
-            ShouldApplyListeners = mode == ShardExecutionMode.Continuous && range.Events.Any()
+            ShouldApplyListeners = mode == ShardExecutionMode.Continuous && hasEvents
         };
 
         if (mode == ShardExecutionMode.Continuous)
@@ -627,7 +631,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         // ProjectionBatch.SessionForTenant returns a ProjectionDocumentSession whose work-tracker
         // IS the ProjectionUpdateBatch, so the operations flush alongside the rebuilt snapshots
         // inside the same batch transaction.
-        if (mode == ShardExecutionMode.Rebuild && range.Events.Any())
+        if (mode == ShardExecutionMode.Rebuild && hasEvents)
         {
             var naturalKeySource = Options.Projections.All
                 .FirstOrDefault(s => s.Name.EqualsIgnoreCase(range.ShardName.Name))

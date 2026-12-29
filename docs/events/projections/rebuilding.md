@@ -189,9 +189,14 @@ Marten 8.0 removed it. It was only correct when exactly one single stream projec
 found its streams through `mt_streams.type`, which is often null. Setting `UseOptimizedProjectionRebuilds` has changed
 nothing since then, and in Marten 10 the flag is marked `[Obsolete]`.
 
-Every rebuild in Marten 10 is the full rebuild described at the top of this page: the projection's data is cleared and
-its events are replayed from the start. To make a rebuild cheaper today:
+Since Marten 10.8 a projection whose identities are streams can be [rebuilt by identity](/events/projections/rebuilding-by-identity)
+again, under its own opt-in, `RebuildStrategy.ByIdentity`. It finds its streams in the events, it can be resumed, and it
+does not depend on this flag.
 
+Every other rebuild in Marten 10 is the full rebuild described at the top of this page: the projection's data is cleared
+and its events are replayed from the start. To make a rebuild cheaper:
+
+- [Rebuild by identity](/events/projections/rebuilding-by-identity) where the projection allows it.
 - [Cap rebuild concurrency](#capping-rebuild-concurrency) so a rebuild doesn't starve the rest of the daemon.
 - Turn on [bulk copy rebuild writes](#bulk-copy-rebuild-writes) for event-to-document projections.
 - Use [projection versioning](#blue-green-deployments-with-projection-versioning) to build a new version beside the old
