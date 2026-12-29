@@ -11,6 +11,7 @@ using JasperFx.Events.Aggregation;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Projections.Composite;
+using JasperFx.Events.Tags;
 using Marten.Events.Archiving;
 using Marten.Events.Schema;
 using Npgsql;
@@ -552,6 +553,7 @@ public partial class MartenDatabase
         "guid" => Guid.Parse(text),
         "int" => int.Parse(text, CultureInfo.InvariantCulture),
         "long" => long.Parse(text, CultureInfo.InvariantCulture),
+        "date" => TagValueCodec.Parse(text, typeof(DateOnly)),
         _ => text
     };
 

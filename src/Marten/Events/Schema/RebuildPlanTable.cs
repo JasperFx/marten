@@ -15,17 +15,15 @@ namespace Marten.Events.Schema;
 /// </para>
 /// <para>
 /// The same shape as Polecat's (polecat#1167) and Fisher's (fisher#708). <c>tenant_id</c> is part of the primary key,
-/// so a store-global plan is stored under the empty string, as in <see cref="EventRangeMarkTable" />: one plan per
-/// tenant under conjoined tenancy and per-tenant partitioning, one per database under database-per-tenant. Not gated
-/// on any option, for the reason given on <see cref="EventProgressionTable" /> (#5309).
+/// and it is the tenant of the events the plan rebuilds from: one plan per tenant under conjoined tenancy and
+/// per-tenant partitioning, one per database under database-per-tenant. A single-tenant store has one plan, stored
+/// under the default tenant (<c>*DEFAULT*</c>), because that is the tenant its events carry. Not gated on any option,
+/// for the reason given on <see cref="EventProgressionTable" /> (#5309).
 /// </para>
 /// </remarks>
 internal class RebuildPlanTable: Table
 {
     public const string Name = "mt_rebuild_plan";
-
-    /// <summary>The <c>tenant_id</c> of a store-global rebuild.</summary>
-    public const string GlobalTenant = "";
 
     public RebuildPlanTable(EventGraph eventGraph): base(new PostgresqlObjectName(eventGraph.DatabaseSchemaName, Name))
     {

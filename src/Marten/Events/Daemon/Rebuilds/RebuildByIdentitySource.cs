@@ -33,10 +33,11 @@ namespace Marten.Events.Daemon.Rebuilds;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Today an identity is a stream (<see cref="IdentityAccessClass.SingleStream" /> or
-/// <see cref="IdentityAccessClass.Stream" />). Where the identities come from and how their events are read is the
-/// only part that knows it: <see cref="appendStreamSeed" /> and <see cref="loadStreamsAsync" />. The plans, the
-/// queues, the completion and the status are the same for any other kind of identity (jasperfx#1570).
+/// An identity is a stream (<see cref="IdentityAccessClass.SingleStream" /> or <see cref="IdentityAccessClass.Stream" />)
+/// or a DCB tag value (<see cref="IdentityAccessClass.Tag" />, jasperfx#1570). Only where the identities come from and
+/// which events are read for a page know it: <see cref="appendStreamSeed" /> and <see cref="appendStreamPage" />, or
+/// <see cref="appendTagSeed" /> and <see cref="appendTagPage" />. The plans, the queues, the completion and the status
+/// are the same for both, and <c>mt_rebuild_queue.stream_id</c> holds the identity's text either way.
 /// </para>
 /// <para>
 /// See <see cref="RebuildByIdentityStorage" /> for how the two tables are keyed: one plan per tenant, each with its
@@ -47,7 +48,7 @@ namespace Marten.Events.Daemon.Rebuilds;
     Justification = "Class-level: hydrates IEvent rows through the event storage, as EventLoader does. Event types are preserved by EventGraph registration per the AOT publishing guide.")]
 [UnconditionalSuppressMessage("AOT", "IL3050",
     Justification = "Class-level: event deserialization, as in EventLoader. AOT consumers register concrete event types ahead of time.")]
-internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
+internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
 {
     private readonly DocumentStore _store;
     private readonly MartenDatabase _database;
@@ -68,7 +69,7 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
         CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(request);
-        assertIdentitiesAreStreams(request);
+        assertCanFindIdentities(request);
 
         await _database.EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
 
@@ -240,11 +241,11 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(page);
-        assertIdentitiesAreStreams(plan.Request);
+        assertCanFindIdentities(plan.Request);
 
         return page.Count == 0
             ? Task.FromResult<IReadOnlyList<RebuildIdentityEvents>>([])
-            : loadStreamsAsync(plan, page, token);
+            : loadPageAsync(plan, page, token);
     }
 
     public void EnlistCompletion(IProjectionBatch batch, RebuildByIdentityPlan plan,
@@ -424,19 +425,17 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
         await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
     }
 
-    private static void assertIdentitiesAreStreams(RebuildByIdentityRequest request)
+    private static bool isByTag(RebuildByIdentityRequest request)
+        => request.IdentityAccess.Class == IdentityAccessClass.Tag;
+
+    private static void assertCanFindIdentities(RebuildByIdentityRequest request)
     {
         if (request.IdentityAccess.Class is IdentityAccessClass.SingleStream or IdentityAccessClass.Stream) return;
+        if (isByTag(request) && request.TagTypes.Count > 0) return;
 
         throw new NotSupportedException(
-            $"Marten rebuilds by identity only where an identity is a stream so far, and '{request.Shard.Identity}' is {request.IdentityAccess}");
+            $"Marten rebuilds by identity only where an identity is a stream or the value of a tag type, and '{request.Shard.Identity}' is {request.IdentityAccess}");
     }
-
-    // The projection the plan's shard belongs to, when it is registered. The request carries its event types, but
-    // not whether it reads the events' tags, which the daemon's loader takes from the projection.
-    private EventFilterable? projectionFor(ShardName shard)
-        => _store.Options.Projections.All
-            .FirstOrDefault(x => x.Name.EqualsIgnoreCase(shard.Name) && x.Version == shard.Version) as EventFilterable;
 
     // The daemon loader's filters. The request's event types are the projection's IncludedEventTypes, which already
     // hold Archived and the aggregate's Compacted<T>, so no aggregate type is passed for the loader to add them.
@@ -455,7 +454,15 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
         // identities whose latest events tie
         builder.Append(
             ", x.tenant_id, row_number() over (partition by x.tenant_id order by x.latest desc, x.identity), x.identity from (");
-        appendStreamSeed(builder, request);
+        if (isByTag(request))
+        {
+            appendTagSeed(builder, request);
+        }
+        else
+        {
+            appendStreamSeed(builder, request);
+        }
+
         builder.Append(") as x");
 
         await using var seed = builder.Compile();
@@ -472,16 +479,22 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
     // any number of projections read it.
     private void appendStreamSeed(CommandBuilder builder, RebuildByIdentityRequest request)
     {
-        var schema = _events.DatabaseSchemaName;
-        var filters = filtersFor(request);
-
         builder.Append(
-            $"select d.tenant_id, d.stream_id::varchar as identity, max(d.seq_id) as latest from {schema}.mt_events as d");
+            $"select d.tenant_id, d.stream_id::varchar as identity, max(d.seq_id) as latest from {_events.DatabaseSchemaName}.mt_events as d");
+        appendSeededEvents(builder, request);
+        builder.Append(" group by d.tenant_id, d.stream_id");
+    }
+
+    // The rest of a seed's "from mt_events as d", and its where clause: the events the projection reads, at or below the
+    // ceiling, of the shard's tenant when it has one
+    private void appendSeededEvents(CommandBuilder builder, RebuildByIdentityRequest request)
+    {
+        var filters = filtersFor(request);
 
         // Only a projection that filters on the stream's aggregate type needs the stream
         if (filters.OfType<AggregateTypeFilter>().Any())
         {
-            builder.Append($" inner join {schema}.mt_streams as s on d.stream_id = s.id");
+            builder.Append($" inner join {_events.DatabaseSchemaName}.mt_streams as s on d.stream_id = s.id");
             if (isConjoined) builder.Append(" and d.tenant_id = s.tenant_id");
 
             if (_events.UseArchivedStreamPartitioning && !request.IncludeArchivedEvents)
@@ -500,30 +513,27 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
             builder.AppendParameter(request.Shard.TenantId, NpgsqlDbType.Varchar);
         }
 
+        appendFilters(builder, filters);
+    }
+
+    private static void appendFilters(CommandBuilder builder, IEnumerable<ISqlFragment> filters)
+    {
         foreach (var filter in filters)
         {
             builder.Append(" and ");
             filter.Apply(builder);
         }
-
-        builder.Append(" group by d.tenant_id, d.stream_id");
     }
 
     // The same rows the daemon's loader would hand the projection for these streams, in one round trip: its filters,
-    // its join to mt_streams for the stream's aggregate type, read from the primary through the event storage
-    private async Task<IReadOnlyList<RebuildIdentityEvents>> loadStreamsAsync(RebuildByIdentityPlan plan,
-        IReadOnlyList<RebuildIdentityTicket> page, CancellationToken token)
+    // its join to mt_streams for the stream's aggregate type
+    private void appendStreamPage(CommandBuilder builder, string[] fields, RebuildByIdentityPlan plan,
+        IReadOnlyList<RebuildIdentityTicket> page)
     {
         var request = plan.Request;
-        var errors = request.ErrorHandling;
         var schema = _events.DatabaseSchemaName;
-        var isGuid = _events.StreamIdentity == StreamIdentity.AsGuid;
 
-        var storage = (IEventStorage)_store.Options.Providers.StorageFor<IEvent>().QueryOnly;
-        var aggregateIndex = storage.SelectFields().Length;
-
-        var builder = new CommandBuilder();
-        builder.Append($"select {storage.SelectFields().Select(x => "d." + x).Join(", ")}, s.type as stream_type");
+        builder.Append($"select {fields.Select(x => "d." + x).Join(", ")}, s.type as stream_type");
         builder.Append($" from {schema}.mt_events as d inner join {schema}.mt_streams as s on d.stream_id = s.id");
 
         if (isConjoined) builder.Append(" and d.tenant_id = s.tenant_id");
@@ -535,7 +545,7 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
         }
 
         builder.Append(" where d.stream_id = ANY(");
-        if (isGuid)
+        if (_events.StreamIdentity == StreamIdentity.AsGuid)
         {
             builder.AppendParameter(page.Select(x => Guid.Parse(x.Identity)).Distinct().ToArray(),
                 NpgsqlDbType.Uuid | NpgsqlDbType.Array);
@@ -550,7 +560,7 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
         builder.AppendParameter(plan.Ceiling, NpgsqlDbType.Bigint);
 
         // One stream id can be a stream in several tenants, and a page is one tenant's. Whatever this still reads
-        // beyond the page's own (tenant, stream) pairs is left out below.
+        // beyond the page's own (tenant, stream) pairs is left out as the rows are read.
         if (isConjoined || plan.Shard.TenantId != null)
         {
             builder.Append(" and d.tenant_id = ANY(");
@@ -559,19 +569,43 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
             builder.Append(')');
         }
 
-        foreach (var filter in filtersFor(request))
-        {
-            builder.Append(" and ");
-            filter.Apply(builder);
-        }
-
+        appendFilters(builder, filtersFor(request));
         builder.Append(" order by d.seq_id");
+    }
+
+    // Read from the primary through the event storage, as the daemon's loader reads
+    private async Task<IReadOnlyList<RebuildIdentityEvents>> loadPageAsync(RebuildByIdentityPlan plan,
+        IReadOnlyList<RebuildIdentityTicket> page, CancellationToken token)
+    {
+        var request = plan.Request;
+        var errors = request.ErrorHandling;
+        var isGuid = _events.StreamIdentity == StreamIdentity.AsGuid;
+
+        var storage = (IEventStorage)_store.Options.Providers.StorageFor<IEvent>().QueryOnly;
+        var fields = storage.SelectFields();
+        var aggregateIndex = fields.Length;
+
+        // Which identity a row was read for. A stream's events say it themselves; an event read by its tag has a row
+        // for each value on the page that it carries.
+        var identityIndex = isByTag(request) ? aggregateIndex + 1 : -1;
+
+        var builder = new CommandBuilder();
+        if (isByTag(request))
+        {
+            appendTagPage(builder, fields, plan, page);
+        }
+        else
+        {
+            appendStreamPage(builder, fields, plan, page);
+        }
 
         var events = page.ToDictionary(x => (x.TenantId, x.Identity), _ => new List<IEvent>());
         var unreadable = page.ToDictionary(x => (x.TenantId, x.Identity), _ => new List<UnreadableEvent>());
         var loaded = new List<IEvent>();
 
-        var fields = storage.SelectFields();
+        // What each event read by its tag became, for its other rows: one IEvent whatever number of identities it is in
+        var read = new Dictionary<long, (IEvent? Event, UnreadableEvent? Unreadable)>();
+
         var sequenceIndex = Array.IndexOf(fields, "seq_id");
         var streamIndex = Array.IndexOf(fields, "stream_id");
         var tenantIndex = Array.IndexOf(fields, "tenant_id");
@@ -582,10 +616,13 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
 
         await using (var reader = await session.ExecuteReaderAsync(builder.Compile(), token).ConfigureAwait(false))
         {
+            // Past the result of the setting an hstore page starts with
+            if (isByTag(request) && isHStore) await reader.NextResultAsync(token).ConfigureAwait(false);
+
             // An event that can't be read and is skipped is left out and reported with its identity. The daemon
             // records its dead letter once the page is committed; nothing is written here.
-            async Task reportAsync(long sequence, Guid? streamId, string? streamKey, string? tenantId,
-                string? eventTypeName, Exception exception)
+            async Task reportAsync(string? identity, long sequence, Guid? streamId, string? streamKey,
+                string? tenantId, string? eventTypeName, Exception exception)
             {
                 // What the exception doesn't say is taken from the row. Best effort, as in the shard's loader: this is
                 // a failure path, and a column that can't be read again must not replace the skip with a new failure.
@@ -619,14 +656,45 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
                     // Reported with what is known, or not at all when its identity isn't
                 }
 
-                var text = isGuid ? streamId?.ToString("D") : streamKey;
-                if (text == null || tenantId == null || !unreadable.TryGetValue((tenantId, text), out var list)) return;
+                var report = new UnreadableEvent(sequence, streamId, streamKey, tenantId, eventTypeName, exception);
+                if (identity != null) read[sequence] = (null, report);
 
-                list.Add(new UnreadableEvent(sequence, streamId, streamKey, tenantId, eventTypeName, exception));
+                identity ??= isGuid ? streamId?.ToString("D") : streamKey;
+                if (identity != null) addUnreadable(identity, report);
+            }
+
+            void addUnreadable(string identity, UnreadableEvent report)
+            {
+                if (report.TenantId == null ||
+                    !unreadable.TryGetValue((report.TenantId, identity), out var list)) return;
+
+                // Two of the projection's tag types can carry the same value
+                if (list.Count == 0 || !ReferenceEquals(list[^1], report)) list.Add(report);
             }
 
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
+                string? tagged = null;
+                if (identityIndex >= 0)
+                {
+                    tagged = await reader.GetFieldValueAsync<string>(identityIndex, token).ConfigureAwait(false);
+                    var sequence = await reader.GetFieldValueAsync<long>(sequenceIndex, token).ConfigureAwait(false);
+                    if (read.TryGetValue(sequence, out var before))
+                    {
+                        if (before.Unreadable != null)
+                        {
+                            addUnreadable(tagged, before.Unreadable);
+                        }
+                        else if (events.TryGetValue((before.Event!.TenantId, tagged), out var others) &&
+                                 (others.Count == 0 || !ReferenceEquals(others[^1], before.Event)))
+                        {
+                            others.Add(before.Event);
+                        }
+
+                        continue;
+                    }
+                }
+
                 IEvent @event;
                 try
                 {
@@ -634,17 +702,17 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
                 }
                 catch (UnknownEventTypeException e) when (errors.SkipUnknownEvents)
                 {
-                    await reportAsync(-1, null, null, null, e.EventTypeName, e).ConfigureAwait(false);
+                    await reportAsync(tagged, -1, null, null, null, e.EventTypeName, e).ConfigureAwait(false);
                     continue;
                 }
                 catch (EventDeserializationFailureException e) when (errors.SkipSerializationErrors)
                 {
-                    await reportAsync(e.Sequence, e.StreamId == Guid.Empty ? null : e.StreamId, e.StreamKey,
+                    await reportAsync(tagged, e.Sequence, e.StreamId == Guid.Empty ? null : e.StreamId, e.StreamKey,
                         e.TenantId, e.EventTypeName, e).ConfigureAwait(false);
                     continue;
                 }
 
-                var identity = isGuid ? @event.StreamId.ToString("D") : @event.StreamKey!;
+                var identity = tagged ?? (isGuid ? @event.StreamId.ToString("D") : @event.StreamKey!);
                 if (!events.TryGetValue((@event.TenantId, identity), out var own)) continue;
 
                 if (!await reader.IsDBNullAsync(aggregateIndex, token).ConfigureAwait(false))
@@ -655,10 +723,11 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
 
                 own.Add(@event);
                 loaded.Add(@event);
+                if (tagged != null) read[@event.Sequence] = (@event, null);
             }
         }
 
-        if (projectionFor(plan.Shard) is { IncludeEventTags: true })
+        if (request.IncludeEventTags)
         {
             await EventTagHydrator.HydrateAsync(_events, session, loaded, token).ConfigureAwait(false);
         }

@@ -14,6 +14,7 @@ using JasperFx.Events.Protected;
 using JasperFx.MultiTenancy;
 using Marten.Events;
 using Marten.Events.Daemon.HighWater;
+using Marten.Events.Projections;
 using Marten.Events.Protected;
 using Marten.Events.Rewriting;
 using Marten.Events.TestSupport;
@@ -1308,5 +1309,55 @@ public class AdvancedOperations
         var rewrite = new StoredEventRewrite();
         configure(rewrite);
         return new StoredEventRewriter(_store, rewrite).ExecuteAsync(token);
+    }
+
+    /// <summary>
+    ///     marten#6006: what every database of this store has stored for each projection name and version, and
+    ///     whether the documents of each are a mix of two definitions
+    ///     (<see cref="ProjectionDefinitionState.IsMixed" />). Empty when the store does not track definitions
+    ///     (<c>opts.Projections.TrackDefinitions()</c>).
+    /// </summary>
+    public Task<IReadOnlyList<ProjectionDefinitionState>> FetchProjectionDefinitionsAsync(CancellationToken token)
+        => _store.FetchProjectionDefinitionsAsync(null, token);
+
+    /// <summary>
+    ///     marten#6006: what one database has stored for each projection name and version.
+    /// </summary>
+    /// <param name="tenantIdOrDatabaseIdentifier">A tenant id, or the identifier of a database</param>
+    /// <param name="token"></param>
+    public Task<IReadOnlyList<ProjectionDefinitionState>> FetchProjectionDefinitionsAsync(
+        string tenantIdOrDatabaseIdentifier, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(tenantIdOrDatabaseIdentifier);
+        return _store.FetchProjectionDefinitionsAsync(tenantIdOrDatabaseIdentifier, token);
+    }
+
+    /// <summary>
+    ///     marten#6006: accept a projection's changed definition as it is, in every database of this store. The
+    ///     definition the projection runs under in this build becomes the one the stored documents count as built
+    ///     under, so the change is no longer reported and no longer refused. Nothing is rebuilt: use it when the
+    ///     change did not alter what the projection writes, such as a refactoring. Returns how many stored
+    ///     definitions that changed, which is 0 when nothing was mixed.
+    /// </summary>
+    /// <remarks>
+    ///     It can run before any node has started the new build, as a step of a deployment.
+    ///     <c>projections fingerprint --accept</c> does the same from the command line.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">The store does not track projection definitions</exception>
+    public Task<int> AcceptProjectionDefinitionAsync(string projectionName, CancellationToken token)
+        => _store.AcceptProjectionDefinitionAsync(projectionName, null, token);
+
+    /// <summary>
+    ///     marten#6006: accept a projection's changed definition as it is, in one database.
+    /// </summary>
+    /// <param name="projectionName">The projection's name</param>
+    /// <param name="tenantIdOrDatabaseIdentifier">A tenant id, or the identifier of a database</param>
+    /// <param name="token"></param>
+    /// <exception cref="NotSupportedException">The store does not track projection definitions</exception>
+    public Task<int> AcceptProjectionDefinitionAsync(string projectionName, string tenantIdOrDatabaseIdentifier,
+        CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(tenantIdOrDatabaseIdentifier);
+        return _store.AcceptProjectionDefinitionAsync(projectionName, tenantIdOrDatabaseIdentifier, token);
     }
 }

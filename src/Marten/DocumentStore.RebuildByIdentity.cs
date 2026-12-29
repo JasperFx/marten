@@ -12,6 +12,10 @@ public partial class DocumentStore
 {
     bool IEventStore.SupportsRebuildByIdentity => true;
 
+    // Streams, and the values of a DCB tag type in either tag storage (jasperfx#1570)
+    bool IEventStore.SupportsRebuildByIdentityFor(IdentityAccessClass access)
+        => access is IdentityAccessClass.SingleStream or IdentityAccessClass.Stream or IdentityAccessClass.Tag;
+
     // StoreOptions.Projections.DefaultRebuildStrategy, which is BySequence unless the application says otherwise
     RebuildStrategy IEventStore.DefaultRebuildStrategy => Options.Projections.DefaultRebuildStrategy;
 

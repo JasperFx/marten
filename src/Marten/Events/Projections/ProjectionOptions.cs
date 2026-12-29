@@ -160,6 +160,47 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         }
     }
 
+    /// <summary>
+    ///     marten#6006: what the store does when a projection's definition changed without a version bump, or null
+    ///     when definitions are not tracked, which is the default. Set with <see cref="TrackDefinitions" />.
+    /// </summary>
+    public ProjectionDefinitionTracking? DefinitionTracking { get; private set; }
+
+    /// <summary>
+    ///     marten#6006: record each projection's definition in the database, and notice when it changes without a
+    ///     version bump. Off unless this is called: a store that does not call it gets no table, no query and no
+    ///     log line.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///     A definition is the projection's structure, read from types and signatures (the document's members, the
+    ///     identity, the handled event types, the identity rules), and the code hashes that
+    ///     JasperFx.Events.SourceGenerator wrote into the assembly at compile time. Nothing reads a method body at
+    ///     runtime. The table <c>mt_projection_definitions</c> holds one row per projection name and version in
+    ///     each database.
+    ///     </para>
+    ///     <para>
+    ///     An async projection is compared when one of its shards starts on a database. An inline projection is
+    ///     compared the first time a session of this process saves events to a database. A live aggregation stores
+    ///     no documents and is not compared.
+    ///     </para>
+    ///     <para>
+    ///     After a change, the stored documents are a mix of two definitions until the projection is rebuilt or the
+    ///     change is accepted with <c>store.Advanced.AcceptProjectionDefinitionAsync()</c>. The state never clears
+    ///     by itself, and it is reported again at every start.
+    ///     </para>
+    /// </remarks>
+    /// <param name="mode">
+    ///     <see cref="ProjectionDefinitionTracking.Record" /> stores the definitions and logs a change at
+    ///     information level. <see cref="ProjectionDefinitionTracking.Warn" /> logs it as a warning.
+    ///     <see cref="ProjectionDefinitionTracking.Throw" /> refuses to run the projection until the change is
+    ///     cleared.
+    /// </param>
+    public void TrackDefinitions(ProjectionDefinitionTracking mode)
+    {
+        DefinitionTracking = mode;
+    }
+
     private readonly List<long> _ignoredGapDetectionLockKeys = new();
 
     /// <summary>

@@ -29,7 +29,7 @@ public class quick_append_rebuild_by_identity_compliance
 
 // Not enrolled over MartenTenantPartitionedComplianceFixture. The suite's facts read the plan and the progression of
 // the store-global shard, and with every configuration partitioned by tenant there is none: each tenant's shard has
-// its own. The suite's own partitioned fact, and its copy below, are what cover per-tenant partitioning.
+// its own. The suite's own partitioned fact, and the one below, are what cover per-tenant partitioning.
 
 /// <summary>
 ///     marten#6518: the same over <c>UseArchivedStreamPartitioning</c>, where an archived stream's events are in the
@@ -39,33 +39,13 @@ public class archived_partitioning_rebuild_by_identity_compliance
     : MartenRebuildByIdentityCompliance<MartenArchivedPartitioningComplianceFixture>;
 
 /// <summary>
-///     The shared suite, less one fact that can't pass on a store with real per-tenant sequences, and with that fact
-///     again as Marten's own.
+///     The shared suite, and what it has no fact for: resuming one tenant's rebuild under per-tenant partitioning.
 /// </summary>
 public abstract class MartenRebuildByIdentityCompliance<TFixture>
     : RebuildByIdentityCompliance<TFixture, IDocumentOperations, IQuerySession>
     where TFixture : MartenComplianceFixture, new()
 {
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(60);
-
-    // The shared fact waits with WaitForTheDaemonToCatchUpAsync, which holds every running shard against the highest
-    // sequence of the whole database. Under per-tenant partitioning each tenant numbers its own events, and the fact
-    // gives its two tenants 3 and 2 of them on purpose, so the second tenant's shards can never get to 3 and the
-    // fact times out before it rebuilds anything. The in-memory store skips the fact, so this never ran.
-    // To be fixed in JasperFx.Events.ComplianceTests; the fact below is the same one with a wait that can end.
-    private const string WaitsOnADatabaseWideSequence =
-        "the shared fact waits for every tenant's shard to reach the database's highest sequence, which a tenant with fewer events never does (a defect of the JasperFx 3.44 suite's WaitForTheDaemonToCatchUpAsync under per-tenant sequences, reported with marten#6518). Marten runs the same fact as each_tenant_has_its_own_plan_under_tenant_partitioned_events_on_marten.";
-
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-
-        if (TestContext.Current.TestMethod?.MethodName ==
-            nameof(each_tenant_has_its_own_plan_under_tenant_partitioned_events))
-        {
-            Assert.Skip($"Known defect of the shared suite: {WaitsOnADatabaseWideSequence}");
-        }
-    }
 
     private IEventStore<IDocumentOperations, IQuerySession> theEventStore
         => (IEventStore<IDocumentOperations, IQuerySession>)EventStore;
@@ -197,48 +177,5 @@ public abstract class MartenRebuildByIdentityCompliance<TFixture>
         (await ticksForAsync(tenants[0], newer)).ShouldBe(3);
         (await ticksForAsync(tenants[0], newest)).ShouldBe(1);
         (await ticksForAsync(tenants[1], neighbour)).ShouldBe(2);
-    }
-
-    /// <summary>
-    ///     <c>each_tenant_has_its_own_plan_under_tenant_partitioned_events</c> of the shared suite, statement for
-    ///     statement, except that it waits for the stored progression to catch up and not for every shard to reach one
-    ///     database-wide sequence.
-    /// </summary>
-    [Fact]
-    public async Task each_tenant_has_its_own_plan_under_tenant_partitioned_events_on_marten()
-    {
-        const string counter = RebuildByIdentityCounterProjection.ProjectionName;
-        var tenants = await twoPartitionedTenantsAsync();
-
-        // Each tenant numbers its events from 1, so the two ceilings differ
-        var first = await aStreamForAsync(tenants[0], 3);
-        var second = await aStreamForAsync(tenants[1], 1);
-        await aStreamForAsync(tenants[1], 1);
-
-        var daemon = await StartDaemonAsync();
-        await WaitForNonStaleProjectionDataAsync(_timeout);
-        var database = await theDatabaseAsync();
-
-        // One tenant alone
-        await daemon.RebuildProjectionAsync(counter, tenants[0], _timeout, Cancellation);
-        (await ticksForAsync(tenants[0], first)).ShouldBe(3);
-        (await database.ReadRebuildByIdentityStatusAsync(shardFor(counter, tenants[0]), Cancellation))
-            .ShouldNotBeNull().Total.ShouldBe(1);
-        (await database.ReadRebuildByIdentityStatusAsync(shardFor(counter, tenants[1]), Cancellation)).ShouldBeNull();
-
-        // And all of them
-        await daemon.RebuildProjectionAsync(counter, _timeout, Cancellation);
-        (await ticksForAsync(tenants[0], first)).ShouldBe(3);
-        (await ticksForAsync(tenants[1], second)).ShouldBe(1);
-
-        var one = (await database.ReadRebuildByIdentityStatusAsync(shardFor(counter, tenants[0]), Cancellation))
-            .ShouldNotBeNull();
-        var two = (await database.ReadRebuildByIdentityStatusAsync(shardFor(counter, tenants[1]), Cancellation))
-            .ShouldNotBeNull();
-        (one.State, one.Total, one.Ceiling).ShouldBe((RebuildByIdentityState.Completed, 1, 3));
-        (two.State, two.Total, two.Ceiling).ShouldBe((RebuildByIdentityState.Completed, 2, 2));
-        (await database.ProjectionProgressFor(shardFor(counter, tenants[0]), Cancellation)).ShouldBe(3);
-        (await database.ProjectionProgressFor(shardFor(counter, tenants[1]), Cancellation)).ShouldBe(2);
-        (await database.ReadRebuildByIdentityStatusAsync(shardFor(counter), Cancellation)).ShouldBeNull();
     }
 }
