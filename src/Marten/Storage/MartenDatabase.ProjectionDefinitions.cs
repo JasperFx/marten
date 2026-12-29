@@ -7,6 +7,7 @@ using JasperFx.Events;
 using JasperFx.Events.Projections.Definitions;
 using Marten.Events.Projections;
 using Marten.Events.Schema;
+using Marten.Exceptions;
 using Npgsql;
 using NpgsqlTypes;
 using Weasel.Core;
@@ -271,7 +272,7 @@ internal sealed record StoredDefinitionRow(ProjectionDefinitionState State, int 
 /// <c>mt_projection_definitions</c> table: the schema has not been migrated since tracking was turned on, and
 /// the store does not create schema objects by itself.
 /// </summary>
-internal sealed class ProjectionDefinitionStorageMissingException: Exception
+internal sealed class ProjectionDefinitionStorageMissingException: MartenException
 {
     public ProjectionDefinitionStorageMissingException(string databaseIdentifier, Exception inner): base(
         $"Projection definitions are tracked, but database '{databaseIdentifier}' has no {ProjectionDefinitionsTable.Name} table. Apply the schema migration.",

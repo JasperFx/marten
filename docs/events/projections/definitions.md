@@ -157,6 +157,10 @@ Under `Throw`:
   `ShardStartFailureReason.DefinitionChanged` and a `ProjectionDefinitionChangedException` as its inner
   exception. It is a refusal and not a fault, and it is not transient: every later start is refused the same way
   until the change is cleared.
+- **No other node takes the shard over.** With the `HotCold` daemon, the node that refuses the shard keeps the lock
+  for it. So in a rolling deployment a node that still runs the previous definition does not continue the
+  projection, and the two definitions never take turns writing its documents. The projection is stopped for the
+  whole cluster until you clear the change.
 - **A session that would run an inline projection does not save.** `SaveChangesAsync()` throws a
   `ProjectionDefinitionChangedException` and nothing of the save is stored. The projection is compared again on
   the next save, so clearing the change lets the sessions through without a restart.
