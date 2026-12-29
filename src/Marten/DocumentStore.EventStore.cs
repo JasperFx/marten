@@ -708,6 +708,14 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         ILogger loggerFactory, EventFilterable filtering, AsyncOptions shardOptions, ShardName shardName)
     {
         var filters = buildEventLoaderFilters(filtering).ToArray();
+
+        // marten#6005: a shard with a range of the streams reads only theirs. Last, so that the cheaper filters come
+        // before the hash.
+        if (SliceRange.TryParse(shardName.ShardKey, out var range))
+        {
+            filters = [.. filters, new SliceRangeFilter(Options.EventGraph.StreamIdentity, range)];
+        }
+
         var inner = new EventLoader(this, (MartenDatabase)database, shardOptions, filters,
             filtering.IncludeArchivedEvents, shardName) { IncludeEventTags = includeEventTags(filtering) };
         return new ResilientEventLoader(DaemonLoaderPipeline, inner, database);
