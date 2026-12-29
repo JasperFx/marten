@@ -135,7 +135,8 @@ internal abstract class FetchNaturalKeyPlan<TDoc, TNaturalKey, TId>: IAggregateF
     /// aggregate on. The Inline plan hands the write-back the instance its projection stores, as
     /// <see cref="FetchInlinedPlan{TDoc,TId}"/> does.
     /// </summary>
-    protected virtual void onOwedToCache(DocumentSessionBase session, AggregateCacheKey key, TId streamId)
+    protected virtual void onOwedToCache(DocumentSessionBase session, AggregateCacheKey key, TId streamId,
+        TDoc fetched)
     {
     }
 
@@ -418,7 +419,7 @@ internal abstract class FetchNaturalKeyPlan<TDoc, TNaturalKey, TId>: IAggregateF
                 : session.AggregateWriteCache.TakeBaseline<TDoc>(_cache, key, version);
 
             session.AggregateWriteCache.Register(baseline, aggregate, version);
-            onOwedToCache(session, key, streamId);
+            onOwedToCache(session, key, streamId, aggregate);
         }
 
         var stream = version == 0

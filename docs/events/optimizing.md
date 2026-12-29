@@ -196,6 +196,13 @@ state that is durable only if that commit happens to succeed. Deferring the writ
 removes the hazard rather than mitigating it: a rolled-back commit simply leaves no entry, and the next
 fetch reloads from the database.
 
+Under Inline the entry written after the commit is the instance the projection stored, at the version the
+commit landed on. When the appended events change nothing the projection keeps, because the aggregate has no
+`Apply` for any of them, the projection stores nothing, and the instance `FetchForWriting` handed out is kept
+at the committed version instead. Only a projection that deletes the aggregate drops the entry. Before
+[#6515](https://github.com/JasperFx/marten/issues/6515) the entry was dropped in that case too, so the next
+fetch missed the cache. Polecat and Fisher already kept it.
+
 ### Live aggregates <Badge type="tip" text="10.0" />
 
 An aggregate with no stored snapshot, built Live on every fetch, can be enrolled the same way:

@@ -218,7 +218,7 @@ internal partial class FetchInlinedPlan<TDoc, TId>
             if (_cache != null && document != null && version > 0 && storage != null)
             {
                 session.AggregateWriteCache.Register(cacheAttempt, document, version);
-                AdvanceAfterCommit(session, storage, cacheKeyFor(session, id), id, IsGlobal);
+                AdvanceAfterCommit(session, storage, cacheKeyFor(session, id), id, IsGlobal, document);
             }
 
             return version == 0
@@ -252,8 +252,16 @@ internal partial class FetchInlinedPlan<TDoc, TId>
     ///     nothing is written back, because guessing would put a wrong aggregate where the next writer
     ///     decides from it.
     /// </summary>
+    /// <remarks>
+    ///     #6515: a projection that stored nothing for the stream, and did not delete it, was given only events that
+    ///     change nothing it keeps (no <c>Apply</c> for any of them). The instance the caller fetched is then the
+    ///     aggregate at the committed version, and the stored snapshot is still that same state, so it is written back
+    ///     at that version, as Polecat and Fisher keep it. Dropping it cost the next fetch its hit, and an event-sourced
+    ///     Wolverine actor its place in memory (wolverine#7072).
+    /// </remarks>
+    /// <param name="fetched">The instance registered with the write cache, which is what the caller fetched.</param>
     internal static void AdvanceAfterCommit(DocumentSessionBase session, IDocumentStorage<TDoc, TId> storage,
-        AggregateCacheKey key, TId id, bool isGlobal)
+        AggregateCacheKey key, TId id, bool isGlobal, TDoc fetched)
     {
         var tenantId = session.TenantId;
 
@@ -288,12 +296,45 @@ internal partial class FetchInlinedPlan<TDoc, TId>
                 projected = document;
             }
 
-            // A projection that deleted the aggregate, or stored nothing for it, leaves nothing to cache
-            if (projected == null || !session.AggregateWriteCache.Advance(key, projected, stream.Version))
+            // A projection that deleted the aggregate leaves nothing to cache. One that stored nothing for it
+            // changed nothing, so the fetched instance is the aggregate at the committed version (#6515)
+            if (projected == null && deletedBy(commit, storage, id))
+            {
+                session.AggregateWriteCache.Discard(key);
+                return;
+            }
+
+            if (!session.AggregateWriteCache.Advance(key, projected ?? fetched, stream.Version))
             {
                 session.AggregateWriteCache.Discard(key);
             }
         });
+    }
+
+    /// <summary>
+    ///     Did this commit delete the aggregate? A deletion whose id can't be read as this stream's is taken as one,
+    ///     because dropping an entry only costs the next fetch its hit.
+    /// </summary>
+    private static bool deletedBy(IChangeSet commit, IDocumentStorage<TDoc, TId> storage, TId id)
+    {
+        foreach (var deletion in commit.Deleted)
+        {
+            if (!typeof(TDoc).IsAssignableFrom(deletion.DocumentType) &&
+                !deletion.DocumentType.IsAssignableFrom(typeof(TDoc)))
+            {
+                continue;
+            }
+
+            if (deletion.Document is TDoc document)
+            {
+                if (EqualityComparer<TId>.Default.Equals(storage.Identity(document), id)) return true;
+                continue;
+            }
+
+            if (deletion.Id is not TId deletedId || EqualityComparer<TId>.Default.Equals(deletedId, id)) return true;
+        }
+
+        return false;
     }
 
     public IQueryHandler<IEventStream<TDoc>> BuildQueryHandler(QuerySession session, TId id, bool forUpdate)
