@@ -150,6 +150,10 @@ were new, and side effects do run. Rebuild the projection instead if you don't w
   `RebuildByIdentityStatus.Failed` after a rebuild.
 - Otherwise the rebuild stops with the error and keeps its queue. Fix the projection, then resume.
 
+An event that can't be read at all, because its data doesn't deserialize or its type is unknown, stops the rebuild
+unless `RebuildErrors.SkipSerializationErrors` or `RebuildErrors.SkipUnknownEvents` says to skip it. A skipped event is
+left out of its document and recorded as a dead letter once its page is committed.
+
 ## Multi-tenancy
 
 - **Conjoined tenancy:** one plan for the projection, and one queue with every tenant's streams. The queue is worked

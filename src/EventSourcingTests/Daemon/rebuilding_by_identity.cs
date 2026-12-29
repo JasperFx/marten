@@ -327,7 +327,7 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
         using var daemon = await aCaughtUpDaemonAsync();
         await daemon.StopAllAsync();
 
-        var source = (RebuildByIdentitySource)((IEventStore)theStore).RebuildByIdentitySourceFor(theDatabase);
+        var source = ((IEventStore)theStore).RebuildByIdentitySourceFor(theDatabase);
         var ceiling = await theDatabase.FetchHighestEventSequenceNumber(TestContext.Current.CancellationToken);
         var plan = await source.PrepareAsync(new RebuildByIdentityRequest(theShard, ceiling, IdentityAccess.SingleStream)
         {
@@ -342,7 +342,7 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
 
         // The ordinals number the identities newest first across the tenants. The queue is read in the order of its
         // key, so by tenant first.
-        var tickets = await source.NextIdentitiesAsync(plan, 10, TestContext.Current.CancellationToken);
+        var tickets = await source.NextIdentitiesAsync(plan, null, 10, TestContext.Current.CancellationToken);
         tickets.Select(x => (x.TenantId, x.Identity, x.Ordinal)).ShouldBe([
             ("blue", shared.ToString("D"), 2L),
             ("red", other.ToString("D"), 1L),
@@ -398,7 +398,7 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
 
         // A runner holds a page of the first plan
         var old = await source.PrepareAsync(request, TestContext.Current.CancellationToken);
-        var page = await source.NextIdentitiesAsync(old, 2, TestContext.Current.CancellationToken);
+        var page = await source.NextIdentitiesAsync(old, null, 2, TestContext.Current.CancellationToken);
 
         // Somebody starts over: the new plan numbers its queue from 1 again, so the old ticket is pending in it
         await source.BeginAbandonAsync(theShard, TestContext.Current.CancellationToken);
@@ -409,7 +409,7 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
 
         async Task completeAsync(RebuildByIdentityPlan plan, IReadOnlyList<RebuildIdentityTicket> tickets)
         {
-            var range = new EventRange(theShard, plan.Ceiling) { Events = [], WritesProgression = false };
+            var range = new EventRange(theShard, plan.Ceiling) { WritesProgression = false };
             await using var batch = await store.StartProjectionBatchAsync(range, theDatabase,
                 ShardExecutionMode.Rebuild, new AsyncOptions(), TestContext.Current.CancellationToken);
             source.EnlistCompletion(batch, plan, tickets.Select(x => new RebuildIdentityOutcome(x, 2)).ToList());
@@ -427,7 +427,7 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
             .ShouldBe(1);
 
         // And a page of the plan itself commits once. A second runner with the same page fails as a whole.
-        var current = await source.NextIdentitiesAsync(replaced, 1, TestContext.Current.CancellationToken);
+        var current = await source.NextIdentitiesAsync(replaced, null, 1, TestContext.Current.CancellationToken);
         await completeAsync(replaced, current);
         (await Should.ThrowAsync<Exception>(() => completeAsync(replaced, current)))
             .ToString().ShouldContain("no longer pending");
@@ -436,6 +436,53 @@ public class rebuilding_by_identity: OneOffConfigurationsContext
 
         // No page moved the shard's progression, which is where the daemon left it before these plans
         (await theDatabase.ProjectionProgressFor(theShard, TestContext.Current.CancellationToken)).ShouldBe(ceiling);
+    }
+
+    [Fact]
+    public async Task an_unreadable_event_the_rebuild_skips_is_left_out_and_dead_lettered()
+    {
+        StoreOptions(opts =>
+        {
+            opts.Projections.RebuildErrors.SkipSerializationErrors = true;
+            opts.Projections.Snapshot<GuidLedger>(SnapshotLifecycle.Async, o => o.RebuildByIdentityPageSize = 2);
+        });
+
+        var damaged = await aLedgerAsync(3);
+        var whole = await aLedgerAsync(1);
+        using var daemon = await aCaughtUpDaemonAsync();
+
+        long sequence;
+        await using (var query = theStore.QuerySession())
+        {
+            var stream = await query.Events.FetchStreamAsync(damaged, token: TestContext.Current.CancellationToken);
+            sequence = stream.Last(x => x.Data is LedgerPosted).Sequence;
+        }
+
+        // No event type deserializes from a string
+        await using (var conn = new NpgsqlConnection(ConnectionSource.ConnectionString))
+        {
+            await conn.OpenAsync(TestContext.Current.CancellationToken);
+            await using var command = conn.CreateCommand();
+            command.CommandText = $"update {SchemaName}.mt_events set data = '\"unreadable\"'::jsonb where seq_id = {sequence}";
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        await daemon.RebuildProjectionAsync(theShard.Name, Generous, TestContext.Current.CancellationToken);
+
+        await using var session = theStore.QuerySession();
+        (await session.LoadAsync<GuidLedger>(damaged, TestContext.Current.CancellationToken)).ShouldNotBeNull()
+            .Postings.ShouldBe(2);
+        (await session.LoadAsync<GuidLedger>(whole, TestContext.Current.CancellationToken)).ShouldNotBeNull()
+            .Postings.ShouldBe(1);
+
+        var status = (await statusAsync()).ShouldNotBeNull();
+        (status.State, status.Completed, status.Failed).ShouldBe((RebuildByIdentityState.Completed, 2, 0));
+
+        // Recorded by the daemon after the page committed, once
+        var letters = await session.Query<DeadLetterEvent>().Where(x => x.ProjectionName == theShard.Name)
+            .ToListAsync(TestContext.Current.CancellationToken);
+        letters.Count.ShouldBe(1);
+        letters[0].EventSequence.ShouldBe(sequence);
     }
 
     [Fact]

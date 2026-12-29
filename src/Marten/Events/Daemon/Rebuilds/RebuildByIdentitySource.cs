@@ -96,16 +96,26 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
                 await runAsync(conn, tx, request.Shard,
                     "delete from {plan} where shard_name = :shard and tenant_id = :tenant", token).ConfigureAwait(false);
 
+                // The database's clock. With the ceiling, the start time is what tells this plan from any other of the
+                // shard, so it is always later than that of the plan it replaces, and it is read back as it is stored:
+                // Postgres keeps microseconds, and a value made here would not compare equal to it.
                 await using var insert = RebuildByIdentityStorage.PlanCommand(_events, request.Shard,
-                    "insert into {plan} (shard_name, tenant_id, ceiling, status) values (:shard, :tenant, :ceiling, :status) returning started_at");
+                    "insert into {plan} (shard_name, tenant_id, ceiling, status, started_at) values (:shard, :tenant, :ceiling, :status, " +
+                    "greatest(transaction_timestamp(), :previous + interval '1 microsecond')) returning started_at");
                 insert.Parameters.AddWithValue("ceiling", NpgsqlDbType.Bigint, request.Ceiling);
                 insert.Parameters.AddWithValue("status", NpgsqlDbType.Varchar,
                     RebuildByIdentityStorage.TextOf(RebuildByIdentityState.Seeding));
+                insert.Parameters.AddWithValue("previous", NpgsqlDbType.TimestampTz,
+                    stored == null ? DBNull.Value : stored.StartedAt.ToUniversalTime());
                 insert.Connection = conn;
                 insert.Transaction = tx;
 
-                // The database's clock, which with the ceiling tells this plan from any other of the shard
-                startedAt = (DateTimeOffset)(DateTime)(await insert.ExecuteScalarAsync(token).ConfigureAwait(false))!;
+                await using (var reader = await insert.ExecuteReaderAsync(token).ConfigureAwait(false))
+                {
+                    await reader.ReadAsync(token).ConfigureAwait(false);
+                    startedAt = await reader.GetFieldValueAsync<DateTimeOffset>(0, token).ConfigureAwait(false);
+                }
+
                 await tx.CommitAsync(token).ConfigureAwait(false);
             }
 
@@ -150,22 +160,14 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
         }
     }
 
-    public Task<IReadOnlyList<RebuildIdentityTicket>> NextIdentitiesAsync(RebuildByIdentityPlan plan, int count,
-        CancellationToken token)
-        => NextIdentitiesAsync(plan, null, count, token);
-
-    /// <summary>
-    /// The next identities after <paramref name="after" /> in queue order, or from the start of the queue when it is
-    /// null. The contract of JasperFx 3.44.0-local.1 has no such argument yet, so the daemon always asks from the
-    /// start; the read is a seek on the primary key either way.
-    /// </summary>
-    internal async Task<IReadOnlyList<RebuildIdentityTicket>> NextIdentitiesAsync(RebuildByIdentityPlan plan,
+    public async Task<IReadOnlyList<RebuildIdentityTicket>> NextIdentitiesAsync(RebuildByIdentityPlan plan,
         RebuildIdentityTicket? after, int count, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(plan);
 
         // In the order of the primary key and from a key on it, so a page is a range of one index scan: nothing is
-        // sorted, and with a ticket to start after, nothing that is done is read again. Every row of the queue is
+        // sorted, and with a ticket to start after, nothing that is done is read again, nor the index entries of
+        // the rows the pages before it deleted. Every row of the queue is
         // pending, and saying so here would cost that plan: on a queue that was just filled and has no statistics
         // yet, a filter on status made the planner read the shard's whole queue and sort it, for every page.
         await using var command = new NpgsqlCommand(
@@ -231,13 +233,20 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
         ArgumentNullException.ThrowIfNull(ticket);
         ArgumentNullException.ThrowIfNull(exception);
 
+        // Only while the stored plan is this plan: the same ordinal is another plan's ticket once this one is replaced
         var command = new NpgsqlCommand(
-            $"update {queueTable} set attempts = attempts + 1, last_error = :error where shard_name = :shard and tenant_id = :tenant and ordinal = :ordinal and status = '{RebuildByIdentityStorage.Pending}'");
+            $"update {queueTable} set attempts = attempts + 1, last_error = :error where shard_name = :shard and tenant_id = :tenant and ordinal = :ordinal and status = '{RebuildByIdentityStorage.Pending}' " +
+            $"and exists (select 1 from {RebuildByIdentityStorage.PlanTable(_events)} as p where p.shard_name = :shard and p.tenant_id = :plan_tenant and p.ceiling = :ceiling and p.started_at = :started)");
         command.Parameters.AddWithValue("error", NpgsqlDbType.Text, exception.ToString());
         command.Parameters.AddWithValue("shard", NpgsqlDbType.Varchar,
             RebuildByIdentityStorage.ShardKeyFor(plan.Shard));
         command.Parameters.AddWithValue("tenant", NpgsqlDbType.Varchar, ticket.TenantId);
         command.Parameters.AddWithValue("ordinal", NpgsqlDbType.Bigint, ticket.Ordinal);
+        command.Parameters.AddWithValue("plan_tenant", NpgsqlDbType.Varchar,
+            RebuildByIdentityStorage.PlanTenantFor(plan.Shard));
+        command.Parameters.AddWithValue("ceiling", NpgsqlDbType.Bigint, plan.Ceiling);
+        command.Parameters.AddWithValue("started", NpgsqlDbType.TimestampTz,
+            plan.Status.StartedAt.ToUniversalTime());
 
         return executeNonQueryAsync(command, token);
     }
@@ -500,7 +509,13 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
         builder.Append(" order by d.seq_id");
 
         var events = page.ToDictionary(x => (x.TenantId, x.Identity), _ => new List<IEvent>());
+        var unreadable = page.ToDictionary(x => (x.TenantId, x.Identity), _ => new List<UnreadableEvent>());
         var loaded = new List<IEvent>();
+
+        var fields = storage.SelectFields();
+        var sequenceIndex = Array.IndexOf(fields, "seq_id");
+        var streamIndex = Array.IndexOf(fields, "stream_id");
+        var tenantIndex = Array.IndexOf(fields, "tenant_id");
 
         var options = SessionOptions.ForDatabase(_database);
         options.ReadFromPrimary = true;
@@ -508,6 +523,49 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
 
         await using (var reader = await session.ExecuteReaderAsync(builder.Compile(), token).ConfigureAwait(false))
         {
+            // An event that can't be read and is skipped is left out and reported with its identity. The daemon
+            // records its dead letter once the page is committed; nothing is written here.
+            async Task reportAsync(long sequence, Guid? streamId, string? streamKey, string? tenantId,
+                string? eventTypeName, Exception exception)
+            {
+                // What the exception doesn't say is taken from the row. Best effort, as in the shard's loader: this is
+                // a failure path, and a column that can't be read again must not replace the skip with a new failure.
+                try
+                {
+                    if (sequenceIndex >= 0 && sequence < 0)
+                    {
+                        sequence = await reader.GetFieldValueAsync<long>(sequenceIndex, token).ConfigureAwait(false);
+                    }
+
+                    if (tenantId == null && tenantIndex >= 0)
+                    {
+                        tenantId = await reader.GetFieldValueAsync<string>(tenantIndex, token).ConfigureAwait(false);
+                    }
+
+                    if (streamId == null && streamKey == null && streamIndex >= 0)
+                    {
+                        if (isGuid)
+                        {
+                            streamId = await reader.GetFieldValueAsync<Guid>(streamIndex, token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            streamKey = await reader.GetFieldValueAsync<string>(streamIndex, token)
+                                .ConfigureAwait(false);
+                        }
+                    }
+                }
+                catch (Exception) when (!token.IsCancellationRequested)
+                {
+                    // Reported with what is known, or not at all when its identity isn't
+                }
+
+                var text = isGuid ? streamId?.ToString("D") : streamKey;
+                if (text == null || tenantId == null || !unreadable.TryGetValue((tenantId, text), out var list)) return;
+
+                list.Add(new UnreadableEvent(sequence, streamId, streamKey, tenantId, eventTypeName, exception));
+            }
+
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
                 IEvent @event;
@@ -515,16 +573,15 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
                 {
                     @event = await ((ISelector<IEvent>)storage).ResolveAsync(reader, token).ConfigureAwait(false);
                 }
-                catch (UnknownEventTypeException) when (errors.SkipUnknownEvents)
+                catch (UnknownEventTypeException e) when (errors.SkipUnknownEvents)
                 {
+                    await reportAsync(-1, null, null, null, e.EventTypeName, e).ConfigureAwait(false);
                     continue;
                 }
                 catch (EventDeserializationFailureException e) when (errors.SkipSerializationErrors)
                 {
-                    // As the shard's loader does: left out, and recorded
-                    await ((IEventDatabase)_database)
-                        .StoreDeadLetterEventAsync(_store, e.ToDeadLetterEvent(plan.Shard), token)
-                        .ConfigureAwait(false);
+                    await reportAsync(e.Sequence, e.StreamId == Guid.Empty ? null : e.StreamId, e.StreamKey,
+                        e.TenantId, e.EventTypeName, e).ConfigureAwait(false);
                     continue;
                 }
 
@@ -547,7 +604,12 @@ internal sealed class RebuildByIdentitySource: IRebuildByIdentitySource
             await EventTagHydrator.HydrateAsync(_events, session, loaded, token).ConfigureAwait(false);
         }
 
-        return page.Select(x => new RebuildIdentityEvents(x, events[(x.TenantId, x.Identity)])).ToList();
+        return page
+            .Select(x => new RebuildIdentityEvents(x, events[(x.TenantId, x.Identity)])
+            {
+                Unreadable = unreadable[(x.TenantId, x.Identity)]
+            })
+            .ToList();
     }
 
     private async Task executeNonQueryAsync(NpgsqlCommand command, CancellationToken token)
