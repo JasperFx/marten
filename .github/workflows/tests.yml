@@ -145,25 +145,35 @@ jobs:
             serializer: SystemTextJson
             pg_image: postgres:latest
 
-          # Two shards per leg, split by a stable hash of the test class (--test-shard,
-          # build/SupervisedTests.cs). On 2026-11-21 the net10/PG15/Newtonsoft leg ran 3,986 tests,
-          # every one green, and was cancelled at the 20 minute cap after 17m40s of test time.
-          - name: EventSourcing (net10, PG15, Newtonsoft) 1/2
+          # Shards per leg, split by a stable hash of the test class (--test-shard, build/SupervisedTests.cs).
+          # On 2026-11-21 the net10/PG15/Newtonsoft leg ran 3,986 tests, every one green, and was cancelled at
+          # the 20 minute cap after 17m40s of test time. On 2026-12-29 it happened again to its first half of two
+          # (5,380 of 5,517 tests done, none failed), which had been taking 11 to 19 minutes. So that leg has three
+          # shards; the net11 leg, at 9 to 13 minutes, has two.
+          - name: EventSourcing (net10, PG15, Newtonsoft) 1/3
             target: TestEventSourcing
             project: src/EventSourcingTests/EventSourcingTests.csproj
             framework: net10.0
             serializer: Newtonsoft
             pg_image: postgres:15-alpine
             shard: 1
-            shard_count: 2
-          - name: EventSourcing (net10, PG15, Newtonsoft) 2/2
+            shard_count: 3
+          - name: EventSourcing (net10, PG15, Newtonsoft) 2/3
             target: TestEventSourcing
             project: src/EventSourcingTests/EventSourcingTests.csproj
             framework: net10.0
             serializer: Newtonsoft
             pg_image: postgres:15-alpine
             shard: 2
-            shard_count: 2
+            shard_count: 3
+          - name: EventSourcing (net10, PG15, Newtonsoft) 3/3
+            target: TestEventSourcing
+            project: src/EventSourcingTests/EventSourcingTests.csproj
+            framework: net10.0
+            serializer: Newtonsoft
+            pg_image: postgres:15-alpine
+            shard: 3
+            shard_count: 3
           - name: EventSourcing (net11, PGlatest, STJ) 1/2
             target: TestEventSourcing
             project: src/EventSourcingTests/EventSourcingTests.csproj
