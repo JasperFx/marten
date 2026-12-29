@@ -88,8 +88,8 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
     internal int SqlRebuildRangeSize { get; set; } = 50000;
 
     /// <summary>
-    ///     Null when the events of a page are combined by row. Otherwise the reason every event is written by its
-    ///     own statement. Known once the projection is compiled.
+    ///     Null when the events of a page are combined by row. Otherwise the reason the events are written in the
+    ///     order they happened in. Known once the projection is compiled.
     /// </summary>
     internal string? WhyNotBatched => _layout?.WhyNotBatched;
 

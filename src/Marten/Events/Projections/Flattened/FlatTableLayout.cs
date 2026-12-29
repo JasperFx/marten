@@ -119,18 +119,34 @@ internal sealed partial class FlatTableLayout
             // For any other type, such as a timestamp or a case-insensitive text, two different values in .NET
             // can be one row in PostgreSQL, and a statement cannot write one row twice
             WhyNotBatched = $"the primary key column is a {key.Type}";
+            CombinesConsecutiveEvents = true;
         }
-        else if (table.Indexes.Any(x => x.IsUnique))
+        else if (OrderMatters(table) is { } reason)
         {
-            // Events for different rows are written in another order than they happened in, which a unique
-            // index can notice
-            WhyNotBatched = "the table has a unique index";
-        }
-        else if (table.ForeignKeys.Any())
-        {
-            WhyNotBatched = "the table has a foreign key";
+            WhyNotBatched = reason;
+            CombinesConsecutiveEvents = true;
         }
     }
+
+    /// <summary>
+    ///     The reason the rows of the table have to be written in the order of the events, or null. Combined
+    ///     statements, and the SQL rebuild, write the rows of a page in another order than the events happened in,
+    ///     which a unique index or a foreign key can notice.
+    /// </summary>
+    public static string? OrderMatters(Table table)
+    {
+        if (table.Indexes.Any(x => x.IsUnique)) return "the table has a unique index";
+        if (table.ForeignKeys.Any()) return "the table has a foreign key";
+
+        return null;
+    }
+
+    /// <summary>
+    ///     True when the events are written in their order, but events for the same row that follow each other
+    ///     are still combined into one statement. That changes no order, and two keys that are equal in .NET are
+    ///     the same row for any type of key.
+    /// </summary>
+    public bool CombinesConsecutiveEvents { get; private set; }
 
     public Table Table { get; }
 
@@ -155,7 +171,8 @@ internal sealed partial class FlatTableLayout
 
     /// <summary>
     ///     Null when the events of a page are combined by row and written in multi-row statements. Otherwise the
-    ///     reason every event is written by its own statement, in the order the events happened.
+    ///     reason the events are written in the order they happened in. See
+    ///     <see cref="CombinesConsecutiveEvents" /> for what is still combined then.
     /// </summary>
     public string? WhyNotBatched { get; private set; }
 
@@ -164,7 +181,8 @@ internal sealed partial class FlatTableLayout
     /// </summary>
     public void DoNotBatch(string reason)
     {
-        WhyNotBatched ??= reason;
+        WhyNotBatched = reason;
+        CombinesConsecutiveEvents = false;
     }
 
     /// <summary>

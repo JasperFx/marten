@@ -209,6 +209,13 @@ internal sealed class FlatTableSqlRebuild
             return false;
         }
 
+        // A range is written row by row, not event by event
+        if (FlatTableLayout.OrderMatters(layout.Table) is { } ordered)
+        {
+            reason = ordered;
+            return false;
+        }
+
         if (layout.Columns.Select(x => x.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() !=
             layout.Columns.Length)
         {

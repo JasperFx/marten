@@ -176,14 +176,15 @@ statement could not guarantee that, Marten writes the events of that row one by 
   What that writes depends on whether the row was already there.
 * The key of the row is null, or longer than a `varchar(n)` primary key allows.
 
-For some tables Marten writes every event by its own statement, in the order of the events:
+For some tables Marten keeps to the order of the events. It then only combines events for the same row that
+follow each other directly, and writes everything else by one statement per event:
 
 * The primary key is not a `uuid`, a text or an integer column. For a timestamp, for example, two different
   .NET values can be the same row.
 * The table has a unique index or a foreign key. Combined statements write the rows of a page in another order
   than the events happened in, which such a constraint can notice.
 
-You can also turn the combining off for one projection:
+You can also turn the combining off for one projection, which gives one statement per event:
 
 ```cs
 public class FlatImportProjection: FlatTableProjection
@@ -215,6 +216,7 @@ rebuilding, and logs the reason, when it cannot guarantee that in SQL:
   types and nested members (`x => x.Customer.Id`) are read from the deserialized event only. The same holds
   for the member that the primary key is read from.
 * A column that is incremented or decremented is not an integer or a `numeric` without a scale.
+* The table has a unique index or a foreign key, for the same reason as above.
 * An event type is stored with a binary serializer, is the target of an upcaster, or shares its event type
   name with another event type.
 * An enum is stored differently in the event than in the column (`EnumStorage` of the serializer against

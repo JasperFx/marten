@@ -404,6 +404,85 @@ public class flat_table_batched_writes: OneOffConfigurationsContext
         unique.WhyNotBatched.ShouldBe("the table has a unique index");
         timed.WhyNotBatched.ShouldStartWith("the primary key column is a timestamp");
         _batched.WhyNotBatched.ShouldBeNull();
+
+        // The SQL rebuild writes a range row by row as well
+        var shard = new ShardName("x", ShardName.All, 1);
+        unique.TryBuildSqlRebuild(theStore, shard, out _, out var reason).ShouldBeFalse();
+        reason.ShouldBe("the table has a unique index");
+
+        _batched.TryBuildSqlRebuild(theStore, shard, out _, out reason).ShouldBeTrue(reason);
+    }
+
+    [Fact]
+    public async Task a_table_with_a_unique_index_is_written_in_the_order_of_the_events()
+    {
+        var unique = new LedgerProjection("ledger_ordered");
+        unique.Table.Indexes.Add(new IndexDefinition("ix_ledger_ordered_owner") { Columns = ["owner"], IsUnique = true });
+
+        StoreOptions(opts =>
+        {
+            opts.Projections.Add(unique, ProjectionLifecycle.Inline);
+            opts.Projections.Add(_single, ProjectionLifecycle.Inline);
+        });
+
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+
+        var events = new[]
+        {
+            // Three events for one row that follow each other: one statement
+            eventFor(first, new LedgerOpened("one", 1, 1m, LedgerKind.Cash, Guid.NewGuid(), true)),
+            eventFor(first, new LedgerCredited(2, 2m)),
+            eventFor(first, new LedgerCredited(3, 3m)),
+
+            // Another row in between, so the next event for the first row is on its own
+            eventFor(second, new LedgerOpened("two", 1, 1m, LedgerKind.Cash, Guid.NewGuid(), true)),
+            eventFor(first, new LedgerDebited(1, 1m)),
+            eventFor(second, new LedgerRenamed("renamed")),
+            eventFor(second, new LedgerRenamed("renamed again"))
+        };
+
+        var statements = await statementsFor(unique, events);
+        statements.Count.ShouldBe(4);
+        statements[0].ShouldStartWith("INSERT INTO");
+        statements[1].ShouldBe(nameof(SqlOperation));
+        statements[2].ShouldBe(nameof(SqlOperation));
+        statements[3].ShouldStartWith("UPDATE");
+
+        await statementsFor(_single, events);
+        await Ledgers.ShouldHaveTheSameRowsAsync(SchemaName, "ledger_single", "ledger_ordered");
+    }
+
+    [Theory]
+    [InlineData(81)]
+    [InlineData(82)]
+    public async Task rows_written_in_the_order_of_the_events_are_what_one_statement_per_event_writes(int seed)
+    {
+        var unique = new LedgerProjection("ledger_ordered");
+        unique.Table.Indexes.Add(new IndexDefinition("ix_ledger_ordered_owner") { Columns = ["owner"], IsUnique = true });
+
+        StoreOptions(opts =>
+        {
+            opts.Projections.Add(unique, ProjectionLifecycle.Inline);
+            opts.Projections.Add(_single, ProjectionLifecycle.Inline);
+        });
+
+        var random = new Random(seed);
+        var streams = Enumerable.Range(0, 30).Select(_ => Guid.NewGuid()).ToArray();
+
+        for (var round = 0; round < 6; round++)
+        {
+            await using var session = theStore.LightweightSession();
+            foreach (var stream in streams.Where(_ => random.Next(0, 3) != 0))
+            {
+                session.Events.Append(stream, Ledgers.RandomEvents(random, random.Next(1, 7)).ToArray());
+            }
+
+            await session.SaveChangesAsync();
+        }
+
+        (await Ledgers.ReadRowsAsync(SchemaName, "ledger_single")).ShouldNotBeEmpty();
+        await Ledgers.ShouldHaveTheSameRowsAsync(SchemaName, "ledger_single", "ledger_ordered");
     }
 }
 

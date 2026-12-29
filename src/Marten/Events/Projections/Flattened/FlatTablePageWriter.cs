@@ -153,9 +153,13 @@ internal sealed class FlatTableRowsOperation: IStorageOperation, Weasel.Storage.
 ///         it is stored;</item>
 ///         <item>an event that cannot create the row changes a column before the event that creates it, because
 ///         the result then depends on whether the row was there;</item>
-///         <item><c>Decrement(column)</c> follows such an event, for the same reason;</item>
 ///         <item>the key of the row is null, or longer than its column.</item>
 ///     </list>
+///     <para>
+///         A table with a unique index or a foreign key, or with a key whose values PostgreSQL may compare
+///         differently than .NET does, is written in the order of the events. There, only events for one row that
+///         follow each other directly are combined.
+///     </para>
 /// </remarks>
 internal static class FlatTablePageWriter
 {
@@ -168,6 +172,12 @@ internal static class FlatTablePageWriter
     public static void Write(FlatTableLayout layout, ImHashMap<Type, IEventHandler> handlers,
         IDocumentOperations operations, IReadOnlyList<IEvent> events)
     {
+        if (events.Count >= 2 && layout.WhyNotBatched != null && layout.CombinesConsecutiveEvents)
+        {
+            writeInOrder(layout, handlers, operations, events);
+            return;
+        }
+
         if (layout.WhyNotBatched != null || events.Count < 2)
         {
             writeOneByOne(handlers, operations, events);
@@ -275,6 +285,78 @@ internal static class FlatTablePageWriter
             {
                 handler.Handle(operations, e);
             }
+        }
+    }
+
+    // For a table whose rows have to be written in the order of the events: events for one row that follow each
+    // other are combined into one statement, and nothing else is. No statement moves ahead of another row's.
+    private static void writeInOrder(FlatTableLayout layout, ImHashMap<Type, IEventHandler> handlers,
+        IDocumentOperations operations, IReadOnlyList<IEvent> events)
+    {
+        var scratch = new NpgsqlParameter();
+        Row? run = null;
+        object? runKey = null;
+
+        foreach (var e in events)
+        {
+            if (!handlers.TryFind(e.EventType, out var handler)) continue;
+
+            scratch.Value = null;
+            handler.KeySetter.SetValue(scratch, e);
+            var key = scratch.Value;
+
+            if (key == null || key is DBNull)
+            {
+                flush(layout, operations, run);
+                run = null;
+                handler.Handle(operations, e);
+                continue;
+            }
+
+            // Two keys that are equal here are the same row, whatever the type of the key
+            if (run == null || !Equals(runKey, key))
+            {
+                flush(layout, operations, run);
+                run = new Row(layout.Columns.Length, handler.KeySetter, e);
+                runKey = key;
+            }
+
+            run.Events.Add((handler, e));
+        }
+
+        flush(layout, operations, run);
+    }
+
+    private static void flush(FlatTableLayout layout, IDocumentOperations operations, Row? run)
+    {
+        if (run == null) return;
+
+        if (run.Events.Count > 1)
+        {
+            fold(layout, run);
+        }
+
+        if (run.Events.Count == 1 || run.Irreducible)
+        {
+            foreach (var (handler, e) in run.Events)
+            {
+                handler.Handle(operations, e);
+            }
+
+            return;
+        }
+
+        var rows = new List<Row> { run };
+        if (run.Deleted) writeDeletes(layout, operations, rows);
+        if (run.Shape == null) return;
+
+        if (run.IsUpsert)
+        {
+            writeUpserts(layout, operations, rows);
+        }
+        else
+        {
+            writeUpdates(layout, operations, rows);
         }
     }
 
