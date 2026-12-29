@@ -46,10 +46,11 @@ internal class FetchNaturalKeyInlinePlan<TDoc, TNaturalKey, TId>: FetchNaturalKe
 
     // As FetchInlinedPlan: the commit's own projection moves the aggregate on, so the write-back is advanced to
     // the instance that projection stores
-    protected override void onOwedToCache(DocumentSessionBase session, AggregateCacheKey key, TId streamId)
+    protected override void onOwedToCache(DocumentSessionBase session, AggregateCacheKey key, TId streamId,
+        TDoc fetched)
     {
         FetchInlinedPlan<TDoc, TId>.AdvanceAfterCommit(session, findDocumentStorage(session), key, streamId,
-            IsGlobal);
+            IsGlobal, fetched);
     }
 
     protected override ValueTask<(bool found, TDoc? aggregate)> tryFetchFromIdentityMapAsync(
