@@ -19,6 +19,12 @@ public partial class MartenComplianceFixture
     public override bool SupportsRebuildByIdentity => true;
 
     /// <summary>
+    ///     jasperfx#1570: the same source queues the values of a tag type and loads their events, from the
+    ///     <c>mt_event_tag_*</c> tables or the <c>mt_events.tags</c> hstore column.
+    /// </summary>
+    public override bool SupportsRebuildByIdentityFromTags => true;
+
+    /// <summary>
     ///     Every row of the shard's queues in <c>mt_rebuild_queue</c>, whichever tenant's plan it is in.
     /// </summary>
     public override async Task<long> CountRebuildQueueRowsAsync(ShardName shard, CancellationToken token)

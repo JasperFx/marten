@@ -150,3 +150,9 @@ public class MartenArchivedPartitioningComplianceFixture: MartenComplianceFixtur
 {
     public override bool ArchivedStreamPartitioningAxis => true;
 }
+
+/// <summary>marten#6518: the archived partitions with the tags inline on <c>mt_events</c>.</summary>
+public class MartenHStoreArchivedPartitioningComplianceFixture: MartenArchivedPartitioningComplianceFixture
+{
+    public override ComplianceTagStorage? TagStorageAxis => ComplianceTagStorage.HStore;
+}

@@ -5,7 +5,7 @@ using Weasel.Postgresql.Tables;
 namespace Marten.Events.Schema;
 
 /// <summary>
-/// marten#6212 / jasperfx#1321: the work queue of a rebuild by identity, one row per stream identity still to
+/// marten#6212 / jasperfx#1321: the work queue of a rebuild by identity, one row per identity still to
 /// rebuild, keyed for paging by (shard, tenant, ordinal). The ordinal is the identity's place in the seeded order,
 /// newest latest event first.
 /// </summary>
@@ -17,7 +17,8 @@ namespace Marten.Events.Schema;
 /// </para>
 /// <para>
 /// <c>stream_id</c> is <c>varchar</c> for Guid and string stream identity alike, as Fisher's queue and Marten's own
-/// <c>mt_parked_identities.identity</c> store it, so the table's shape never depends on configuration (#5309). The
+/// <c>mt_parked_identities.identity</c> store it, so the table's shape never depends on configuration (#5309). It
+/// holds the text of whatever the projection's identities are, a stream's id or a DCB tag's value (jasperfx#1570). The
 /// same shape as Polecat's (polecat#1167) and Fisher's (fisher#708).
 /// </para>
 /// </remarks>

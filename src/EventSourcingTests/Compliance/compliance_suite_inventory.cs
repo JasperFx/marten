@@ -27,9 +27,7 @@ public class compliance_suite_inventory
                     + "a rebuild yet: its composite teardown still tears down every member rather than asking "
                     + "CompositeProjection.MembersToTearDownAsync, and its compliance builder does not implement "
                     + "KeepUnchangedMembers(). That is the adoption marten#5247 tracks; "
-                    + "SupportsKeepingUnchangedCompositeMembers stays false until then",
-                [typeof(RebuildByIdentityFromTagCompliance<,,>)] =
-                    "Marten's source has no tag values yet (marten#6518, jasperfx#1570)"
+                    + "SupportsKeepingUnchangedCompositeMembers stays false until then"
             });
     }
 
