@@ -51,6 +51,14 @@ public partial class EventGraph
             await session.Database.EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
         }
 
+        // marten#6006: an inline projection has no shard to start, so its definition is compared here, once per
+        // database in the life of the store. Nothing happens unless the store tracks definitions
+        // (opts.Projections.TrackDefinitions()). Before the appender, so a refused save has drawn no sequence.
+        if (Options.Projections.DefinitionTracking != null)
+        {
+            await _store.DefinitionTracker.BeforeInlineProjectionsAsync(session.Database, token).ConfigureAwait(false);
+        }
+
         await EventAppender.ProcessEventsAsync(this, session, InlineProjections(), token).ConfigureAwait(false);
 
         // #5276: hand any DCB boundary the session captured to the unit of work, but only if this
