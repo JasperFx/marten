@@ -92,13 +92,18 @@ public class culture_invariant_ddl_identifiers
         var options = new StoreOptions();
         var projection = new InvoiceFlatTableProjection();
 
+        // #6521: the function is not created any more. Its name is still worked out, to find the functions an
+        // earlier version left in a database.
         var names = underCulture(culture, () =>
-            ((IProjectionSchemaSource)projection).CreateSchemaObjects(options.EventGraph)
-            .OfType<Function>()
-            .Select(x => x.Identifier.Name)
-            .ToArray());
+            projection.LegacyUpsertFunctions(options.EventGraph)
+                .Select(x => x.Name)
+                .ToArray());
 
         names.ShouldBe(["mt_upsert_invoices_invoiceissued"]);
+
+        ((IProjectionSchemaSource)projection).CreateSchemaObjects(options.EventGraph)
+            .OfType<Function>()
+            .ShouldBeEmpty();
     }
 
     /// <summary>

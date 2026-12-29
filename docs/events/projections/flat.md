@@ -116,10 +116,230 @@ A couple notes on this version of the code:
   column with default values or constraints like the `NotNull()`.
 * In this case, I'm building a database row per event stream. The `FlatTableProjection` can also map to arbitrary
   members of each event type.
-* The `Project<T>(lambda)` configuration makes Marten create a PostgreSQL upsert function for each event type, so
-  as to not be completely dependent upon events being captured in the exact right order.
+* The `Project<T>(lambda)` configuration makes Marten write an upsert statement for each event type, so
+  as to not be completely dependent upon events being captured in the exact right order. See
+  [how the events are written](#how-the-events-are-written).
 
 The `FlatTableProjection` in its first incarnation is not yet able to use event metadata.
+
+### How the events are written <Badge type="tip" text="10.8" /> {#how-the-events-are-written}
+
+A flat table projection writes with plain SQL statements. An event type that maps every column of the table
+other than the primary key creates the row or updates it:
+
+```sql
+INSERT INTO import_history (id, activity_type, customer_id, total_steps, started, status, step_number, records)
+VALUES ($1, $2, $3, $4, $5, 'started', 0, 0)
+ON CONFLICT ON CONSTRAINT pkey_import_history_id
+DO UPDATE SET activity_type = $2, customer_id = $3, total_steps = $4, started = $5,
+    status = 'started', step_number = 0, records = 0
+```
+
+An event type that maps fewer columns only updates a row that exists. See
+[partial-mapping events](#partial-mapping-events-update-only).
+
+Before 10.8, Marten created one PL/pgSQL function per table and event type, named `mt_upsert_{table}_{event type}`,
+and called it for every event. A change to a mapping was therefore a change to the database schema. Since 10.8
+the statement is part of the projection, so a change to a mapping that does not change the table is a code
+change only. See [upgrading](#upgrading-from-the-upsert-functions) for what happens to the functions of an
+existing database.
+
+#### One statement for many events
+
+Marten does not send one statement per event. It takes the events of a unit of work (for an inline projection)
+or of a page of the async daemon, and
+
+1. groups them by the row they write,
+2. combines the changes to one row into one change, and
+3. writes all rows that change in the same way with one statement that carries one row of values each.
+
+Three `ImportProgress` events for the same import in one page become a single change that adds 3 to `step_number`
+and the sum of the three `Records` values to `records`. Two hundred imports that each got an `ImportProgress`
+event in the page are written by one `UPDATE`:
+
+```sql
+UPDATE import_history
+SET step_number = import_history.step_number + mt_v.step_number,
+    records = import_history.records + mt_v.records,
+    status = 'working'
+FROM (VALUES ($1, $2, $3), ($4, $5, $6), ...) AS mt_v (id, step_number, records)
+WHERE import_history.id = mt_v.id
+```
+
+The table holds what one statement per event, in the order of the events, would have written. Where a combined
+statement could not guarantee that, Marten writes the events of that row one by one instead:
+
+* Several values added to a column that is not an integer or a `numeric` without a scale. A sum of
+  floating point values depends on the order of the additions, and a `numeric(12,2)` is rounded each time it
+  is stored.
+* An event that only updates changes a column before the event that creates the row, in the same page.
+  What that writes depends on whether the row was already there.
+* The key of the row is null.
+
+One difference is by design. The values added to an integer column in one page are summed before they are written.
+If the column would go past the limit of its type and come back below it within the page, one statement per
+event fails with an overflow, and the combined statement succeeds.
+
+#### Tables with a unique index or a foreign key {#unique-indexes-and-foreign-keys}
+
+A unique index or a foreign key can notice the order in which rows are written. When one row gives a unique
+value away and another row takes it in the same page, the statements have to run in that order. For such a table
+Marten keeps the events that a constraint can notice in their order:
+
+* events that create or delete a row, and
+* events that change a column of the unique index or the foreign key.
+
+None of these is skipped in favor of a later event, so a value that violates a constraint is refused even when a
+later event in the same page would have replaced it. All other events are combined by row as described above. In
+most projections those are the majority.
+
+Neighbors in that order still share a statement where PostgreSQL gives the same answer: rows that are created
+with one `INSERT`, which writes its rows from first to last, and rows that are deleted. These are always written
+by a statement of their own:
+
+* An event that maps only some of the columns and changes a column of a unique index.
+* Events that create or delete a row in a table with a foreign key to itself.
+
+On a table with a unique index, two kinds of page are slower than they were with the upsert functions before 10.8.
+Each number is from pages of 500 events in our own measurements:
+
+* Every event in the page maps only some of the columns and changes a column of the unique index: about 28% slower.
+* Two event types that both create rows strictly alternate, so that no neighbors can share an `INSERT`: about 11%
+  slower.
+
+Pages that mix these with other events were faster than before.
+
+If a page violates both a unique index and a foreign key, the error can name the other of the two violations than
+one statement per event would have named. The page fails either way.
+
+#### When events are written in their order
+
+* The primary key has a type where two different .NET values can be the same row, such as `citext` or
+  `timestamp(3)`. Marten then only combines events for the same row that follow each other directly. The types
+  that do not have this restriction are `uuid`, `text`, `varchar`, the integer types, `numeric` without a scale,
+  `boolean`, `date`, `timestamp` and `timestamptz`.
+* You turned the combining off for the projection. Every event is then one statement:
+
+```cs
+public class FlatImportProjection: FlatTableProjection
+{
+    public FlatImportProjection(): base("import_history", SchemaNameSource.EventSchema)
+    {
+        // One statement per event, in the order of the events
+        UseBatchedWrites = false;
+
+        // ...
+    }
+}
+```
+
+Writing one statement per event is the slower choice, because PostgreSQL plans every statement again. In our
+measurements a page of 500 events took 40 to 50% longer than with the upsert functions that Marten used before
+10.8. Combining the events made the same page faster than before. Set `Max Auto Prepare` in the
+[connection string](/configuration/storeoptions#prepared-statements-and-max-auto-prepare) if you need this for a busy projection.
+
+#### Rebuilding in SQL <Badge type="tip" text="10.8" /> {#rebuilding-in-sql}
+
+A rebuild of a flat table projection does not have to read the events into your application. Where the
+mappings allow it, the async daemon rebuilds the table with SQL that reads the stored events directly, groups
+them by the row they write, and inserts and updates the rows. It works through the event sequence in ranges
+of 50,000 sequence numbers. Each range is one transaction that also records the progress, so a rebuild that is
+interrupted continues from the last range. A projection that starts for the first time against a store that
+already has events catches up the same way.
+
+The result is the table that applying every event in its order produces. Marten falls back to that way of
+rebuilding, and logs the reason, when it cannot guarantee that in SQL:
+
+* A mapped member is not a `string`, `Guid`, `int`, `long`, `short`, `bool`, `decimal`, `double`, `float`,
+  `DateTimeOffset` or an enum. Other dates and times (`DateTime`, `DateOnly`, `TimeSpan`), registered value
+  types and nested members (`x => x.Customer.Id`) are read from the deserialized event only. The same holds
+  for the member that the primary key is read from.
+* A column that is incremented or decremented is not an integer or a `numeric` without a scale.
+* The table has a unique index or a foreign key, because the rebuild writes the rows of a range in another order
+  than the events happened in.
+* An event type is stored with a binary serializer, is the target of an upcaster, or shares its event type
+  name with another event type.
+* An enum is stored differently in the event than in the column (`EnumStorage` of the serializer against
+  `DuplicatedFieldEnumStorage`).
+
+Before the first range, Marten reads a sample of the events both ways, in SQL and deserialized, and compares
+what the projection would write. A serializer that stores a member under another name or in another form shows
+there, and the rebuild then applies the events instead. That is logged as a warning.
+
+If a range fails, for example on an event whose stored value cannot be read, the rebuild stops there with the
+error, as a rebuild does. The progress stays at the last range that was written. From then on the same
+process rebuilds and catches up that projection by applying the events, where the
+[error handling](/events/async-daemon/errors#error-handling) of the daemon decides whether such an event is
+skipped.
+
+One difference is known. A member that an older event does not have reads as the default of its .NET type
+(`null`, `0`, `false`), as it does when the event is deserialized. If an event class initializes such a member to
+something else, as in `public string Status { get; init; } = "new";`, the deserialized event has that value and
+the SQL rebuild does not see it. Turn the SQL rebuild off for such a projection:
+
+```cs
+public class FlatImportProjection: FlatTableProjection
+{
+    public FlatImportProjection(): base("import_history", SchemaNameSource.EventSchema)
+    {
+        // Always rebuild by applying the events
+        UseSqlRebuild = false;
+
+        // ...
+    }
+}
+```
+
+The SQL rebuild is used for a flat table projection that is registered by itself. A flat table projection
+inside a composite projection is rebuilt with the composite.
+
+#### Rebuilding with several tenants <Badge type="tip" text="10.8" /> {#rebuilding-with-several-tenants}
+
+A flat table has no tenant column, so the rows of all tenants of a database are in one table and cannot be told
+apart. With conjoined tenancy, and with `UseTenantPartitionedEvents`, a rebuild is therefore for the whole store:
+
+```cs
+using var daemon = await store.BuildProjectionDaemonAsync();
+
+// Empties the table, then replays the events of every tenant
+await daemon.RebuildProjectionAsync("import_history", cancellationToken);
+```
+
+A rebuild of one tenant, `RebuildProjectionAsync("import_history", "tenant1", cancellationToken)`, is refused with a
+`NotSupportedException`, and nothing is changed. The same holds for a composite projection with a flat table in it.
+Before 10.8, both rebuilds failed under `UseTenantPartitionedEvents` with the error `column "tenant_id" does not
+exist`.
+
+#### Upgrading from the upsert functions <Badge type="tip" text="10.8" /> {#upgrading-from-the-upsert-functions}
+
+Nothing has to be done when you upgrade. Marten no longer creates the `mt_upsert_{table}_{event type}`
+functions and no longer calls them. The functions that an earlier version created stay in the database. They
+are not part of Marten's schema model any more, so `ApplyAllConfiguredChangesToDatabaseAsync()` leaves them
+alone and `AssertDatabaseMatchesConfigurationAsync()` does not report them as a difference. A migration never
+drops them.
+
+The left-over functions do no harm. To remove them, ask for it once every node that writes to the database runs
+10.8 or later, because an older node still calls them:
+
+```cs
+// The functions that were dropped, in every database of the store
+var dropped = await store.Advanced.DropUnusedFlatTableFunctionsAsync(cancellationToken);
+```
+
+This looks for the functions of the flat table projections that are registered now, by their exact names, and drops
+the ones that wrote to that projection's table. It never drops the upsert function that Marten 8 and earlier created
+for a document, even when that has the same name. You can call it again at any time. Marten never does this by itself.
+
+The function of a projection or an event type that you no longer have is not found that way. Drop it yourself, by
+its name. The functions are named after the table and each of its event types, in lower case. Do not drop by the
+pattern `mt_upsert_%` in a database that an application on Marten 8 or earlier still uses, because the documents of
+those versions have functions named `mt_upsert_{document}`:
+
+```sql
+DROP FUNCTION IF EXISTS mt_upsert_import_history_importstarted;
+DROP FUNCTION IF EXISTS mt_upsert_import_history_importprogress;
+DROP FUNCTION IF EXISTS mt_upsert_import_history_importfinished;
+```
 
 ::: info Errors in the async daemon
 By default in Marten 10, an async aggregation projection [parks a failing identity](/events/async-daemon/errors#parking-a-failing-identity)
@@ -207,19 +427,14 @@ NpgsqlDbType 'Integer'`, and mapping a registered value-type property threw
 [#4291](https://github.com/JasperFx/marten/issues/4291).
 :::
 
-### Partial-Mapping Events (Update-Only) <Badge type="tip" text="8.x" />
+### Partial-Mapping Events (Update-Only) <Badge type="tip" text="8.x" /> {#partial-mapping-events-update-only}
 
 When an event mapped into a `FlatTableProjection` does not populate every non-primary-key
-column on the target table, Marten generates an **UPDATE-only** function for that event:
+column on the target table, Marten writes that event with an **UPDATE-only** statement:
 
 ```sql
 -- For an event that maps only the `field` column:
-CREATE FUNCTION mt_upsert_proj_eventb(p_id uuid, p_field text) RETURNS void
-LANGUAGE plpgsql AS $function$
-BEGIN
-  UPDATE proj SET field = p_field WHERE id = p_id;
-END;
-$function$;
+UPDATE proj SET field = $2 WHERE id = $1
 ```
 
 Events that map **every** non-PK column still use the original `INSERT … ON CONFLICT DO UPDATE`
@@ -239,10 +454,9 @@ UPDATE-only behavior resolves this.
 
 ### Two event types with the same name <Badge type="tip" text="10.8" />
 
-Each event type writes through a function named after the table and the event type's simple name,
-`mt_upsert_{table}_{event type}`. Two event types with the same simple name from different namespaces would share
-one function, and both would be written with whichever mapping was created last. A `FlatTableProjection` that
-projects two such event types onto one table is now refused when it is registered, with an
+Two event types with the same simple name from different namespaces are stored under one event type name. Before
+10.8 they also shared one upsert function, and both were written with whichever mapping was created last. A
+`FlatTableProjection` that projects two such event types onto one table is refused when it is registered, with an
 `InvalidProjectionException` that names both types. Project only one of them, or rename one.
 
 ::: tip

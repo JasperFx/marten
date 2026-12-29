@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -6,27 +7,27 @@ using System.Reflection;
 using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using JasperFx.Events;
-using Marten.Internal.Operations;
-using Weasel.Core;
-using Weasel.Postgresql;
+using Marten.Linq.Parsing;
+using Marten.Util;
 using Weasel.Postgresql.Tables;
+using Weasel.Storage.Flattened;
 
 namespace Marten.Events.Projections.Flattened;
 
 public class StatementMap<T>: IEventHandler
 {
+    // #6521: the column mappings are Weasel's, shared with Polecat and Fisher. _ops holds the same mappings in the
+    // terms the page writer and the SQL rebuild combine, one for one with _columnMaps.
     private readonly List<IColumnMap> _columnMaps = new();
+    private readonly List<FlatTableColumnOp> _ops = new();
     private readonly FlatTableProjection _parent;
     private readonly MemberInfo[] _pkMembers;
-    private DbObjectName _functionIdentifier;
 
     // Setters are realized in Compile() so they can read StoreOptions
     // (DuplicatedFieldEnumStorage and registered value types) off the EventGraph.
-    // The pending list captures only the member arrays declared via Map / Increment /
-    // Decrement; the leading PK setter is added in Compile.
-    private readonly List<MemberInfo[]> _pendingMemberSetters = new();
     private IParameterSetter<IEvent>[] _setters = Array.Empty<IParameterSetter<IEvent>>();
-    private string _sql;
+    private FlatTableStatement? _statement;
+    private FlatTableEventKind _kind = FlatTableEventKind.Update;
     private readonly bool _streamIdentified;
 
     public StatementMap(FlatTableProjection parent, MemberInfo[] pkMembers)
@@ -39,30 +40,32 @@ public class StatementMap<T>: IEventHandler
 
     Type IEventHandler.EventType => typeof(T);
 
-    bool IEventHandler.AssertValid(EventGraph events, out string? message)
-    {
-        message = null;
-        return true;
-    }
+    FlatTableEventKind IEventHandler.Kind => _kind;
 
-    IEnumerable<ISchemaObject> IEventHandler.BuildObjects(EventGraph events, Table table)
-    {
-        createFunctionName(table);
+    IParameterSetter<IEvent> IEventHandler.KeySetter => _setters[0];
 
-        yield return new FlatTableUpsertFunction(_functionIdentifier, table, _columnMaps);
-    }
+    MemberInfo[] IEventHandler.KeyMembers => _pkMembers;
+
+    IReadOnlyList<FlatTableColumnOp> IEventHandler.Ops => _ops;
+
+    internal bool HasMappings => _columnMaps.Count != 0;
+
+    /// <summary>
+    ///     The statement for one event of this type, for diagnostics and tests. Null until the projection is compiled.
+    /// </summary>
+    internal string? Sql => _statement?.Preview();
 
     public void Compile(EventGraph events, Table table)
     {
         var storeOptions = events.Options;
-        var setters = new List<IParameterSetter<IEvent>>(_pendingMemberSetters.Count + 1);
+        var setters = new List<IParameterSetter<IEvent>>(_ops.Count + 1);
 
         // Primary-key setter is always at column index 0.
         if (_streamIdentified)
         {
             var setter = events.StreamIdentity == StreamIdentity.AsGuid
                 ? (IParameterSetter<IEvent>)new ParameterSetter<IEvent, Guid>(e => e.StreamId)
-                : new ParameterSetter<IEvent, string>(e => e.StreamKey);
+                : new ParameterSetter<IEvent, string>(e => e.StreamKey!);
             setters.Add(setter);
         }
         else
@@ -70,37 +73,74 @@ public class StatementMap<T>: IEventHandler
             setters.Add(FlatTableProjection.BuildPrimaryKeySetter<T>(_pkMembers, storeOptions));
         }
 
-        foreach (var members in _pendingMemberSetters)
+        // The mappings that read from the event take the parameters after the key, in the order they were declared.
+        // That is the order Weasel's statement builder numbers them in.
+        foreach (var op in _ops)
         {
-            setters.Add(FlatTableProjection.BuildSetterForMembers<T>(members, storeOptions));
+            if (op.Members.Length == 0) continue;
+
+            op.Setter = FlatTableProjection.BuildSetterForMembers<T>(op.Members, storeOptions);
+            setters.Add(op.Setter);
         }
 
         _setters = setters.ToArray();
 
-        createFunctionName(table);
-        var parameters = _setters.Select(_ => "?").Join(", ");
-        _sql = $"select {_functionIdentifier}({parameters})";
+        // A table without exactly one primary key column, or an event type without mappings, is refused when the
+        // projection is validated. There is no statement to build for either.
+        if (table.PrimaryKeyColumns.Count != 1 || _columnMaps.Count == 0)
+        {
+            _statement = null;
+            return;
+        }
+
+        var upsert = FlatTableStatementBuilder.Upsert(PostgresqlFlatTableDialect.Instance, table, typeof(T),
+            _columnMaps);
+
+        _statement = FlatTableStatement.Parse(upsert.Sql);
+        _kind = PostgresqlFlatTableDialect.IsPartialMapping(
+            new FlatTableUpsertRequest(table, typeof(T), table.PrimaryKeyColumns[0], _columnMaps))
+            ? FlatTableEventKind.Update
+            : FlatTableEventKind.Upsert;
     }
 
     public void Handle(IDocumentOperations operations, IEvent e)
     {
-        var op = new SqlOperation(_sql, e, _setters);
-        operations.QueueOperation(op);
+        if (_statement == null)
+        {
+            throw new InvalidOperationException(
+                $"The flat table mapping of {typeof(T).FullNameInCode()} onto {_parent.Table.Identifier} has not been compiled");
+        }
+
+        operations.QueueOperation(new SqlOperation(_statement, e, _setters));
     }
 
-    private void createFunctionName(Table table)
-    {
-        _functionIdentifier = new PostgresqlObjectName(table.Identifier.Schema, functionNameFor(table));
-    }
-
-    // #6468: built from the simple name of the event type, so two event types with one simple name would share a
-    // function. FlatTableProjection refuses that pair when it is validated; changing the names would move every
-    // existing database's functions.
+    // #6468: built from the simple name of the event type, so two event types with one simple name shared a
+    // function. Nothing is written through the function since #6521. The name is kept so that the functions an
+    // older version created can be found and dropped.
     private static string functionNameFor(Table table) =>
         $"mt_upsert_{table.Identifier.Name.ToLowerInvariant()}_{typeof(T).NameInCode().ToLowerInvariant().Sanitize()}";
 
     string? IEventHandler.UpsertFunctionName(Table table) => functionNameFor(table);
 
+    private Table.ColumnExpression add<TColumn>(IColumnMap map, FlatTableColumnOp op)
+    {
+        _columnMaps.Add(map);
+        _ops.Add(op);
+
+        var table = _parent.Table;
+        var column = table.ColumnFor(map.ColumnName);
+
+        return column == null
+            ? table.AddColumn<TColumn>(map.ColumnName)
+            : new Table.ColumnExpression(table, column);
+    }
+
+    // Marten's own rule for the name, which is not Weasel's: each member in snake case as System.Text.Json writes
+    // it, joined by an underscore. Changing it would move an existing projection's data to another column.
+    private static string columnNameFor(MemberInfo[] members, string? columnName)
+    {
+        return columnName ?? members.Select(x => x.Name.ToSnakeCase()).Join("_");
+    }
 
     /// <summary>
     ///     Map a single value in the event data to a column in the table
@@ -111,12 +151,11 @@ public class StatementMap<T>: IEventHandler
     /// <returns></returns>
     public Table.ColumnExpression Map<TValue>(Expression<Func<T, TValue>> members, string? columnName = null)
     {
-        var map = new MemberMap<T, TValue>(members, columnName, ColumnMapType.Value);
-        _columnMaps.Add(map);
+        var path = MemberFinder.Determine(members);
+        var name = columnNameFor(path, columnName);
 
-        _pendingMemberSetters.Add(map.Members);
-
-        return map.ResolveColumn(_parent.Table);
+        return add<TValue>(new MemberMap(name, typeof(TValue)),
+            new FlatTableColumnOp(name, true) { Members = path });
     }
 
 
@@ -129,12 +168,11 @@ public class StatementMap<T>: IEventHandler
     /// <returns></returns>
     public Table.ColumnExpression Increment<TValue>(Expression<Func<T, TValue>> members, string? columnName = null)
     {
-        var map = new MemberMap<T, TValue>(members, columnName, ColumnMapType.Increment);
-        _columnMaps.Add(map);
+        var path = MemberFinder.Determine(members);
+        var name = columnNameFor(path, columnName);
 
-        _pendingMemberSetters.Add(map.Members);
-
-        return map.ResolveColumn(_parent.Table);
+        return add<TValue>(new IncrementMemberMap(name, typeof(TValue)),
+            new FlatTableColumnOp(name, false) { Members = path });
     }
 
     /// <summary>
@@ -144,10 +182,9 @@ public class StatementMap<T>: IEventHandler
     /// <returns></returns>
     public Table.ColumnExpression Increment(string columnName)
     {
-        var map = new IncrementMap(columnName);
-        _columnMaps.Add(map);
-
-        return map.ResolveColumn(_parent.Table);
+        // The creating event counts: after one event the column reads 1, not 0 (#5341)
+        return add<int>(new IncrementMap(columnName),
+            new FlatTableColumnOp(columnName, false) { Literal = "1", InsertLiteral = "1" });
     }
 
     /// <summary>
@@ -157,13 +194,11 @@ public class StatementMap<T>: IEventHandler
     /// <returns></returns>
     public Table.ColumnExpression Decrement<TValue>(Expression<Func<T, TValue>> members, string? columnName = null)
     {
-        var map = new MemberMap<T, TValue>(members, columnName, ColumnMapType.Decrement);
-        _columnMaps.Add(map);
+        var path = MemberFinder.Determine(members);
+        var name = columnNameFor(path, columnName);
 
-        _pendingMemberSetters.Add(map.Members);
-
-
-        return map.ResolveColumn(_parent.Table);
+        return add<TValue>(new DecrementMemberMap(name, typeof(TValue)),
+            new FlatTableColumnOp(name, false) { Members = path, Subtract = true });
     }
 
     /// <summary>
@@ -173,10 +208,8 @@ public class StatementMap<T>: IEventHandler
     /// <returns></returns>
     public Table.ColumnExpression Decrement(string columnName)
     {
-        var map = new DecrementMap(columnName);
-        _columnMaps.Add(map);
-
-        return map.ResolveColumn(_parent.Table);
+        return add<int>(new DecrementMap(columnName),
+            new FlatTableColumnOp(columnName, false) { Literal = "1", Subtract = true, InsertLiteral = "0" });
     }
 
     /// <summary>
@@ -187,10 +220,8 @@ public class StatementMap<T>: IEventHandler
     /// <returns></returns>
     public Table.ColumnExpression SetValue(string columnName, string value)
     {
-        var map = new SetStringValueMap(columnName, value);
-        _columnMaps.Add(map);
-
-        return map.ResolveColumn(_parent.Table);
+        return add<string>(new SetStringValueMap(columnName, value),
+            new FlatTableColumnOp(columnName, true) { Literal = FlatTableSql.Literal(value) });
     }
 
     /// <summary>
@@ -201,9 +232,10 @@ public class StatementMap<T>: IEventHandler
     /// <returns></returns>
     public Table.ColumnExpression SetValue(string columnName, int value)
     {
-        var map = new SetIntValueMap(columnName, value);
-        _columnMaps.Add(map);
-
-        return map.ResolveColumn(_parent.Table);
+        return add<int>(new SetIntValueMap(columnName, value),
+            new FlatTableColumnOp(columnName, true)
+            {
+                Literal = value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            });
     }
 }

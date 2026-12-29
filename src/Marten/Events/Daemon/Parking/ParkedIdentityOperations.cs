@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
+using JasperFx.Events.Tags;
 using Marten.Events.Schema;
 using Marten.Internal;
 using Marten.Internal.Operations;
@@ -200,6 +201,13 @@ internal class AppendSliceIndexOperation: IStorageOperation, NoDataReturnedCall
         {
             builder.AppendParameter(entries.Select(x => (long)x.Identity).ToArray(),
                 NpgsqlDbType.Array | NpgsqlDbType.Bigint);
+        }
+        else if (type == typeof(DateOnly))
+        {
+            // As the text of the day, like a date tag (#6488): Npgsql would write the last day as infinity
+            builder.AppendParameter(entries.Select(x => TagValueCodec.Format(x.Identity)).ToArray(),
+                NpgsqlDbType.Array | NpgsqlDbType.Text);
+            builder.Append("::date[]");
         }
         else
         {

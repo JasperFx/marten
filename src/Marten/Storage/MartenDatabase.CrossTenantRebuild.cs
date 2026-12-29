@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events.Daemon;
+using Marten.Events.Daemon;
 using Marten.Schema;
 using Npgsql;
 using Weasel.Postgresql;
@@ -42,7 +43,16 @@ public partial class MartenDatabase : ICrossTenantRebuildSource
     {
         try
         {
-            return await FetchManagedTenantIdsAsync(token).ConfigureAwait(false);
+            var tenantIds = await FetchManagedTenantIdsAsync(token).ConfigureAwait(false);
+
+            // #6521: a store-wide rebuild asks this before it touches the first tenant, which is when a flat table
+            // is emptied. Null for everyone else who asks.
+            if (StoreWideRebuild.Current is { } rebuild)
+            {
+                await rebuild.TeardownAsync(this, projectionName, tenantIds, token).ConfigureAwait(false);
+            }
+
+            return tenantIds;
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UndefinedTable)
         {

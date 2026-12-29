@@ -274,8 +274,8 @@ internal sealed class IdentityRebuildEventLoader
                 // event partitioning a sequence is only unique within its tenant, so the slice's tenant it is.
                 builder.Append($" and d.seq_id in (select i.seq_id from {schemaName}.{spec.SliceIndexTable} as i where i.tenant_id = ");
                 builder.AppendParameter(spec.TenantId!, NpgsqlDbType.Varchar);
-                builder.Append(" and i.identity = ");
-                appendIdentityValue(builder, spec.IdentityValue!);
+                builder.Append(" and ");
+                appendIdentityEquals(builder, "i.identity", spec.IdentityValue!);
                 builder.Append(')');
 
                 if (events.UseTenantPartitionedEvents)
@@ -328,17 +328,7 @@ internal sealed class IdentityRebuildEventLoader
 
         builder.Append(
             $" and d.seq_id in (select t.seq_id from {EventTagTable.QualifiedNameFor(events.DatabaseSchemaName, registration)} as t where ");
-        if (spec.IdentityValue is DateOnly)
-        {
-            // #6488: bound as the day, which no appendIdentityValue parameter type is
-            DcbTagValueSql.AppendEquals(builder, "t.value", spec.IdentityValue);
-        }
-        else
-        {
-            builder.Append("t.value = ");
-            appendIdentityValue(builder, spec.IdentityValue!);
-        }
-
+        appendIdentityEquals(builder, "t.value", spec.IdentityValue!);
 
         if (conjoined && spec.TenantId != null)
         {
@@ -347,6 +337,20 @@ internal sealed class IdentityRebuildEventLoader
         }
 
         builder.Append(')');
+    }
+
+    private static void appendIdentityEquals(CommandBuilder builder, string column, object value)
+    {
+        if (value is DateOnly)
+        {
+            // #6488: bound as the text of the day and cast, as it is written
+            DcbTagValueSql.AppendEquals(builder, column, value);
+            return;
+        }
+
+        builder.Append(column);
+        builder.Append(" = ");
+        appendIdentityValue(builder, value);
     }
 
     private static void appendIdentityValue(CommandBuilder builder, object value)
