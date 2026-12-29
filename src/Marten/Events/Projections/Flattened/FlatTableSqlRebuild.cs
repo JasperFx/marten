@@ -377,7 +377,7 @@ internal sealed class FlatTableSqlRebuild
         var schema = events.DatabaseSchemaName;
         rebuild.ProbeSql = probes.Count == 0
             ? string.Empty
-            : $"select d.seq_id, {probes.Join(", ")} from {schema}.mt_events as d where d.seq_id = ANY($1) order by d.seq_id";
+            : $"select d.seq_id, {probes.Join(", ")} from {schema}.mt_events as d where d.seq_id = ANY($1){tenantFilter(events, shardName)} order by d.seq_id";
 
         var source = sourceSql(store, shardName, filters, keySql, columns, aliases);
 
@@ -493,20 +493,20 @@ internal sealed class FlatTableSqlRebuild
 
         var parts = new List<object> { select.ToString(), TheFloor, " AND d.seq_id <= ", TheCeiling };
 
-        var where = new StringBuilder();
-
-        // As the daemon's event loader does for a shard of one tenant (#4596)
-        if (shardName.TenantId != null && events.UseTenantPartitionedEvents)
-        {
-            where.Append($" AND d.tenant_id = {FlatTableSql.Literal(shardName.TenantId)}");
-        }
-
-        where.Append($" AND d.type IN ({aliases.Join(", ")})");
-        parts.Add(where.ToString());
+        parts.Add($"{tenantFilter(events, shardName)} AND d.type IN ({aliases.Join(", ")})");
         parts.Add(TheFilters);
         parts.Add(")");
 
         return parts;
+    }
+
+    // As the daemon's event loader does for a shard of one tenant (#4596). Every tenant numbers its events from 1
+    // there, so a sequence alone does not name an event.
+    private static string tenantFilter(EventGraph events, ShardName shardName)
+    {
+        return shardName.TenantId != null && events.UseTenantPartitionedEvents
+            ? $" AND d.tenant_id = {FlatTableSql.Literal(shardName.TenantId)}"
+            : string.Empty;
     }
 
     private static string adds(ColumnPlan plan, int i, string after)

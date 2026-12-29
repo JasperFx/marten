@@ -22,6 +22,7 @@ using Marten.Events.Daemon;
 using Marten.Events.Daemon.Internals;
 using Marten.Events.Daemon.Progress;
 using Marten.Events.Projections;
+using Marten.Events.Projections.Flattened;
 using Marten.Events.Schema;
 using Marten.Exceptions;
 using Marten.Internal;
@@ -436,6 +437,30 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             throw new ArgumentOutOfRangeException(nameof(subscriptionName));
         }
 
+        // #6521: the rows of a flat table have no tenant. A store-wide rebuild has emptied the table already when
+        // it gets here with its first tenant. The daemon refuses a rebuild of one tenant, and so does the store for
+        // whoever asks it directly.
+        if (StoreWideRebuild.Current?.HasTornDown(source.Name) != true &&
+            RefusalForOneTenant(source.Name, tenantId) is { } refusal)
+        {
+            throw refusal;
+        }
+
+        queueTeardownForTenant(source, session, tenantId);
+
+        // Note: DeadLetterEvent intentionally NOT wiped here. The store-global
+        // teardown wipes them blanket-style, but jasperfx#407 Phase 2b's
+        // per-tenant rebuild is single-tenant-scoped — the dead-letter table is
+        // store-global and doesn't have a `tenant_id` column to scope on. Stale
+        // entries from a previous failed apply will re-fire (or not) on the
+        // rebuild and self-correct.
+
+        await session.SaveChangesAsync(token).ConfigureAwait(false);
+    }
+
+    private void queueTeardownForTenant(IProjectionSource<IDocumentOperations, IQuerySession> source,
+        IDocumentSession session, string tenantId)
+    {
         // Tenant-scoped doc teardown — same set of leaves the store-global
         // TeardownExistingProjectionStateAsync visits, but DELETE WHERE tenant_id
         // = $tenant instead of TRUNCATE.
@@ -483,15 +508,6 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
                     tenantId);
             }
         }
-
-        // Note: DeadLetterEvent intentionally NOT wiped here. The store-global
-        // teardown wipes them blanket-style, but jasperfx#407 Phase 2b's
-        // per-tenant rebuild is single-tenant-scoped — the dead-letter table is
-        // store-global and doesn't have a `tenant_id` column to scope on. Stale
-        // entries from a previous failed apply will re-fire (or not) on the
-        // rebuild and self-correct.
-
-        await session.SaveChangesAsync(token).ConfigureAwait(false);
     }
 
     // marten#6003: the slice index table of a registered projection version that keeps one, or null
@@ -535,6 +551,9 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
     private void teardownProjectionStorageForTenant(IProjectionSource<IDocumentOperations, IQuerySession> source,
         IDocumentSession session, string tenantId)
     {
+        // #6521: only reached in a store-wide rebuild, which empties a flat table for every tenant at once
+        if (source is FlatTableProjection) return;
+
         if (source.Options.TeardownDataOnRebuild)
         {
             source.Options.TeardownForTenant(session, tenantId, Options);
@@ -543,6 +562,9 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
     private void teardownProjectionStorage(IProjectionSource<IDocumentOperations, IQuerySession> source, IDocumentSession session)
     {
+        // #6521: the table of a flat table inside a composite is known once the projection is compiled
+        if (source is FlatTableProjection flatTable) flatTable.EnsureCompiled(Events);
+
         if (source.Options.TeardownDataOnRebuild)
         {
             source.Options.Teardown(session, Options);

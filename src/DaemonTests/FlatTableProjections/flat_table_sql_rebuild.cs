@@ -11,6 +11,7 @@ using Marten.Events;
 using Marten.Events.Projections.Flattened;
 using Marten.Storage;
 using Marten.Testing.Harness;
+using Npgsql;
 using Shouldly;
 using Xunit;
 
@@ -144,6 +145,62 @@ public class flat_table_sql_rebuild: OneOffConfigurationsContext
 
         (await Ledgers.ReadRowsAsync(SchemaName, "ledger_events")).ShouldNotBeEmpty();
         await Ledgers.ShouldHaveTheSameRowsAsync(SchemaName, "ledger_events", "ledger_sql");
+    }
+
+    [Fact]
+    public async Task a_rebuild_of_a_composite_empties_the_flat_table_in_it()
+    {
+        var member = new LedgerProjection("ledger_member");
+        StoreOptions(opts =>
+        {
+            opts.Projections.Add(_events, ProjectionLifecycle.Async);
+            opts.Projections.CompositeProjectionFor("ledgers", x => x.Add(member));
+        });
+
+        await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+
+        // Marten does not create the table of a member of a composite
+        await using (var conn = new NpgsqlConnection(ConnectionSource.ConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var create = conn.CreateCommand();
+            create.CommandText =
+                $"create table {SchemaName}.ledger_member (like {SchemaName}.ledger_events); alter table {SchemaName}.ledger_member add constraint pkey_ledger_member_id primary key (id)";
+            await create.ExecuteNonQueryAsync();
+        }
+
+        await appendRandomEvents(27);
+
+        using var daemon = await theStore.BuildProjectionDaemonAsync();
+        await daemon.RebuildProjectionAsync("ledger_events", TestContext.Current.CancellationToken);
+
+        for (var i = 0; i < 2; i++)
+        {
+            await daemon.RebuildProjectionAsync("ledgers", TestContext.Current.CancellationToken);
+            await Ledgers.ShouldHaveTheSameRowsAsync(SchemaName, "ledger_events", "ledger_member");
+        }
+    }
+
+    [Fact]
+    public async Task with_conjoined_tenancy_a_rebuild_of_one_tenant_is_refused()
+    {
+        twoLedgers(opts => opts.Events.TenancyStyle = TenancyStyle.Conjoined);
+        await appendRandomEvents(26, "blue", "green");
+        await rebuildBoth();
+
+        var before = await Ledgers.ReadRowsAsync(SchemaName, "ledger_sql");
+        before.ShouldNotBeEmpty();
+
+        using var daemon = await theStore.BuildProjectionDaemonAsync();
+        foreach (var projection in new[] { "ledger_sql", "ledger_events" })
+        {
+            var ex = await Should.ThrowAsync<NotSupportedException>(() =>
+                daemon.RebuildProjectionAsync(projection, "blue", TestContext.Current.CancellationToken));
+
+            ex.Message.ShouldContain("Rebuild the projection store-wide");
+        }
+
+        (await Ledgers.ReadRowsAsync(SchemaName, "ledger_sql")).ShouldBe(before);
     }
 
     [Fact]

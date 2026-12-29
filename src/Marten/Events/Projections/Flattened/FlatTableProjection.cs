@@ -175,6 +175,9 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
             if (_compiled) return;
 
             moveToSchema(events);
+
+            // Nothing lists the schema objects of a member of a composite, and a rebuild has to empty its table too
+            emptyTableOnTeardown();
             compileHandlers(events);
         }
     }
@@ -346,6 +349,13 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
     private void readSchema(EventGraph events)
     {
         moveToSchema(events);
+        emptyTableOnTeardown();
+    }
+
+    private void emptyTableOnTeardown()
+    {
+        var table = Table.Identifier.QualifiedName;
+        if (Options.CleanUps.OfType<DeleteTableData>().Any(x => x.TableIdentifier == table)) return;
 
         Options.DeleteDataInTableOnTeardown(Table.Identifier);
     }

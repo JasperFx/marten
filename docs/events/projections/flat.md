@@ -280,6 +280,23 @@ public class FlatImportProjection: FlatTableProjection
 The SQL rebuild is used for a flat table projection that is registered by itself. A flat table projection
 inside a composite projection is rebuilt with the composite.
 
+#### Rebuilding with several tenants <Badge type="tip" text="10.8" /> {#rebuilding-with-several-tenants}
+
+A flat table has no tenant column, so the rows of all tenants of a database are in one table and cannot be told
+apart. With conjoined tenancy, and with `UseTenantPartitionedEvents`, a rebuild is therefore for the whole store:
+
+```cs
+using var daemon = await store.BuildProjectionDaemonAsync();
+
+// Empties the table, then replays the events of every tenant
+await daemon.RebuildProjectionAsync("import_history", cancellationToken);
+```
+
+A rebuild of one tenant, `RebuildProjectionAsync("import_history", "tenant1", cancellationToken)`, is refused with a
+`NotSupportedException`, and nothing is changed. The same holds for a composite projection with a flat table in it.
+Before 10.8, both rebuilds failed under `UseTenantPartitionedEvents` with the error `column "tenant_id" does not
+exist`.
+
 #### Upgrading from the upsert functions <Badge type="tip" text="10.8" /> {#upgrading-from-the-upsert-functions}
 
 Nothing has to be done when you upgrade. Marten no longer creates the `mt_upsert_{table}_{event type}`
