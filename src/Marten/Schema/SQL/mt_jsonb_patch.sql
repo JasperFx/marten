@@ -54,7 +54,9 @@ BEGIN
                         retval = {databaseSchema}.mt_jsonb_remove_first(retval, patch_path, (patch->'value')::jsonb);
                     END IF;
                 ELSE
-                    retval = {databaseSchema}.mt_jsonb_remove(retval, patch_path, COALESCE(patch_expression, (patch->'value')::jsonb));
+                    -- mt_jsonb_remove takes an array as the list of elements to remove, so a single element goes in
+                    -- as a list of one. It can be an array itself
+                    retval = {databaseSchema}.mt_jsonb_remove(retval, patch_path, COALESCE(patch_expression, jsonb_build_array((patch->'value')::jsonb)));
                 END IF;
             WHEN 'remove_key' THEN
                 retval = {databaseSchema}.mt_jsonb_remove_key(retval, patch_path, (patch->>'key'));

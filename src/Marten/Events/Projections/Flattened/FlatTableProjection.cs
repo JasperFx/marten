@@ -304,11 +304,16 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
             ? Array.Empty<MemberInfo>()
             : MemberFinder.Determine(tablePrimaryKeySource);
 
-        var map = new StatementMap<T>(this, members);
+        var map = new StatementMap<T>(this, members, computedKeyFrom(tablePrimaryKeySource));
 
         configure(map);
 
         _handlers = _handlers.AddOrUpdate(typeof(T), map);
+    }
+
+    private static LambdaExpression? computedKeyFrom(LambdaExpression? tablePrimaryKeySource)
+    {
+        return tablePrimaryKeySource == null ? null : ComputedValue.From(tablePrimaryKeySource);
     }
 
     private static void assertReceivedEventType<T>()
@@ -343,7 +348,7 @@ public partial class FlatTableProjection: ProjectionBase, IProjectionSource<IDoc
             ? Array.Empty<MemberInfo>()
             : MemberFinder.Determine(tablePrimaryKeySource);
 
-        _handlers = _handlers.AddOrUpdate(typeof(T), new EventDeleter<T>(members, Table));
+        _handlers = _handlers.AddOrUpdate(typeof(T), new EventDeleter<T>(members, Table, computedKeyFrom(tablePrimaryKeySource)));
     }
 
     private void readSchema(EventGraph events)

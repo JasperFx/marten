@@ -266,6 +266,12 @@ internal sealed class FlatTableSqlRebuild
 
             // The row's key
             string key;
+            if (handler.ComputedKey != null)
+            {
+                reason = $"the primary key is computed from {name} ({handler.ComputedKey})";
+                return false;
+            }
+
             if (handler.KeyMembers.Length == 0)
             {
                 key = "d.stream_id";
@@ -307,6 +313,12 @@ internal sealed class FlatTableSqlRebuild
 
                 var column = layout.Columns[op.ColumnIndex];
                 var plan = columns[op.ColumnIndex];
+
+                if (op.Computed != null)
+                {
+                    reason = $"the column {op.ColumnName} is computed from {name} ({op.Computed})";
+                    return false;
+                }
 
                 string value;
                 var valueType = string.Empty;
