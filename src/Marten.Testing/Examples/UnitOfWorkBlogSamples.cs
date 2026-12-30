@@ -39,8 +39,9 @@ public class UnitOfWorkBlogSamples: IntegrationContext
         await session.SaveChangesAsync();
 
         // All of this was done in one batched command
-        // in the same transaction
-        logger.Commands.Count.ShouldBe(5);
+        // in the same transaction. The sixth command is the
+        // COMMIT, which travels with the writes
+        logger.Commands.Count.ShouldBe(6);
 
         // I'm just writing out the Sql executed here
         var sql = logger.Commands[0].CommandText;

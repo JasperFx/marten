@@ -79,6 +79,8 @@ reading PostgreSQL's answers, or when something has to run between the writes an
 * a session on a transaction you own
 * a save with more operations than `UpdateBatchSize`
 
+The `commit` is an ordinary statement of the batch, so an `IMartenSessionLogger` sees it after the writes of such a save.
+
 The next largest saving for this kind of handler is usually
 [`Max Auto Prepare`](/configuration/storeoptions#command-handlers-that-append-events) in the connection string.
 
