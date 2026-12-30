@@ -147,20 +147,17 @@ public class what_belongs_to_a_document_table: SchemaSwapContext
     }
 
     /// <summary>
-    ///     Not wanted, only how it is: <c>NgramIndex</c> takes the schema of <c>mt_grams_vector</c> from the document, where
-    ///     every other index expression and the LINQ query take it from the store. So a document with an ngram index cannot
-    ///     get a table in a schema of its own, shadow schema or not. Turn this around when that is fixed.
+    ///     The function of an ngram index is in the schema of the store, like that of every other index expression and of the
+    ///     LINQ query. So a document with such an index can have a table in a schema of its own.
     /// </summary>
     [Fact]
-    public async Task an_ngram_index_looks_for_its_function_in_the_schema_of_the_document()
+    public async Task an_ngram_index_finds_its_function_from_any_schema()
     {
         var store = StoreWithDocumentsIn(Shadow, opts => opts.Schema.For<SwapDoc>().NgramIndex(x => x.Name));
+        await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
 
-        var ex = await Should.ThrowAsync<Exception>(() => store.Storage.ApplyAllConfiguredChangesToDatabaseAsync());
-
-        var inner = (ex as PostgresException ?? ex.InnerException as PostgresException).ShouldNotBeNull();
-        inner.SqlState.ShouldBe(PostgresErrorCodes.UndefinedFunction);
-        inner.MessageText.ShouldContain($"{Shadow}.mt_grams_vector");
+        (await ListAsync($"select indexdef from pg_indexes where schemaname = '{Shadow}' and tablename = '{DocTable}' and indexdef like '%mt_grams_vector%'"))
+            .Single().ShouldContain($"{Live}.mt_grams_vector");
     }
 
     [Fact]
@@ -301,7 +298,7 @@ public class what_belongs_to_a_document_table: SchemaSwapContext
     }
 
     [Fact]
-    public async Task a_flat_table_function_names_its_table_and_follows_the_name()
+    public async Task a_flat_table_is_written_by_its_name_and_follows_it()
     {
         var store = SeparateStore(opts => opts.Projections.Add<FlatSwapProjection>(ProjectionLifecycle.Inline));
         await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
@@ -311,16 +308,11 @@ public class what_belongs_to_a_document_table: SchemaSwapContext
         session.Events.StartStream(before, new FlatStarted("before"));
         await session.SaveChangesAsync();
 
-        // This function does name the table, in a body PostgreSQL stores as text
-        (await ScalarAsync<long>(
-            $"select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = '{Live}' and p.prosrc like '%{Live}.swap_flat%'"))
-            .ShouldBe(1);
-
         await ExecuteAsync(
             $"create schema {Shadow}; create table {Shadow}.swap_flat (like {Live}.swap_flat including all); alter table {Shadow}.swap_flat rename constraint swap_flat_pkey to pkey_swap_flat_id");
         await SwapAsync("swap_flat");
 
-        // The same session, and so the same warm function plan, writes to the new table
+        // The same session writes to the new table
         session.Events.StartStream(Guid.NewGuid(), new FlatStarted("after"));
         await session.SaveChangesAsync();
 
@@ -329,7 +321,7 @@ public class what_belongs_to_a_document_table: SchemaSwapContext
     }
 
     [Fact]
-    public async Task create_table_like_renames_the_primary_key_and_breaks_the_flat_table_function()
+    public async Task create_table_like_renames_the_primary_key_and_breaks_the_flat_table_projection()
     {
         var store = SeparateStore(opts => opts.Projections.Add<FlatSwapProjection>(ProjectionLifecycle.Inline));
         await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
@@ -341,7 +333,7 @@ public class what_belongs_to_a_document_table: SchemaSwapContext
 
         await SwapAsync("swap_flat");
 
-        // The function says "ON CONFLICT ON CONSTRAINT pkey_swap_flat_id"
+        // The statement says "ON CONFLICT ON CONSTRAINT pkey_swap_flat_id"
         await using var session = store.LightweightSession();
         session.Events.StartStream(Guid.NewGuid(), new FlatStarted("after"));
         var ex = await Should.ThrowAsync<Exception>(() => session.SaveChangesAsync());
