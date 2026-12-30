@@ -36,6 +36,13 @@ public class NgramIndexSchemaTests: OneOffConfigurationsContext
         });
     }
 
+    // An ngram index left behind here holds on to the mt_grams_vector() in public, and then no other test can clean public
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await dropSchemaAsync("ngram_docs_c");
+    }
+
     private static async Task dropSchemaAsync(string schemaName)
     {
         await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
