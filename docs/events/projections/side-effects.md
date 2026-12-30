@@ -198,6 +198,10 @@ A couple important facts about this functionality:
   stream that started before the current batch
 - An emitted event can carry tags: `slice.RaisedEvents().Last().WithTag(tag)` after `slice.AppendEvent()`. Before
   Marten 10.8, those tags were lost when the event's stream started in the same batch
+- Since Marten 10.8, you can emit an event in a stream that the same batch archives, for example a last event when a
+  process is finished. Other projections still get that event, although its stream is archived. With
+  `UseArchivedStreamPartitioning`, an archived stream can only hold archived events, so there the emitted event is archived
+  as well and no asynchronous projection or subscription gets it. Marten logs a warning in that case
 - There is a [Wolverine](https://wolverinefx.net) integration (of course) to publish the messages through Wolverine if using the `AddMarten().IntegrateWithWolverine()` option.
   Without Wolverine or an outbox of your own, published messages are discarded. See [Where Published Messages Go](#where-published-messages-go)
 

@@ -10,6 +10,7 @@ using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using Marten;
 using Marten.Events.Aggregation;
+using Marten.Events.Archiving;
 using Marten.Storage;
 using Marten.Testing.Harness;
 using Shouldly;
@@ -58,6 +59,7 @@ public abstract class KettleProjectionBase<TDoc, TId>: SingleStreamProjection<TD
         IncludeType<KettleFilled>();
         IncludeType<KettleBroken>();
         IncludeType<KettleReady>();
+        IncludeType<Archived>();
     }
 
     public override TDoc? Evolve(TDoc? snapshot, TId id, IEvent e)
@@ -191,6 +193,38 @@ public class raising_an_event_in_a_new_stream: OneOffConfigurationsContext
         await appendAsync(other, new KettleFilled(5));
         (await streamOf(other, 2, daemon)).Count.ShouldBe(2);
         (await documentOf(other)).ShouldNotBeNull().Ready.Count.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// marten#6554
+    /// </summary>
+    [Theory]
+    [InlineData(StreamIdentity.AsGuid)]
+    [InlineData(StreamIdentity.AsString)]
+    public async Task in_an_older_stream_that_the_page_archives(StreamIdentity identity)
+    {
+        StoreOptions(opts =>
+        {
+            opts.Events.StreamIdentity = identity;
+            if (identity == StreamIdentity.AsGuid) opts.Projections.Add<KettleProjection>(ProjectionLifecycle.Async);
+            else opts.Projections.Add<NamedKettleProjection>(ProjectionLifecycle.Async);
+        });
+        using var daemon = await theStore.BuildProjectionDaemonAsync();
+        await daemon.StartAllAsync();
+
+        var kettle = Guid.NewGuid();
+        await appendAsync(kettle, new KettleFilled(1));
+        (await streamOf(kettle, 2, daemon)).Count.ShouldBe(2);
+        await appendAsync(kettle, new KettleFilled(2), new Archived("empty"));
+        await daemon.WaitForNonStaleData(20.Seconds());
+
+        await using var query = theStore.QuerySession();
+        var events = await query.Events.QueryAllRawEvents().Where(x => x.MaybeArchived()).OrderBy(x => x.Sequence)
+            .ToListAsync(TestContext.Current.CancellationToken);
+        events.Select(x => x.Data.GetType()).ShouldBe([
+            typeof(KettleFilled), typeof(KettleReady), typeof(KettleFilled), typeof(Archived), typeof(KettleReady)
+        ]);
+        events.Select(x => x.Version).ShouldBe([1L, 2L, 3L, 4L, 5L]);
     }
 
     private bool byGuid => theStore.Options.Events.StreamIdentity == StreamIdentity.AsGuid;

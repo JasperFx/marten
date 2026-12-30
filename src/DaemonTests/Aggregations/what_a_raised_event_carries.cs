@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using DaemonTests.Internals;
 using JasperFx;
 using JasperFx.Core;
 using JasperFx.Events;
@@ -13,6 +14,8 @@ using Marten;
 using Marten.Events;
 using Marten.Events.Aggregation;
 using Marten.Events.Archiving;
+using Marten.Events.Projections;
+using Marten.Storage;
 using Marten.Testing.Harness;
 using Shouldly;
 using Xunit;
@@ -81,6 +84,16 @@ public class LampSerializer: JasperFx.Events.IEventBinarySerializer
     public object Deserialize(Type type, byte[] data) => JsonSerializer.Deserialize(data, type)!;
 }
 
+public class LampSighting
+{
+    public Guid Id { get; set; }
+}
+
+public partial class LampWatcher: EventProjection
+{
+    public LampSighting Create(IEvent<LampSeen> e) => new() { Id = e.Id };
+}
+
 /// <summary>
 /// marten#6549: an event that a projection raises gets its version from the database. Nothing else about it may change.
 /// </summary>
@@ -88,6 +101,7 @@ public class what_a_raised_event_carries: OneOffConfigurationsContext
 {
     private static readonly TimeSpan Behind = 1000.Days();
     private readonly Guid _lamp = Guid.NewGuid();
+    private string _tenant = StorageConstants.DefaultTenantId;
 
     private class SlowClock: TimeProvider
     {
@@ -108,6 +122,10 @@ public class what_a_raised_event_carries: OneOffConfigurationsContext
             configure?.Invoke(opts);
         });
         await theStore.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        if (_tenant != StorageConstants.DefaultTenantId)
+        {
+            await theStore.Advanced.AddMartenManagedTenantsAsync(TestContext.Current.CancellationToken, _tenant);
+        }
 
         using var daemon = await theStore.BuildProjectionDaemonAsync();
         await daemon.StartAllAsync();
@@ -123,8 +141,10 @@ public class what_a_raised_event_carries: OneOffConfigurationsContext
             await appendAsync(more.Length == 0 ? [new LampPolished()] : more);
         }
 
+        // Once more for the event that was raised in the meantime
         await daemon.WaitForNonStaleData(20.Seconds());
-        await using var query = theStore.QuerySession();
+        await daemon.WaitForNonStaleData(20.Seconds());
+        await using var query = theStore.QuerySession(_tenant);
         return (await query.Events.QueryAllRawEvents().Where(x => x.StreamId == _lamp && x.MaybeArchived())
                 .OrderBy(x => x.Version).ToListAsync(TestContext.Current.CancellationToken))
             .Where(x => x.Data is LampSeen or LampPictured).ToList();
@@ -132,7 +152,7 @@ public class what_a_raised_event_carries: OneOffConfigurationsContext
 
     private async Task appendAsync(params object[] events)
     {
-        await using var session = theStore.LightweightSession();
+        await using var session = theStore.LightweightSession(_tenant);
         session.Events.Append(_lamp, events);
         await session.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
@@ -250,13 +270,39 @@ public class what_a_raised_event_carries: OneOffConfigurationsContext
         raised.Count.ShouldBe(newStream ? 0 : 2);
     }
 
+    public static readonly MatrixTheoryData<EventAppendMode, bool, bool> Archiving = new(
+        [EventAppendMode.Rich, EventAppendMode.Quick, EventAppendMode.QuickWithServerTimestamps], [true, false],
+        [true, false]);
+
+    /// <summary>
+    /// With partitions for archived streams, an archived stream holds archived events only. Without them the raised event
+    /// is a live one.
+    /// </summary>
     [Theory]
-    [InlineData(EventAppendMode.Rich)]
-    [InlineData(EventAppendMode.Quick)]
-    [InlineData(EventAppendMode.QuickWithServerTimestamps)]
-    public async Task when_its_new_stream_is_archived_in_the_same_page(EventAppendMode mode)
-        => (await raiseAsync(mode, true, slice => slice.AppendEvent(new LampSeen("a")), null, new Archived("done")))
-            .Select(x => x.Version).ShouldBe([3L]);
+    [MemberData(nameof(Archiving))]
+    public async Task when_its_stream_is_archived_in_the_same_page(EventAppendMode mode, bool newStream, bool partitions)
+    {
+        var logger = new RecordingLogger();
+        var raised = await raiseAsync(mode, newStream, slice =>
+        {
+            slice.AppendEvent(new LampSeen("a"));
+            slice.RaisedEvents().Last().WithTag(new LampTag("a"));
+        }, opts =>
+        {
+            opts.DotNetLogger = logger;
+            opts.Projections.Add(new LampWatcher(), ProjectionLifecycle.Async);
+            opts.Events.UseArchivedStreamPartitioning = partitions;
+            opts.Events.RegisterTagType<LampTag>("lamp");
+        }, new Archived("done"));
+        raised.Select(x => x.Version).ShouldBe(newStream ? [3L] : [2L, 4L]);
+        raised[^1].IsArchived.ShouldBe(partitions);
+        logger.Warnings.Count(x => x.Message.Contains("raised lamp_seen in a stream")).ShouldBe(partitions ? 1 : 0);
+
+        // Another projection gets a live event, although its stream is archived
+        await using var query = theStore.QuerySession();
+        (await query.LoadAsync<LampSighting>(raised[^1].Id, TestContext.Current.CancellationToken) != null)
+            .ShouldBe(!partitions);
+    }
 
     [Theory]
     [MemberData(nameof(Streams))]
@@ -277,6 +323,49 @@ public class what_a_raised_event_carries: OneOffConfigurationsContext
             opts => opts.Events.UseArchivedStreamPartitioning = true);
 
         raised.Select(x => x.Version).ShouldBe(newStream ? [2L] : [2L, 4L]);
+    }
+
+    public static readonly MatrixTheoryData<EventAppendMode, bool, bool> TenantPartitions = new(
+        [EventAppendMode.Quick, EventAppendMode.QuickWithServerTimestamps], [true, false], [true, false]);
+
+    [Theory]
+    [MemberData(nameof(TenantPartitions))]
+    public async Task with_tenant_partitions(EventAppendMode mode, bool newStream, bool archived)
+    {
+        _tenant = "djinn";
+        var tag = new LampTag(Guid.NewGuid().ToString());
+        var raised = await raiseAsync(mode, newStream, slice =>
+        {
+            slice.AppendEvent(new LampSeen("a"));
+            slice.RaisedEvents().Last().WithTag(tag);
+        }, opts =>
+        {
+            opts.Events.TenancyStyle = TenancyStyle.Conjoined;
+            opts.Events.UseTenantPartitionedEvents = true;
+            opts.Policies.AllDocumentsAreMultiTenanted();
+            opts.Events.RegisterTagType<LampTag>("lamp");
+            opts.Projections.Add(new LampWatcher(), ProjectionLifecycle.Async);
+        }, archived ? new Archived("done") : new LampPolished());
+
+        raised.Select(x => x.Version).ShouldBe(newStream ? [3L] : [2L, 4L]);
+        raised.Select(x => x.Sequence).ShouldBe(newStream ? [3L] : [2L, 4L]);
+
+        await using var session = theStore.LightweightSession(_tenant);
+        var tagged = await session.Events.QueryByTagsAsync(new EventTagQuery().Or<LampTag>(tag),
+            TestContext.Current.CancellationToken);
+        // The page archived the event that an earlier page raised in this stream
+        tagged.Select(x => x.Id).ShouldBe(raised.Where(x => !x.IsArchived).Select(x => x.Id));
+        tagged.Select(x => x.Id).ShouldContain(raised[^1].Id);
+
+        // Another projection got it, so the high water mark of the tenant has passed its number
+        (await session.LoadAsync<LampSighting>(raised[^1].Id, TestContext.Current.CancellationToken)).ShouldNotBeNull();
+
+        // And an ordinary append gets the next number of the tenant's sequence
+        var next = Guid.NewGuid();
+        session.Events.StartStream(next, new LampDusted(), new LampDusted());
+        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        (await session.Events.FetchStreamAsync(next, token: TestContext.Current.CancellationToken)).Select(x => x.Sequence)
+            .ShouldBe([raised[^1].Sequence + 1, raised[^1].Sequence + 2]);
     }
 
     /// <summary>

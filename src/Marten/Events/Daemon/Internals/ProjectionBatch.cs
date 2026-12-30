@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx;
@@ -15,6 +16,8 @@ using Marten.Events.Operations;
 using Marten.Events.Daemon.Progress;
 using Marten.Internal.Sessions;
 using Marten.Services;
+using Marten.Storage;
+using Microsoft.Extensions.Logging;
 
 using Marten.Internal;
 
@@ -95,39 +98,74 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
         await _session.ExecuteBatchAsync(_batch, token).ConfigureAwait(true);
     }
 
-    // The events that a slice raises in a stream it started come here one by one, and UpdateStreamVersion always follows,
-    // also for a single event. JasperFx.Events numbered them from the count of events in the slice. But a slice leaves out
-    // the events its projection doesn't take, skipped ones and those behind the page (marten#6549), so that count is thrown
-    // away and the version comes from the stream's row.
-    //
-    // marten#6395: under UseTenantPartitionedEvents the seq_id has to come from the tenant's own sequence, which only
-    // mt_quick_append_events knows. There the events wait for UpdateStreamVersion and go through the function together.
-    private bool appendsThroughTheFunction =>
-        ((IMartenSession)_session).Options.EventGraph.UseTenantPartitionedEvents;
-
+    // The events that a slice raises in a stream it started come here one by one, and UpdateStreamVersion always follows with
+    // all of them, also for a single event. They wait for it, so that they all take the same way.
     public void QuickAppendEventWithVersion(StreamAction action, IEvent @event)
     {
-        if (appendsThroughTheFunction) return;
-
-        _batch.Queue.Post(((ClosedShapeEventDocumentStorage)_eventStorage).AppendRaisedEvent(action, @event));
     }
 
+    // JasperFx.Events numbered the events from the count of events in the slice. But a slice leaves out the events its
+    // projection doesn't take, skipped ones and those behind the page (marten#6549), so that count is thrown away and the
+    // version comes from the stream's row.
     public void UpdateStreamVersion(StreamAction action)
     {
-        if (!appendsThroughTheFunction)
+        // marten#6395: under UseTenantPartitionedEvents mt_quick_append_events draws the seq_id from the tenant's own sequence
+        if (events.UseTenantPartitionedEvents)
         {
-            // The insert of each event moved the stream's version already, but it doesn't write tags (marten#6553)
-            EventTagOperations.QueueTagOperationsByEventId(((IMartenSession)_session).Options.EventGraph, action,
-                action.TenantId ?? _session.TenantId, _batch.Queue.Post);
+            action.ExpectedVersionOnServer = null;
+            QuickAppendEvents(action);
             return;
         }
 
-        action.ExpectedVersionOnServer = null;
-        QuickAppendEvents(action);
+        appendOneByOne(action, events.UseArchivedStreamPartitioning && archives(action));
+    }
+
+    private void appendOneByOne(StreamAction action, bool archived)
+    {
+        foreach (var @event in action.Events)
+        {
+            // Not used, but the operation refuses an event without a version. JasperFx.Events only counts in a new stream.
+            if (@event.Version == 0) @event.Version = 1;
+
+            _batch.Queue.Post(((ClosedShapeEventDocumentStorage)_eventStorage).AppendRaisedEvent(action, @event));
+        }
+
+        // The insert of each event moved the stream's version already, but it doesn't write tags (marten#6553)
+        EventTagOperations.QueueTagOperationsByEventId(events, action, action.TenantId ?? _session.TenantId,
+            _batch.Queue.Post);
+
+        if (archived) warnOfArchivedEvents(action);
+    }
+
+    private EventGraph events => ((IMartenSession)_session).Options.EventGraph;
+
+    private bool archives(StreamAction action)
+        => _batch.Archives(events.TenancyStyle == TenancyStyle.Conjoined ? action.TenantId ?? _session.TenantId : null,
+            events.StreamIdentity == StreamIdentity.AsGuid ? action.Id : action.Key!);
+
+    private int _warned;
+
+    private void warnOfArchivedEvents(StreamAction action)
+    {
+        if (Interlocked.Exchange(ref _warned, 1) == 1) return;
+
+        var options = ((IMartenSession)_session).Options;
+        var logger = options.DotNetLogger ?? options.LogFactory?.CreateLogger<ProjectionBatch>();
+        logger?.LogWarning(
+            "A projection raised {EventTypes} in a stream that the same page of events archives. With UseArchivedStreamPartitioning, such an event is stored as archived, so asynchronous projections and subscriptions don't get it. This is logged once per page",
+            string.Join(", ", action.Events.Select(x => x.EventTypeName).Distinct()));
     }
 
     public void QuickAppendEvents(StreamAction action)
     {
+        // marten#6554: mt_quick_append_events refuses an archived stream. But a projection may raise a last event in the
+        // stream that its page archives, so those events go one by one, as in a stream that began in the page.
+        if (archives(action))
+        {
+            appendOneByOne(action, events.UseArchivedStreamPartitioning);
+            return;
+        }
+
         var op = _eventStorage.QuickAppendEvents(action);
 
         // marten#6003: the quick append writes every registered tag type's column, and reads them from the event
@@ -135,13 +173,12 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
         // effect that appended events from an async projection failed the batch with a NullReferenceException.
         if (op is QuickAppendEventsOperationBase quickAppend)
         {
-            quickAppend.Events ??= ((IMartenSession)_session).Options.EventGraph;
+            quickAppend.Events ??= events;
         }
 
         _batch.Queue.Post(op);
 
         // The function takes one tag of each type per event in the tag tables, see #5265
-        var events = ((IMartenSession)_session).Options.EventGraph;
         if (events.DcbStorageMode != DcbStorageMode.HStore)
         {
             EventTagOperations.QueueSurplusTagOperationsByEventId(events, action, action.TenantId ?? _session.TenantId,

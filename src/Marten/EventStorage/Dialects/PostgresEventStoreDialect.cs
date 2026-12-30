@@ -577,14 +577,31 @@ internal sealed class PostgresEventStoreDialect: IEventStoreSqlDialect
                      where.Replace("s.", "a.") + ")";
         }
 
+        // marten#6395: under UseTenantPartitionedEvents each tenant has its own sequence, named as in mt_quick_append_events.
+        // Without a partition for the tenant the number is null and the insert fails.
+        var next = graph.UseTenantPartitionedEvents
+            ? $"nextval(format('%I.%I', '{schema}', 'mt_events_sequence_' || (select t.partition_suffix from " +
+              $"{graph.Options.TenantPartitions!.TenantsTableName} t where t.partition_value = e.tenant_id))::regclass)"
+            : $"nextval('{schema}.mt_events_sequence')";
+
         // The sequence number is the last column and has no parameter. It is drawn behind the update, which locks the row, so
         // that a stream's versions and sequence numbers have the same order.
         var names = columns.Select(x => x.Name).ToArray();
         var bound = names[..^1];
-        var suffix = $")), stream as (update {streams} s set version = s.version + 1 from e where {where} returning s.version) " +
-                     $"insert into {schema}.mt_events ({names.Join(", ")}) " +
-                     $"select {bound.Select(x => x == "version" ? "stream.version" : "e." + x).Join(", ")}" +
-                     $", nextval('{schema}.mt_events_sequence') from e left join stream on true returning seq_id";
+        var target = names.Join(", ");
+        var archived = "";
+
+        // marten#6554: here a foreign key keeps live events out of an archived stream
+        if (graph.UseArchivedStreamPartitioning)
+        {
+            target += $", {IsArchivedColumn.ColumnName}";
+            archived = $", stream.{IsArchivedColumn.ColumnName}";
+        }
+
+        var suffix = $")), stream as (update {streams} s set version = s.version + 1 from e where {where} " +
+                     $"returning s.version, s.{IsArchivedColumn.ColumnName}) insert into {schema}.mt_events ({target}) " +
+                     $"select {bound.Select(x => x == "version" ? "stream.version" : "e." + x).Join(", ")}, {next}{archived} " +
+                     "from e left join stream on true returning seq_id";
 
         return ($"with e ({bound.Join(", ")}) as (values (", suffix);
     }

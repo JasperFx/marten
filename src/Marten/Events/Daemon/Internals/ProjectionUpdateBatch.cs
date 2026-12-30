@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.ExceptionServices;
@@ -10,6 +11,7 @@ using JasperFx.Core.Reflection;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using Marten.Events.Aggregation;
+using Marten.Events.Archiving;
 using Marten.Events.Projections;
 using Marten.Internal;
 using Marten.Internal.Operations;
@@ -232,8 +234,18 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
         throw new NotSupportedException();
     }
 
+    // Slices are built side by side
+    private readonly ConcurrentDictionary<(string? TenantId, object StreamId), bool> _archives = new();
+
+    /// <summary>
+    /// marten#6554: did an earlier operation of this batch archive the stream? The tenant is null when events have none.
+    /// </summary>
+    internal bool Archives(string? tenantId, object streamId) => _archives.ContainsKey((tenantId, streamId));
+
     void ISessionWorkTracker.Add(Weasel.Storage.IStorageOperation operation)
     {
+        if (operation is ArchiveStreamOperation { Archives: { } stream }) _archives[stream] = true;
+
         Queue.Post(operation);
     }
 
