@@ -709,6 +709,8 @@ internal class HighWaterDetector: IHighWaterDetector
         // highest committed seq_id reachable from the persisted mark without crossing a gap. Without it,
         // CurrentMark was seeded straight from the persisted progression row, so a tenant's mark froze
         // forever after the first persisted HighWaterMark:{tenant} row and second batches never projected.
+        // #6531: it measures the first event above the mark against the mark itself, never against the event at the
+        // mark. That one can be deleted (stream compaction), and the gap right above the mark was then not seen.
         // The walk is only computed when there is a persisted mark with committed events above it
         // (the gates on prog.last_seq_id / ev.max_seq_id), so caught-up tenants stay cheap.
         var sql = $@"
@@ -731,14 +733,13 @@ left join {schema}.mt_event_progression prog
     on prog.name = :prefix || i.tenant_id
 left join lateral (
     select coalesce(
-        (select g.seq_id
+        (select g.prev_seq
          from (select e.seq_id,
-                      lead(e.seq_id) over (order by e.seq_id) as next_seq
+                      lag(e.seq_id, 1, prog.last_seq_id) over (order by e.seq_id) as prev_seq
                from {schema}.mt_events e
                where e.tenant_id = i.tenant_id
-                 and e.seq_id >= prog.last_seq_id) g
-         where g.next_seq is not null
-           and g.next_seq - g.seq_id > 1
+                 and e.seq_id > prog.last_seq_id) g
+         where g.seq_id - g.prev_seq > 1
          order by g.seq_id
          limit 1),
         ev.max_seq_id
