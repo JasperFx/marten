@@ -125,6 +125,26 @@ event which identities it went to, whatever the grouping rules are. A rebuild ne
 history:
 
 <!-- snippet: sample_rebuild_strategy_by_identity_from_a_slice_index -->
+<a id='snippet-sample_rebuild_strategy_by_identity_from_a_slice_index'></a>
+```cs
+public partial class InvoiceTotalProjection: MultiStreamProjection<InvoiceTotal, Guid>
+{
+    public InvoiceTotalProjection()
+    {
+        // Marten can't turn this around and ask for the events of one invoice...
+        Identity<InvoiceLineBooked>(x => x.InvoiceId);
+
+        // ...so record which invoices every event went to, and keep all of it...
+        Options.UseSliceIndex(SliceIndexRetention.Full);
+
+        // ...and rebuild this projection one invoice at a time
+        Options.RebuildStrategy = RebuildStrategy.ByIdentity;
+    }
+
+    public void Apply(InvoiceLineBooked e, InvoiceTotal invoice) => invoice.Amount += e.Amount;
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Daemon/rebuilding_by_identity_from_a_slice_index.cs#L26-L43' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuild_strategy_by_identity_from_a_slice_index' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The rebuild goes by sequence, and writes the index again on the way, when the index can't be trusted to be complete:
@@ -150,6 +170,23 @@ first stage, then every document of the second, and so on. Set the strategy on t
 later stages say what they read:
 
 <!-- snippet: sample_declaring_reads_of_a_composite_member -->
+<a id='snippet-sample_declaring_reads_of_a_composite_member'></a>
+```cs
+opts.Projections.CompositeProjectionFor("Orders", composite =>
+{
+    composite.Add<StageOrderProjection>();
+
+    // Where the projection is registered, so its class stays as it is
+    composite.Add<StageOrderLineProjection>(o =>
+    {
+        o.ReadsDocumentsOf<StageOrder>();
+        o.UpstreamStateIsEnough = true;
+    }, stageNumber: 2);
+
+    composite.Options.RebuildStrategy = RebuildStrategy.ByIdentity;
+});
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Daemon/composites_rebuilt_by_identity.cs#L121-L137' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_declaring_reads_of_a_composite_member' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 In a running composite a later stage sees every state an earlier document goes through. In a rebuild by identity it sees

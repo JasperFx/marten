@@ -131,10 +131,12 @@ public class composites_rebuilt_by_identity: IAsyncLifetime
                 o.UpstreamStateIsEnough = true;
             }, stageNumber: 2);
 
-            if (byIdentity) composite.Options.RebuildStrategy = RebuildStrategy.ByIdentity;
+            composite.Options.RebuildStrategy = RebuildStrategy.ByIdentity;
         });
 
         #endregion
+
+        if (!byIdentity) opts.Projections.All.OfType<CompositeProjection>().Single().Options.RebuildStrategy = null;
     }
 
     private static async Task<string[]> tablesAsync()
