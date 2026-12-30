@@ -22,6 +22,11 @@ BEGIN
         CASE
             WHEN NOT if_not_exists THEN
                 retval = jsonb_insert(retval, location || elm_index::text, val);
+            -- @> asks for a part of an array in any order, so an element that is an array is looked for by equality
+            WHEN patch_expression IS NULL AND jsonb_typeof(val) = 'array' THEN
+                IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(tmp_value) AS elem WHERE elem = val) THEN
+                    retval = jsonb_insert(retval, location || elm_index::text, val);
+                END IF;
             WHEN patch_expression IS NULL AND jsonb_typeof(val) = 'object' AND NOT tmp_value @> jsonb_build_array(val) THEN
                 retval = jsonb_insert(retval, location || elm_index::text, val);
             WHEN patch_expression IS NULL AND jsonb_typeof(val) <> 'object' AND NOT tmp_value @> val THEN
