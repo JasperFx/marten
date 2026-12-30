@@ -13,6 +13,7 @@ internal class NestedTenantQuerySession: QuerySession, ITenantQueryOperations
     {
         Listeners.AddRange(parent.Listeners);
         _parent = parent;
+        ReadGuard = parent.ReadGuard;
 
         // #6469: one connection, and one transaction, for the root session and every ForTenant() view of it
         UseConnectionLifetimeOf(parent);

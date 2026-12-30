@@ -19,12 +19,21 @@ public partial class QuerySession
 
     private ImHashMap<Type, IDocumentStorage> _byType = ImHashMap<Type, IDocumentStorage>.Empty;
 
+    /// <summary>
+    ///     jasperfx#1573: called with a document type before the session loads or queries documents of it, and throws when
+    ///     they may not be read yet. Null, except in the sessions of a projection batch while a composite projection is
+    ///     rebuilt by identity.
+    /// </summary>
+    internal Action<Type>? ReadGuard { get; set; }
+
     [UnconditionalSuppressMessage("AOT", "IL3050",
         Justification = "Uses Type.MakeGenericType / MethodInfo.MakeGenericMethod / Activator.CreateInstance / FastExpressionCompiler — runtime code generation. AOT consumers supply source-generator-backed serializer impls per the AOT publishing guide.")]
     [UnconditionalSuppressMessage("Trimming", "IL2026",
         Justification = "Consumes RUC-annotated members (ISerializer, JasperFx.Events aggregator graph, CloseAndBuildAs / GenericFactoryCache fallbacks, FastExpressionCompiler). Document/event/projection types flow in from StoreOptions / Schema.For<T>() / projection registration and are preserved per the AOT publishing guide; AOT consumers supply a source-generator-backed serializer + pre-generated codegen artifacts.")]
     public IDocumentStorage StorageFor(Type documentType)
     {
+        ReadGuard?.Invoke(documentType);
+
         if (_byType.TryFind(documentType, out var storage))
         {
             return storage;
@@ -65,6 +74,13 @@ public partial class QuerySession
 
     public IDocumentStorage<T> StorageFor<T>() where T : notnull
     {
+        ReadGuard?.Invoke(typeof(T));
+
+        return unguardedStorageFor<T>();
+    }
+
+    private IDocumentStorage<T> unguardedStorageFor<T>() where T : notnull
+    {
         if (_byType.TryFind(typeof(T), out var storage))
         {
             return (IDocumentStorage<T>)storage;
@@ -98,7 +114,18 @@ public partial class QuerySession
 
     internal IDocumentStorage<T, TId> StorageFor<T, TId>() where T : notnull where TId : notnull
     {
-        var storage = StorageFor<T>();
+        ReadGuard?.Invoke(typeof(T));
+
+        return StorageForProjection<T, TId>();
+    }
+
+    /// <summary>
+    ///     The same storage without asking <see cref="ReadGuard" />. For the documents a projection writes; what it reads
+    ///     through its <see cref="ProjectionStorage{TDoc,TId}" /> is checked there.
+    /// </summary>
+    internal IDocumentStorage<T, TId> StorageForProjection<T, TId>() where T : notnull where TId : notnull
+    {
+        var storage = unguardedStorageFor<T>();
         if (storage is IDocumentStorage<T, TId> s)
         {
             return s;
@@ -116,6 +143,8 @@ public partial class QuerySession
     /// <exception cref="DocumentIdTypeMismatchException"></exception>
     internal IDocumentStorage<T, TId> QueryStorageFor<T, TId>() where T : notnull where TId : notnull
     {
+        ReadGuard?.Invoke(typeof(T));
+
         var storage = _providers.StorageFor<T>().QueryOnly;
         if (storage is IDocumentStorage<T, TId> s)
         {

@@ -35,11 +35,11 @@ public abstract partial class DocumentSessionBase
         }
 
         await Database.EnsureStorageExistsAsync(typeof(TDoc), cancellationToken).ConfigureAwait(false);
-        if (tenantId == TenantId || tenantId.IsEmpty()) return new ProjectionStorage<TDoc, TId>(this, StorageFor<TDoc, TId>());
+        if (tenantId == TenantId || tenantId.IsEmpty()) return new ProjectionStorage<TDoc, TId>(this, StorageForProjection<TDoc, TId>());
 
         var nested = ForTenant(tenantId);
 
-        return new ProjectionStorage<TDoc, TId>((DocumentSessionBase)nested, StorageFor<TDoc, TId>());
+        return new ProjectionStorage<TDoc, TId>((DocumentSessionBase)nested, StorageForProjection<TDoc, TId>());
     }
 }
 
@@ -242,6 +242,8 @@ internal class ProjectionStorage<TDoc, TId>: IProjectionStorage<TDoc, TId> where
         // an empty id array, so every such commit paid a round trip (and, with UseIdentityMapForAggregates
         // off, a connection of its own) for a query that could only return no rows.
         if (identities.Length == 0) return new Dictionary<TId, TDoc>();
+
+        _session.ReadGuard?.Invoke(typeof(TDoc));
 
         // #4667 Phase 2 — default (UseIdentityMapForAggregates = false) routes
         // through LoadManyProjectedAsync, which opens a fresh connection and
