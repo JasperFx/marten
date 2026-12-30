@@ -12,9 +12,15 @@ public partial class DocumentStore
 {
     bool IEventStore.SupportsRebuildByIdentity => true;
 
-    // Streams, and the values of a DCB tag type in either tag storage (jasperfx#1570)
+    // Streams, the values of a DCB tag type in either tag storage (jasperfx#1570), and what a slice index lists
+    // (jasperfx#1571)
     bool IEventStore.SupportsRebuildByIdentityFor(IdentityAccessClass access)
-        => access is IdentityAccessClass.SingleStream or IdentityAccessClass.Stream or IdentityAccessClass.Tag;
+        => access is IdentityAccessClass.SingleStream or IdentityAccessClass.Stream or IdentityAccessClass.Tag
+            or IdentityAccessClass.SliceIndex;
+
+    // jasperfx#1573. The two tables it needs are only there for a store with such a composite, see
+    // EventGraph.RebuildsCompositesByIdentity
+    bool IEventStore.SupportsRebuildByIdentityOfComposites => true;
 
     // StoreOptions.Projections.DefaultRebuildStrategy, which is BySequence unless the application says otherwise
     RebuildStrategy IEventStore.DefaultRebuildStrategy => Options.Projections.DefaultRebuildStrategy;

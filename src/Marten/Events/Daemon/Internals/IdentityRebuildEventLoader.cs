@@ -128,6 +128,16 @@ internal sealed class IdentityRebuildEventLoader
                     IdentityValue = request.IdentityValue ?? throw identityRequired(request)
                 };
                 break;
+
+            case IdentityEventSource.MissingFromSliceIndex:
+                spec = spec with
+                {
+                    SliceIndexTable = SliceIndexTable.NameFor(
+                        request.ProjectionName ?? throw new ArgumentException(
+                            "A slice index source needs the projection name", nameof(request)),
+                        request.ProjectionVersion)
+                };
+                break;
         }
 
         return loadAsync(spec, token);
@@ -286,6 +296,15 @@ internal sealed class IdentityRebuildEventLoader
                 break;
 
             case IdentityEventSource.Scan:
+                appendTenant(builder, spec, conjoined);
+                break;
+
+            case IdentityEventSource.MissingFromSliceIndex:
+                // jasperfx#1571: the events that no identity has a row for
+                builder.Append(
+                    $" and not exists (select 1 from {schemaName}.{spec.SliceIndexTable} as i where i.seq_id = d.seq_id");
+                if (events.UseTenantPartitionedEvents) builder.Append(" and i.tenant_id = d.tenant_id");
+                builder.Append(')');
                 appendTenant(builder, spec, conjoined);
                 break;
         }

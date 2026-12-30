@@ -34,6 +34,9 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
         _eventStorage = session.EventStorage();
     }
 
+    // jasperfx#1573: which documents the projection may read, from EventRange.ReadGuard
+    internal Action<Type>? ReadGuard { get; init; }
+
     public async ValueTask RecordProgress(EventRange range)
     {
         // jasperfx#1321: a page of a rebuild by identity holds some identities' whole history, not a stretch of the
@@ -86,6 +89,14 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
     {
         _batch.Queue.Post(new CompleteRebuildIdentitiesOperation(((IMartenSession)_session).Options.EventGraph, plan,
             outcomes));
+    }
+
+    // jasperfx#1573: what a page made of its documents, for the later stages of a composite
+    public void WriteRebuildOutputs(RebuildByIdentityPlan plan, IReadOnlyList<RebuildOutput> outputs)
+    {
+        if (outputs.Count == 0) return;
+
+        _batch.Queue.Post(new WriteRebuildOutputsOperation(((IMartenSession)_session).Options.EventGraph, plan, outputs));
     }
 
     public async Task ExecuteAsync(CancellationToken token)
@@ -167,14 +178,14 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
             sessionOptions.Tracking = _session.TrackingMode;
 
             return new ProjectionDocumentSession((DocumentStore)_session.DocumentStore, _batch,
-                sessionOptions, _mode);
+                sessionOptions, _mode) { ReadGuard = ReadGuard };
         }
 
         var forDatabase = SessionOptions.ForDatabase(tenantId, _session.Database);
         forDatabase.Tracking = _session.TrackingMode;
 
         return new ProjectionDocumentSession((DocumentStore)_session.DocumentStore, _batch,
-            forDatabase, _mode);
+            forDatabase, _mode) { ReadGuard = ReadGuard };
     }
 
     public IProjectionStorage<TDoc, TId> ProjectionStorageFor<TDoc, TId>(string tenantId) where TId : notnull where TDoc : notnull

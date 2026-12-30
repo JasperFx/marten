@@ -25,6 +25,18 @@ public partial class MartenComplianceFixture
     public override bool SupportsRebuildByIdentityFromTags => true;
 
     /// <summary>
+    ///     jasperfx#1571: the same source queues the identities of a projection's slice index table and loads the events it
+    ///     has rows for.
+    /// </summary>
+    public override bool SupportsRebuildByIdentityFromSliceIndex => true;
+
+    /// <summary>
+    ///     jasperfx#1573: the outputs and inputs of a composite's members are kept in <c>mt_rebuild_output</c> and
+    ///     <c>mt_rebuild_input</c>, and the projection batch's sessions call <c>EventRange.ReadGuard</c>.
+    /// </summary>
+    public override bool SupportsRebuildByIdentityOfComposites => true;
+
+    /// <summary>
     ///     Every row of the shard's queues in <c>mt_rebuild_queue</c>, whichever tenant's plan it is in.
     /// </summary>
     public override async Task<long> CountRebuildQueueRowsAsync(ShardName shard, CancellationToken token)

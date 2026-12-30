@@ -77,14 +77,16 @@ You start the rebuild the same way as any other, with `RebuildProjectionAsync()`
 
 A projection is rebuilt by identity when all of this is true:
 
-- Marten can list its identities. There are two ways:
+- Marten can list its identities. There are three ways:
   - Every identity is a stream: a single stream projection or snapshot, or a multi stream projection that groups only
     with `IdentityFromStream<T>()`.
   - Every identity is the value of a [DCB tag](/events/dcb): a
     [multi stream projection grouped by a tag](/events/projections/grouping-by-tags) that groups only with
     `IdentityFromTag<TTag>()`, or a [single-tag projection](/events/projections/single-tag-projections). Both tag
     storages can do it, the tag tables and `DcbStorageMode.HStore`.
-- It isn't a [composite projection](/events/projections/composite), or a member of one.
+  - The projection keeps a complete [slice index](#from-a-slice-index), for any other multi stream projection.
+- A [composite projection](#composite-projections) is rebuilt as a whole, and all of its members have to meet these
+  conditions.
 - It starts at the first event, without `SubscribeFromSequence()` or a similar setting.
 - It is registered directly, not resolved from your application's container for each batch.
 - It runs asynchronously. An inline projection is rebuilt by sequence.
@@ -96,13 +98,91 @@ the reason on `ShardState.RebuildStrategy`. These multi stream projections alway
 
 | The projection groups with | Why it is rebuilt by sequence |
 | --- | --- |
-| `Identity<T>()` or `Identities<T>()` | Marten can't run the delegate backwards to find the events of one identity |
-| a custom grouper or slicer | the same |
-| a slice index, `UseSliceIndex()` | not supported yet |
-| `TenancyGrouping.AcrossTenants` | one document takes events from every tenant |
+| `Identity<T>()` or `Identities<T>()`, without a slice index | Marten can't run the delegate backwards to find the events of one identity |
+| a custom grouper or slicer, without a slice index | the same |
+| `TenancyGrouping.AcrossTenants`, without a slice index | one document takes events from every tenant |
+| `RollUpByTenant()` | the events of a tenant can only be found by reading them all |
 | `IdentityFromTag<TTag>()` together with `IdentityFromStream<T>()` | not supported yet |
 
-If you are on the first line, [grouping by a tag](/events/projections/grouping-by-tags) is what gets you out of it.
+### Tags or a slice index?
+
+If you are on the first line, there are two ways out of it:
+
+| | [Event tags](/events/projections/grouping-by-tags) | Slice index |
+| --- | --- | --- |
+| Use it for | A new projection, or an identity that is worth tagging anyway, for example because a [consistency boundary](/events/dcb) uses it | A projection that already exists |
+| What changes | The projection groups with `IdentityFromTag<TTag>()`, and the events are tagged when they are appended | One line, `Options.UseSliceIndex(SliceIndexRetention.Full)`. The grouping stays as it is |
+| What it costs | A tag for each event, which every projection over the same tag shares | A row in `mt_slice_index_*` for each event and document, for each projection |
+| Events you already have | Need their tags added first. An event without a tag belongs to no document | Are recorded by the first rebuild, which goes by sequence |
+
+With neither of them the projection is rebuilt by sequence. That always works, and for a small projection it is good
+enough.
+
+### From a slice index
+
+A [slice index](/events/projections/multi-stream-projections#grouping-that-can-park-a-failing-identity) records for every
+event which identities it went to, whatever the grouping rules are. A rebuild needs all of it, so ask for the whole
+history:
+
+<!-- snippet: sample_rebuild_strategy_by_identity_from_a_slice_index -->
+<!-- endSnippet -->
+
+The rebuild goes by sequence, and writes the index again on the way, when the index can't be trusted to be complete:
+
+- Its retention is anything but `SliceIndexRetention.Full`. The plain `UseSliceIndex()` keeps only what parking needs.
+- It was turned on when the projection already had events, or the projection ran without it for a while.
+- The grouping code changed since the index was written, or can't be compared because the grouping is outside the
+  projection's own class.
+- It was asked to run a custom grouping again, with `RerunCustomGroupingOnReplay()`.
+- The projection groups across tenants and only one tenant's shard is rebuilt.
+
+So the first rebuild after you turn the index on goes by sequence, and the next one by identity.
+
+Marten can't see events that were rewritten in place, changed upcasters, or changed code of a grouping helper in another
+class. Rebuild by sequence after such a change.
+
+## Composite projections
+
+<Badge type="tip" text="10.8" />
+
+A [composite projection](/events/projections/composite) is rebuilt one stage after the other: every document of the
+first stage, then every document of the second, and so on. Set the strategy on the composite, and let the members of the
+later stages say what they read:
+
+<!-- snippet: sample_declaring_reads_of_a_composite_member -->
+<!-- endSnippet -->
+
+In a running composite a later stage sees every state an earlier document goes through. In a rebuild by identity it sees
+each document once, finished, and for a document that no longer exists only that it was deleted. Marten can't tell
+whether that is enough for a member, so the member has to declare it:
+
+| Declaration | Says | Needed for |
+| ----------- | ---- | ---------- |
+| `ReadsDocumentsOf<T>()` | It loads or queries documents of `T`, which another member writes. | A member that is given a session, for each such type |
+| `ReadsNoOtherMember()` | Whatever it loads, no member of this composite writes it, itself included. | A member that is given a session and reads none of the others |
+| `UpstreamStateIsEnough = true` | Seeing each document of an earlier stage once, in its final state, is enough. For a deleted document it is enough to know that it was deleted. | A member that takes or reads documents of an earlier stage |
+
+Declare it where the projection is registered, as above. The [definition](/events/projections/definitions) of a
+projection includes a hash of its class, so a new line in the constructor is a change to the projection's code, and a
+line in the registration isn't. Without `RebuildStrategy.ByIdentity` on the composite none of the three does anything.
+
+::: warning
+Marten can't check the promise of `UpstreamStateIsEnough`. If it is wrong, the rebuild finishes and the documents are
+wrong. A `Customer` document that keeps an order's total after the order was deleted must not set it: rebuilt by
+identity, the deleted order is only known as deleted, so its total was never there. A document that removes its own data
+when the order goes away may set it. The default is `false`, and then the composite is rebuilt by sequence, which is
+always right.
+:::
+
+Both cases are shown with their code in the
+[JasperFx documentation](https://shared-libs.jasperfx.net/events/rebuilding-by-identity#when-finished-documents-are-enough),
+together with every reason a composite goes by sequence.
+
+What the members hand to later stages is kept in two tables, `mt_rebuild_output` and `mt_rebuild_input`. Marten creates
+them only for a store that has a composite projection with this strategy. Under `AutoCreate.None`, apply the migration
+before you deploy the first one.
+
+Members of a composite don't park. A failing event stops the rebuild, or is skipped if the rebuild error options say so.
 
 ## What happens
 

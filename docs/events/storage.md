@@ -65,6 +65,7 @@ Others only exist when the configuration needs them:
 
 | Object | When it exists |
 | ------ | -------------- |
+| `mt_rebuild_output`, `mt_rebuild_input` | At least one composite projection is [rebuilt by identity](/events/projections/rebuilding-by-identity#composite-projections) |
 | `mt_streams_identity` | `opts.Events.EnableStrictStreamIdentityEnforcement` is on |
 | Per-tenant `mt_events_sequence_*` sequences | `opts.Events.UseTenantPartitionedEvents` is on ([per-tenant event partitioning](/multi-tenancy/event-partitioning#per-tenant-event-partitioning)) |
 | `mt_event_tag_*` | One per registered [DCB](/events/dcb) tag type, unless `DcbStorageMode` is `HStore` |

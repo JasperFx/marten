@@ -1229,6 +1229,11 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
     /// </remarks>
     public override bool SupportsAddingProjectionsToComposites => true;
 
+    /// <summary>
+    ///     jasperfx#1571: a composite's members have a slice index table each, created, torn down and rewound with it.
+    /// </summary>
+    public override bool SupportsSliceIndexOnCompositeMembers => true;
+
     public override bool SupportsUpcasting => false;
 
     /// <summary>
@@ -1654,6 +1659,8 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
 
             public void Snapshot<TDoc>(int stageNumber) where TDoc : notnull
                 => _composite.Snapshot<TDoc>(stageNumber);
+
+            public AsyncOptions Options => _composite.Options;
 
             /// <summary>
             ///     #5540 / jasperfx#917. The same forward-plus-cast shape as

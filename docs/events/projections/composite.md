@@ -543,6 +543,8 @@ composite batch, so any entity the upstream just produced is reachable by id reg
 * You can use as many stages as you wish, but we're not sure why you would need to use more than 2 or 3
 * Side effects will work with composite projections, but they will be executed after the entire batch of changes are made for all constituent projections
 * If you rebuild a composite projection, you will have to rebuild all constituent projections
+* A composite projection can be [rebuilt by identity](/events/projections/rebuilding-by-identity#composite-projections) <Badge type="tip" text="10.8" />,
+  one stage after the other. Members of later stages have to declare what they read
 * `composite.Add<T>(o => ..., stageNumber)` <Badge type="tip" text="10.8" /> sets the options of a member where it is
   registered. Settings of the shard, such as the batch size, belong on the composite's own `Options`
 * A composite projection rebuild that fails throws the failing shard's exception, and throws `OperationCanceledException`

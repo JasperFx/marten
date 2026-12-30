@@ -145,7 +145,7 @@ internal sealed partial class RebuildByIdentitySource
                 $"select t.seq_id, {EventTagTable.ValueAsText("t.value", tagType.SimpleType)} as identity from {EventTagTable.QualifiedNameFor(schema, tagType)} as t where t.value = ANY(");
 
             // The text of the tickets, cast to the column's type, so the probe is a range of the primary key
-            builder.AppendParameter(storedForms(tagType, identities), NpgsqlDbType.Text | NpgsqlDbType.Array);
+            builder.AppendParameter(storedForms(tagType.SimpleType, identities), NpgsqlDbType.Text | NpgsqlDbType.Array);
             builder.Append($"::{EventTagTable.PostgresqlTypeFor(tagType.SimpleType)}[]) and t.seq_id <= ");
             builder.AppendParameter(plan.Ceiling, NpgsqlDbType.Bigint);
 
@@ -174,9 +174,9 @@ internal sealed partial class RebuildByIdentitySource
     }
 
     // A date tag from before #6488 may be stored as infinity for the last day there is, and -infinity for the first
-    private static string[] storedForms(ITagTypeRegistration tagType, string[] identities)
+    private static string[] storedForms(Type simpleType, string[] identities)
     {
-        if (tagType.SimpleType != typeof(DateOnly)) return identities;
+        if (simpleType != typeof(DateOnly)) return identities;
 
         return identities
             .Concat(identities.Select(x => DcbTagValueSql.InfinityFor((DateOnly)TagValueCodec.Parse(x, typeof(DateOnly))))

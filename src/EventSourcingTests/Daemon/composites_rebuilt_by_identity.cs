@@ -1,0 +1,176 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using JasperFx;
+using JasperFx.Events;
+using JasperFx.Events.Grouping;
+using JasperFx.Events.Projections;
+using Marten;
+using Marten.Events.Aggregation;
+using Marten.Events.Projections;
+using Marten.Testing.Harness;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+using Shouldly;
+using Weasel.Postgresql;
+using Xunit;
+
+namespace EventSourcingTests.Daemon;
+
+public record StageOrderPlaced(string Product);
+
+public class StageOrder
+{
+    public Guid Id { get; set; }
+    public string Product { get; set; } = "";
+}
+
+public partial class StageOrderProjection: SingleStreamProjection<StageOrder, Guid>
+{
+    public void Apply(StageOrderPlaced e, StageOrder order) => order.Product = e.Product;
+}
+
+public class StageOrderLine
+{
+    public Guid Id { get; set; }
+    public string Description { get; set; } = "";
+}
+
+/// <summary>Is given a session, so it has to say what it reads.</summary>
+public partial class StageOrderLineProjection: MultiStreamProjection<StageOrderLine, Guid>
+{
+    public StageOrderLineProjection() => Identity<Updated<StageOrder>>(x => x.Entity.Id);
+
+    public override Task EnrichEventsAsync(SliceGroup<StageOrderLine, Guid> group, IQuerySession querySession,
+        CancellationToken cancellation) => Task.CompletedTask;
+
+    public void Apply(Updated<StageOrder> e, StageOrderLine line) => line.Description = e.Entity.Product;
+}
+
+/// <summary>
+/// jasperfx#1573: the two tables that a rebuild of a composite by identity needs. The rebuild itself is covered by
+/// <c>CompositeRebuildByIdentityCompliance</c>.
+/// </summary>
+public class composites_rebuilt_by_identity: IAsyncLifetime
+{
+    private const string Schema = "composites_by_identity";
+    private static readonly string[] Tables = ["mt_rebuild_input", "mt_rebuild_output"];
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    public async ValueTask InitializeAsync()
+    {
+        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
+        await conn.OpenAsync(Cancellation);
+        await conn.DropSchemaAsync(Schema, Cancellation);
+    }
+
+    public ValueTask DisposeAsync() => default;
+
+    private static void configure(StoreOptions opts, bool byIdentity)
+    {
+        opts.Connection(ConnectionSource.ConnectionString);
+        opts.DatabaseSchemaName = Schema;
+
+        #region sample_declaring_reads_of_a_composite_member
+
+        opts.Projections.CompositeProjectionFor("Orders", composite =>
+        {
+            composite.Add<StageOrderProjection>();
+
+            // Where the projection is registered, so its class stays as it is
+            composite.Add<StageOrderLineProjection>(o =>
+            {
+                o.ReadsDocumentsOf<StageOrder>();
+                o.UpstreamStateIsEnough = true;
+            }, stageNumber: 2);
+
+            if (byIdentity) composite.Options.RebuildStrategy = RebuildStrategy.ByIdentity;
+        });
+
+        #endregion
+    }
+
+    private static async Task<string[]> tablesAsync()
+    {
+        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
+        await conn.OpenAsync(Cancellation);
+        await using var command = conn.CreateCommand();
+        command.CommandText =
+            $"select table_name from information_schema.tables where table_schema = '{Schema}' and table_name in ('mt_rebuild_input', 'mt_rebuild_output') order by table_name";
+        await using var reader = await command.ExecuteReaderAsync(Cancellation);
+        var names = new System.Collections.Generic.List<string>();
+        while (await reader.ReadAsync(Cancellation)) names.Add(reader.GetString(0));
+        return names.ToArray();
+    }
+
+    private static Task<int> runAsync(params string[] command)
+        => Host.CreateDefaultBuilder()
+            .ConfigureServices(services => services.AddMarten(opts => configure(opts, true)))
+            .RunJasperFxCommands(command);
+
+    [Fact]
+    public async Task the_first_such_composite_brings_its_tables_like_any_other_schema_change()
+    {
+        // A store with the composite, and no strategy
+        await using (var before = DocumentStore.For(opts => configure(opts, false)))
+        {
+            await before.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+            (await tablesAsync()).ShouldBeEmpty();
+        }
+
+        // Now it is rebuilt by identity. The commands of a deployment see what is missing...
+        (await runAsync("db-assert")).ShouldNotBe(0);
+
+        var file = Path.Combine(Path.GetTempPath(), $"{Schema}_{Guid.NewGuid():N}.sql");
+        try
+        {
+            (await runAsync("db-patch", file)).ShouldBe(0);
+            var patch = await File.ReadAllTextAsync(file, Cancellation);
+            foreach (var table in Tables) patch.ShouldContain($"{Schema}.{table}");
+        }
+        finally
+        {
+            File.Delete(file);
+            File.Delete(Path.ChangeExtension(file, ".drop.sql"));
+        }
+
+        (await tablesAsync()).ShouldBeEmpty();
+
+        // ... and apply it
+        (await runAsync("db-apply")).ShouldBe(0);
+        (await tablesAsync()).ShouldBe(Tables);
+        (await runAsync("db-assert")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task without_a_deployment_step_they_are_created_on_first_use()
+    {
+        await using (var before = DocumentStore.For(opts => configure(opts, false)))
+        {
+            await before.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        }
+
+        await using var store = DocumentStore.For(opts => configure(opts, true));
+        await store.Storage.Database.EnsureStorageExistsAsync(typeof(IEvent), Cancellation);
+
+        (await tablesAsync()).ShouldBe(Tables);
+    }
+
+    [Fact]
+    public void the_options_of_a_registration_are_the_members_own()
+    {
+        using var store = DocumentStore.For(opts => configure(opts, true));
+
+        var composite = store.Options.Projections.All.OfType<CompositeProjection>().Single();
+        var member = composite.AllProjections().Single(x => x.ImplementationType == typeof(StageOrderLineProjection));
+        member.Options.DocumentsRead.ShouldBe([typeof(StageOrder)]);
+        member.Options.UpstreamStateIsEnough.ShouldBeTrue();
+
+        var decision = RebuildStrategyDecision.For(composite.Options, composite, store);
+        decision.Effective.ShouldBe(RebuildStrategy.ByIdentity, decision.Reason);
+    }
+}
