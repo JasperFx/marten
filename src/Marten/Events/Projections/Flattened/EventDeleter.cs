@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Reflection;
 using JasperFx.Events;
 using Weasel.Postgresql.Tables;
@@ -14,14 +15,19 @@ internal class EventDeleter<T>: IEventHandler
     private IParameterSetter<IEvent>? _parameter;
     private readonly MemberInfo[] _pkMembers;
 
-    public EventDeleter(MemberInfo[] members, Table table)
+    public EventDeleter(MemberInfo[] members, Table table, LambdaExpression? computedKey = null)
     {
+        ComputedKey = computedKey;
         _pkMembers = members;
     }
 
     public void Compile(EventGraph events, Table table)
     {
-        if (_pkMembers.Length != 0)
+        if (ComputedKey != null)
+        {
+            _parameter = ComputedValue.BuildSetter<T>(ComputedKey, events.Options);
+        }
+        else if (_pkMembers.Length != 0)
         {
             _parameter = FlatTableProjection.BuildPrimaryKeySetter<T>(_pkMembers, events.Options);
         }
@@ -45,6 +51,8 @@ internal class EventDeleter<T>: IEventHandler
     public IParameterSetter<IEvent> KeySetter => _parameter!;
 
     public MemberInfo[] KeyMembers => _pkMembers;
+
+    public LambdaExpression? ComputedKey { get; }
 
     public IReadOnlyList<FlatTableColumnOp> Ops => [];
 

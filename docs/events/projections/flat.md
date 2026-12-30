@@ -114,6 +114,11 @@ A couple notes on this version of the code:
   name for the column, so "activity_type". You can explicitly map the column name yourself.
 * The call to `Map(expression)` chains a fluent builder for the table column if you want to further customize the table
   column with default values or constraints like the `NotNull()`.
+* <Badge type="tip" text="10.8" /> A mapping can also be an expression over the event, such as `map.Map(x => x.Miles * 2, "double_miles")`
+  or `map.Map(x => x.Name.Trim())`. The column holds the value of the expression, or a null if something on the way to the
+  value is null. Before 10.8, Marten silently stored only the member in the expression (`Miles` and `Name`). If you have such a
+  mapping, rebuild the projection after the upgrade so that the older rows are right too. A projection with such a mapping
+  can't be [rebuilt in SQL](#rebuilding-in-sql), so a rebuild applies the events.
 * In this case, I'm building a database row per event stream. The `FlatTableProjection` can also map to arbitrary
   members of each event type.
 * The `Project<T>(lambda)` configuration makes Marten write an upsert statement for each event type, so
