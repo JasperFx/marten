@@ -8,7 +8,8 @@ using JasperFx.Core.Reflection;
 using JasperFx.Events.Aggregation;
 using JasperFx.Events.Descriptors;
 using JasperFx.Events.Projections;
-using JasperFx.Events.Projections.Copies;
+using JasperFx.Events.Projections.Composite;
+using JasperFx.Events.Projections.Switchovers;
 using JasperFx.Events.Subscriptions;
 using Marten.Events.Projections;
 using Marten.Schema;
@@ -42,9 +43,9 @@ internal sealed record CopySource(SwitchoverGroup Group, IReadOnlyList<DocumentM
         }
 
         var composite = source as CompositeProjection;
-        if (composite is { KeepUnchangedMembers: true })
+        if (composite is { LeavesUnchangedMembersAlone: true })
         {
-            unsupported(null, $"The composite projection {projectionName} has KeepUnchangedMembers turned on, which can't be combined with a copy.");
+            unsupported(null, $"The composite projection {projectionName} has KeepUnchangedMembers turned on, and a switchover always builds every member. If that is all right, turn KeepUnchangedMembers off for this deployment and start the switchover again. Turn it on again after the switch.");
         }
 
         IReadOnlyList<IProjectionSource<IDocumentOperations, IQuerySession>> writers = composite == null ? [source] : composite.AllProjections();
@@ -62,9 +63,9 @@ internal sealed record CopySource(SwitchoverGroup Group, IReadOnlyList<DocumentM
             }
 
             var documents = writer.PublishedTypes().Distinct().ToList();
-            if (writer is CompositeProjection)
+            if (writer is CompositeProjection<IDocumentOperations, IQuerySession>)
             {
-                unsupported(member, $"{described} is a composite projection itself.");
+                unsupported(member, $"{described} is a composite projection itself, which a switchover doesn't support yet. Rebuild {projectionName} the normal way, or add the projections of {writer.Name} directly to {projectionName}, which takes one normal rebuild.");
                 continue;
             }
 

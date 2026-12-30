@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 using ImTools;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
-using JasperFx.Events.Projections.Copies;
+using JasperFx.Events.Projections.Switchovers;
 using Marten.Events.Daemon.Switchover;
 using Marten.Storage;
 
@@ -23,7 +23,7 @@ public partial class DocumentStore
     private Func<CancellationToken, Task<int>>? _addMissingPartitions;
     private ImHashMap<string, ProjectionCopyStorage> _copyStorages = ImHashMap<string, ProjectionCopyStorage>.Empty;
 
-    bool IEventStore.SupportsProjectionCopies => Options.Projections.EnableSwitchover;
+    bool IEventStore.SupportsProjectionSwitchovers => Options.Projections.EnableSwitchover;
 
     IProjectionCopyStorage IEventStore.ProjectionCopyStorageFor(IEventDatabase database) => CopyStorageFor(database);
 

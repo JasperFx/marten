@@ -255,6 +255,13 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             names = [tenantShard];
         }
 
+        // marten#6519: the daemon seeds the first position of a copy when its projection doesn't start at the first event
+        var copyShard = names.Length == 0 ? findCopyShard(subscriptionName) : null;
+        if (copyShard != null)
+        {
+            names = [copyShard];
+        }
+
         if (names.Length == 0)
         {
             throw new ArgumentOutOfRangeException(nameof(subscriptionName),
@@ -289,16 +296,24 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             queueParkedRewind(session, name, sequenceFloor ?? 0);
         }
 
-        if (tenantShard != null)
+        if ((tenantShard ?? copyShard) is { TenantId: not null } oneTenant)
         {
             // Only this tenant's dead letters for this shard: every tenant draws its own sequence, so the
             // floor names nothing in any other tenant's events
-            var projectionName = tenantShard.Name;
-            var shardKey = tenantShard.ShardKey;
-            var tenantId = tenantShard.TenantId;
+            var projectionName = oneTenant.Name;
+            var shardKey = oneTenant.ShardKey;
+            var tenantId = oneTenant.TenantId;
             session.DeleteWhere<DeadLetterEvent>(x =>
                 x.ProjectionName == projectionName && x.ShardName == shardKey && x.TenantId == tenantId &&
                 x.EventSequence >= sequenceFloor);
+        }
+        else if (copyShard is { TenantId: null })
+        {
+            // The copy's own, under its own name. Those of the live shard stay
+            var projectionName = copyShard.Name;
+            var shardKey = copyShard.ShardKey;
+            session.DeleteWhere<DeadLetterEvent>(x =>
+                x.ProjectionName == projectionName && x.ShardName == shardKey && x.EventSequence >= sequenceFloor);
         }
         else
         {
@@ -319,6 +334,16 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         var baseIdentity = ShardName.Compose(shard.Name, shard.ShardKey, null, shard.Version).Identity;
         return Options.Projections.AllShards().Any(x => x.Name.Identity == baseIdentity) ? shard : null;
+    }
+
+    // The shard of a projection's copy, when the live shard it belongs to is registered
+    private ShardName? findCopyShard(string identity)
+    {
+        if (!Options.Projections.EnableSwitchover) return null;
+        if (!ShardName.TryParse(identity, out var shard) || shard is not { IsCopy: true }) return null;
+
+        var live = shard.ForLive().Identity;
+        return Options.Projections.AllShards().Any(x => x.Name.Identity == live) || findTenantShard(live) != null ? shard : null;
     }
 
     async Task IEventStore<IDocumentOperations, IQuerySession>.RewindAgentProgressAsync(IEventDatabase database,
@@ -422,7 +447,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
     // marten#6005: see FenceUnslicedShard
     private void queueFenceFor(IDocumentSession session, ShardName shard)
     {
-        if (!FenceUnslicedShard.IsNeededFor(shard)) return;
+        // marten#6519: nothing is fenced for a copy, as in ProjectionBatch.RecordProgress
+        if (shard.IsCopy || !FenceUnslicedShard.IsNeededFor(shard)) return;
 
         session.QueueOperation(new FenceUnslicedShard(Events, shard));
 

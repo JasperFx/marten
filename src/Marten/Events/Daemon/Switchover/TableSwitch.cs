@@ -31,13 +31,14 @@ internal enum SwitchOutcome
 internal sealed record LivePosition(string Shard, long Position);
 
 /// <param name="CopyIsIn">The shadow schema when the switch goes forward, the retired one when it goes back.</param>
+/// <param name="CompletedRecord">What to store as the record. It is asked last, so that it can hold the notices.</param>
 /// <param name="Expected">Where the caller stopped the live shards. For a composite only its own rows, without its members'.</param>
 /// <param name="Tenants">The registered tenants. Rows of others are left out. Null when the store has no list of tenants.</param>
 internal sealed record TableSwitchRequest(
     SwitchoverGroup Group,
     TablePlace CopyIsIn,
     long Revision,
-    string CompletedRecord,
+    Func<SwitchFindings, string> CompletedRecord,
     IReadOnlyList<LivePosition> Expected,
     IReadOnlySet<string>? Tenants,
     TimeSpan TimeLimit)
@@ -223,7 +224,7 @@ internal sealed class TableSwitch
             return (SwitchOutcome.Refused, []);
         }
 
-        await comparePositionsAsync(catalog, request, findings).ConfigureAwait(false);
+        var behind = await comparePositionsAsync(catalog, request, findings).ConfigureAwait(false);
         await parkedIdentitiesAsync(catalog, group, findings).ConfigureAwait(false);
         if (!findings.Ok) return (SwitchOutcome.Refused, []);
 
@@ -262,12 +263,26 @@ internal sealed class TableSwitch
         // One number for all members, above all of theirs, because a composite's agent carries one number for its batch. The
         // progression rows are touched so that a batch above read committed that waits for one of them fails as well
         await catalog.ExecuteAsync(
-            $"update {generations} set generation = (select max(generation) + 1 from {generations} where {ProgressionRows.GenerationsOf(group.Members)}) where {ProgressionRows.GenerationsOf(group.Members)}; " +
+            $"update {generations} set generation = (select max(generation) + 1 from {generations} where {ProgressionRows.GenerationsOf(group.Members)}), guarded = true where {ProgressionRows.GenerationsOf(group.Members)}; " +
             $"update {progression} set last_updated = pg_catalog.transaction_timestamp() where {ProgressionRows.Of(group.Members)}").ConfigureAwait(false);
+
+        if (behind.Count > 0)
+        {
+            await catalog.ExecuteAsync(
+                $"{ProgressionGuard.NameAnyone()}; insert into {progression} as p (name, last_seq_id) values {string.Join(", ", behind.Select(x => $"({Sql.Literal(x.Shard!)}, {x.Count})"))} " +
+                "on conflict (name) do update set last_seq_id = excluded.last_seq_id, last_updated = pg_catalog.transaction_timestamp()").ConfigureAwait(false);
+            foreach (var row in behind)
+            {
+                findings.Notice(row with
+                {
+                    Message = $"{row.Shard} had no position or an old one, although its documents were up to date. An earlier version of Marten left it behind when its composite was rewound or started at a later event. It has the composite's position now."
+                });
+            }
+        }
 
         await catalog.ExecuteAsync(
             $"update {copies} set revision = revision + 1, data = $1::text::jsonb, following = true where projection_name = $2 and version = $3",
-            request.CompletedRecord, group.ProjectionName, (int)group.Version).ConfigureAwait(false);
+            request.CompletedRecord(findings), group.ProjectionName, (int)group.Version).ConfigureAwait(false);
 
         if (BeforeCommit != null) await BeforeCommit(connection, transaction).ConfigureAwait(false);
 
@@ -407,9 +422,16 @@ internal sealed class TableSwitch
     }
 
     // No row and a row at 0 are the same: there is no progress. ShardLayout's fences are no positions either. The members of
-    // a composite write their rows in its batches, so each has to be exactly where the composite is
-    private async Task comparePositionsAsync(TableCatalog catalog, TableSwitchRequest request, SwitchFindings findings)
+    // a composite write their rows in its batches, so each has to be exactly where the composite is.
+    //
+    // One exception on the live side. When a composite was rewound or started at a later event, Marten before 10.8 moved only
+    // the composite's row. Its members' rows were missing or behind from then on, and nothing ever moved them, while their
+    // documents were right. After the switch the live rows are about the copy's tables, which are where the composite is. So
+    // the switch writes that, and this gives back what to write. A copy is made by 10.8, and a member of it without a row may
+    // never have stored anything
+    private async Task<List<SwitchProblem>> comparePositionsAsync(TableCatalog catalog, TableSwitchRequest request, SwitchFindings findings)
     {
+        var behind = new List<SwitchProblem>();
         var group = request.Group;
         var rows = (await catalog.QueryAsync(
                 $"select name::text, last_seq_id from {progression} where last_seq_id > 0 and last_seq_id < {ShardLayout.RebuildFence} and ({ProgressionRows.Of(group.Members)} or {ProgressionRows.Of(copyMembers(group))})",
@@ -436,6 +458,11 @@ internal sealed class TableSwitch
                 var copy = rows.GetValueOrDefault(copyMember.RowPrefix + slot);
                 var wanted = expected.GetValueOrDefault(slot);
                 if (live == wanted && copy == wanted) continue;
+                if (member != group.Projection && live < wanted && copy == wanted)
+                {
+                    behind.Add(new SwitchProblem("member-positions-set", string.Empty) { Shard = name, Tenant = tenant, Member = member.Name, Count = wanted });
+                    continue;
+                }
 
                 static string at(long position) => position == 0 ? "no progress" : position.ToString();
                 findings.Refuse(new SwitchProblem("not-same-position",
@@ -445,6 +472,8 @@ internal sealed class TableSwitch
                 });
             }
         }
+
+        return behind;
     }
 
     // Version 1 writes no version, so "Trip:" is also the start of "Trip:V2:All"

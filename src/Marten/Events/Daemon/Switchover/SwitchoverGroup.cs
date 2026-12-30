@@ -92,15 +92,16 @@ internal static class ProgressionRows
 {
     public const string CopySuffix = ShardName.CopySuffix;
 
-    // As ProgressionGuard reads a name: projection, then V and the version when that is above 1
-    private const string Projection = "pg_catalog.split_part(name, ':', 1)";
-
-    private const string Version =
-        "case when pg_catalog.split_part(name, ':', 2) ~ '^V[0-9]+$' then pg_catalog.substr(pg_catalog.split_part(name, ':', 2), 2)::integer else 1 end";
-
     /// <summary>The condition for every row of the members, whatever their shard and tenant.</summary>
-    public static string Of(IEnumerable<SwitchoverMember> members)
-        => $"({Projection}, {Version}) in ({pairs(members)})";
+    public static string Of(IEnumerable<SwitchoverMember> members) => matching("name", members);
+
+    /// <summary>The same for <c>mt_rebuild_plan</c> and <c>mt_rebuild_queue</c>, where a rebuild by identity has its place.</summary>
+    public static string PlansOf(IEnumerable<SwitchoverMember> members) => matching("shard_name", members);
+
+    // As ProgressionGuard reads a name: projection, then V and the version when that is above 1
+    private static string matching(string column, IEnumerable<SwitchoverMember> members)
+        => $"(pg_catalog.split_part({column}, ':', 1), case when pg_catalog.split_part({column}, ':', 2) ~ '^V[0-9]+$' " +
+           $"then pg_catalog.substr(pg_catalog.split_part({column}, ':', 2), 2)::integer else 1 end) in ({pairs(members)})";
 
     /// <summary>The same for <c>mt_projection_generations</c>.</summary>
     public static string GenerationsOf(IEnumerable<SwitchoverMember> members)

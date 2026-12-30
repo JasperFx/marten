@@ -124,6 +124,8 @@ internal sealed class TenantChange: IAsyncDisposable
 
         await new TableCatalog(change._connection, null, token).ExecuteAsync(
             $"delete from {Sql.Name(eventSchema, EventProgressionTable.Name)} where pg_catalog.strpos(name, '{ProgressionRows.CopySuffix}:') > 0; " +
+            $"delete from {Sql.Name(eventSchema, RebuildQueueTable.Name)} where pg_catalog.strpos(shard_name, '{ProgressionRows.CopySuffix}:') > 0; " +
+            $"delete from {Sql.Name(eventSchema, RebuildPlanTable.Name)} where pg_catalog.strpos(shard_name, '{ProgressionRows.CopySuffix}:') > 0; " +
             $"delete from {Sql.Name(eventSchema, ProjectionCopyShardsTable.Name)}; delete from {Sql.Name(eventSchema, ProjectionCopiesTable.Name)}").ConfigureAwait(false);
     }
 

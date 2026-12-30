@@ -11,7 +11,7 @@ using JasperFx.Events;
 using JasperFx.Events.Aggregation;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
-using JasperFx.Events.Projections.Copies;
+using JasperFx.Events.Projections.Switchovers;
 using JasperFx.Events.Protected;
 using Marten.Events.Daemon.HighWater;
 using Marten.Events.Operations;

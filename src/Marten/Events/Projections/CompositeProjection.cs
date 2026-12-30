@@ -39,6 +39,12 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
         _options = options;
     }
 
+    /// <summary>
+    ///     marten#6519: does a replay leave members alone whose version didn't change? <c>KeepUnchangedMembers</c> has no
+    ///     effect in a composite with more than one stage.
+    /// </summary>
+    internal bool LeavesUnchangedMembersAlone => KeepUnchangedMembers && Stages.Count(x => x.Projections.Count > 0) <= 1;
+
     internal void AttachServiceProvider(IServiceProvider services)
     {
         _services = services;

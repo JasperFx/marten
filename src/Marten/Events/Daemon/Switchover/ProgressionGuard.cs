@@ -33,6 +33,11 @@ namespace Marten.Events.Daemon.Switchover;
 ///         deployment is not disturbed before the first switch.
 ///     </para>
 ///     <para>
+///         Somebody who goes back to such a version after a switch removes the protection, see
+///         <see cref="ProjectionCopyStorage.RemoveProtectionAsync" />. The trigger and the numbers stay, so that the schema has
+///         no difference and no later switch reuses a number. The next switch protects its projection again.
+///     </para>
+///     <para>
 ///         The function reads the generation after PostgreSQL has given it the lock on the progression row, with a
 ///         snapshot of its own. A batch that waited for the switch therefore sees it. A first commit has no row to wait
 ///         for, so there the function locks the generation instead.
@@ -145,10 +150,10 @@ internal class ProgressionGuard: ISchemaObject
 
             if tg_op = 'INSERT' then
                 select g.generation into stored from {Sql.Name(_schema, ProjectionGenerationsTable.Name)} g
-                    where g.projection_name = projection and g.version = projection_version for share;
+                    where g.projection_name = projection and g.version = projection_version and g.guarded for share;
             else
                 select g.generation into stored from {Sql.Name(_schema, ProjectionGenerationsTable.Name)} g
-                    where g.projection_name = projection and g.version = projection_version;
+                    where g.projection_name = projection and g.version = projection_version and g.guarded;
             end if;
 
             if coalesce(stored, 0) > 0 then

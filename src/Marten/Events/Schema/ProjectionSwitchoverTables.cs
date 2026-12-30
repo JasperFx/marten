@@ -26,6 +26,9 @@ internal class ProjectionGenerationsTable: Table
         AddColumn("projection_name", "varchar").NotNull().AsPrimaryKey();
         AddColumn("version", "integer").NotNull().AsPrimaryKey();
         AddColumn("generation", "bigint").NotNull().DefaultValueByExpression("0");
+
+        // False once somebody removed the protection to go back to a Marten that knows nothing of it. The next switch sets it
+        AddColumn("guarded", "boolean").NotNull().DefaultValueByExpression("true");
         PrimaryKeyName = "pk_mt_projection_generations";
     }
 }

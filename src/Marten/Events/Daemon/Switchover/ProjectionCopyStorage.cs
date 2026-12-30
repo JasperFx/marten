@@ -10,7 +10,7 @@ using ImTools;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
-using JasperFx.Events.Projections.Copies;
+using JasperFx.Events.Projections.Switchovers;
 using Marten.Events.Projections;
 using Marten.Events.Schema;
 using Marten.Services;
@@ -49,6 +49,11 @@ internal sealed class ProjectionCopyStorage: IProjectionCopyStorage
     private string shards => Sql.Name(eventSchema, ProjectionCopyShardsTable.Name);
     private string generations => Sql.Name(eventSchema, ProjectionGenerationsTable.Name);
     private string progression => Sql.Name(eventSchema, EventProgressionTable.Name);
+
+    // A plan that an earlier copy left behind would have a new one skip the identities that were done then
+    private string forgetPlansOf(IReadOnlyList<SwitchoverMember> members)
+        => $"delete from {Sql.Name(eventSchema, RebuildQueueTable.Name)} where {ProgressionRows.PlansOf(members)}; " +
+           $"delete from {Sql.Name(eventSchema, RebuildPlanTable.Name)} where {ProgressionRows.PlansOf(members)}";
 
     /// <summary>Where the tables are that are not live. What is built is there, and after a switch what went out.</summary>
     internal static TablePlace PlaceOf(ProjectionCopyRecord record)
@@ -127,7 +132,46 @@ internal sealed class ProjectionCopyStorage: IProjectionCopyStorage
             }
         }
 
-        return new ProjectionCopySnapshot(now[0], stored.Select(x => x.Record).ToArray(), reports);
+        return new ProjectionCopySnapshot(now[0], stored.Select(x => x.Record).ToArray(), reports)
+        {
+            IsProtected = await catalog.ScalarAsync<bool>(
+                $"select exists (select 1 from {generations} where generation > 0 and guarded) and exists (select 1 from pg_catalog.pg_trigger t " +
+                $"where t.tgrelid = {Sql.Literal(progression)}::pg_catalog.regclass and t.tgname = '{ProgressionGuard.TriggerName}' and t.tgenabled in ('O', 'A'))").ConfigureAwait(false)
+        };
+    }, token);
+
+    /// <summary>
+    ///     Lets nodes that know nothing of a switch write again, for somebody who goes back to a Marten before 10.8 or turns the
+    ///     switchover off. Not while there is a copy or an old table, which such a node would leave behind. A copy that is begun
+    ///     right afterwards does no harm: the switch protects its projection again.
+    /// </summary>
+    public Task<ProjectionCopyCheck> RemoveProtectionAsync(CancellationToken token) => withCatalogAsync(async (connection, _) =>
+    {
+        await using var transaction = await connection.BeginTransactionAsync(token).ConfigureAwait(false);
+        var catalog = new TableCatalog(connection, transaction, token);
+        try
+        {
+            // Nobody begins a copy between the look and the change
+            await catalog.ExecuteAsync($"set local lock_timeout = '5s'; lock table {copies} in share row exclusive mode").ConfigureAwait(false);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            return new ProjectionCopyCheck([new ProjectionCopyProblem("lock-timeout", "A switchover is being started or changed at this moment. Try again.")], []);
+        }
+
+        var stored = await readAllAsync(catalog).ConfigureAwait(false);
+        if (stored.Count > 0)
+        {
+            return new ProjectionCopyCheck(stored.Select(x => new ProjectionCopyProblem(ProjectionCopyCodes.CopyExists,
+                $"There is a switchover of projection {x.Record.ProjectionName} ({x.Record.State}). Give it up with --abandon, or drop its old tables with --drop-old.")
+            {
+                Projection = x.Record.ProjectionName
+            }).ToArray(), []);
+        }
+
+        await catalog.ExecuteAsync($"update {generations} set guarded = false where guarded").ConfigureAwait(false);
+        await transaction.CommitAsync(token).ConfigureAwait(false);
+        return new ProjectionCopyCheck([], []);
     }, token);
 
     /// <returns>How many partitions are left.</returns>
@@ -201,11 +245,12 @@ internal sealed class ProjectionCopyStorage: IProjectionCopyStorage
 
             if (!check.Ok) return check;
 
+            var copyMembers = source.Group.Members.Select(x => x.ForCopy()).ToArray();
             try
             {
                 // Adding a foreign key to the copy locks the live table it refers to
                 await catalog.ExecuteAsync(
-                    $"set local lock_timeout = '5s'; delete from {progression} where {ProgressionRows.Of(source.Group.Members.Select(x => x.ForCopy()))}; " +
+                    $"set local lock_timeout = '5s'; delete from {progression} where {ProgressionRows.Of(copyMembers)}; {forgetPlansOf(copyMembers)}; " +
                     $"delete from {shards} where projection_name = {Sql.Literal(record.ProjectionName)} and version = {(int)record.Version}").ConfigureAwait(false);
                 await catalog.ExecuteAsync(builder.CreationScript(copyTablesOf(source, TablePlace.Shadow).Mappings)).ConfigureAwait(false);
             }
@@ -302,7 +347,8 @@ internal sealed class ProjectionCopyStorage: IProjectionCopyStorage
             var tenants = await registeredTenantsAsync(token).ConfigureAwait(false);
 
             var (outcome, keys) = await new TableSwitch(_options, eventSchema) { BeforeCommit = BeforeCommit }.ExecuteAsync(connection,
-                new TableSwitchRequest(source.Group, place, record.Revision, (request.Completed with { Revision = record.Revision + 1 }).ToJson(),
+                new TableSwitchRequest(source.Group, place, record.Revision,
+                    found => (request.CompletedWith(toProblems(found.Notices)) with { Revision = record.Revision + 1 }).ToJson(),
                     request.Expected.Select(x => new LivePosition(x.Name.Identity, x.Sequence)).ToArray(), tenants, request.TimeLimit - clock.Elapsed),
                 findings, token).ConfigureAwait(false);
 
@@ -369,7 +415,7 @@ internal sealed class ProjectionCopyStorage: IProjectionCopyStorage
 
         var members = record.Members.Select(x => new SwitchoverMember(x.Name, x.Version))
             .Prepend(new SwitchoverMember(record.ProjectionName, record.Version)).Select(x => x.ForCopy()).ToArray();
-        await catalog.ExecuteAsync($"delete from {progression} where {ProgressionRows.Of(members)}").ConfigureAwait(false);
+        await catalog.ExecuteAsync($"delete from {progression} where {ProgressionRows.Of(members)}; {forgetPlansOf(members)}").ConfigureAwait(false);
 
         // Another version of the projection can have a copy as well, and dead letters don't say which version they are from
         if ((await readAllAsync(catalog, "where projection_name = $1", record.ProjectionName).ConfigureAwait(false)).Count == 1)

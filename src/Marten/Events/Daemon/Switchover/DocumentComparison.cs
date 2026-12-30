@@ -6,7 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events.Projections;
-using JasperFx.Events.Projections.Copies;
+using JasperFx.Events.Projections.Switchovers;
 
 namespace Marten.Events.Daemon.Switchover;
 
