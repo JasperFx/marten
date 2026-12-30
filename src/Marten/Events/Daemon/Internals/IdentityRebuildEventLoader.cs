@@ -88,7 +88,8 @@ internal sealed class IdentityRebuildEventLoader
         var spec = new Spec(request.Source, request.TenantId, request.AfterSequence, request.Ceiling, request.Limit,
             request.SkipSerializationErrors, request.IncludeTags || request.Source == IdentityEventSource.Tag)
         {
-            Filters = _store.buildEventLoaderFilters(request.EventTypes, null, request.IncludeArchivedEvents, [])
+            Filters = _store.buildEventLoaderFilters(request.EventTypes, request.StreamType,
+                    request.IncludeArchivedEvents, [])
                 .ToArray(),
             IncludeArchivedEvents = request.IncludeArchivedEvents
         };

@@ -401,6 +401,49 @@ public class rebuilding_by_identity_from_tags: OneOffConfigurationsContext
         (await query.LoadAsync<NumberVisits>(2, TestContext.Current.CancellationToken)).ShouldBeNull();
     }
 
+    // The same when only one identity is rebuilt. It used to be folded with the events the projection never saw
+    [Theory]
+    [InlineData(DcbStorageMode.TagTables)]
+    [InlineData(DcbStorageMode.HStore)]
+    public async Task one_identity_is_rebuilt_from_the_projections_stream_type_only(DcbStorageMode mode)
+    {
+        configure(mode, opts =>
+        {
+            opts.Events.RegisterTagType<VisitNumberTag>("visit");
+            var projection = new VisitsProjection<NumberVisits, VisitNumberTag, int>();
+            projection.FilterIncomingEventsOnStreamType(typeof(TextVisits));
+            opts.Projections.Add(projection, ProjectionLifecycle.Async);
+        });
+
+        await using (var session = theStore.LightweightSession())
+        {
+            foreach (var isText in new[] { true, false })
+            {
+                var @event = session.Events.BuildEvent(new Visited());
+                @event.WithTag(new VisitNumberTag(1));
+                if (isText) session.Events.StartStream<TextVisits>(Guid.NewGuid(), @event);
+                else session.Events.StartStream<GuidVisits>(Guid.NewGuid(), @event);
+            }
+
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var daemon = await aCaughtUpDaemonAsync();
+        (await countAsync()).ShouldBe(1);
+
+        await daemon.RebuildIdentityAsync(theShard.Name, null, 1, TestContext.Current.CancellationToken);
+        await daemon.StopAllAsync();
+
+        (await countAsync()).ShouldBe(1);
+
+        async Task<int> countAsync()
+        {
+            await using var query = theStore.QuerySession();
+            return (await query.LoadAsync<NumberVisits>(1, TestContext.Current.CancellationToken)).ShouldNotBeNull()
+                .Count;
+        }
+    }
+
     // A date as a parked identity: written, read back, and its events found by the tag again
     [Theory]
     [InlineData(DcbStorageMode.TagTables)]
