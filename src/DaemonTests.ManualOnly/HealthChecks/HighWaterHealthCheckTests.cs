@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DaemonTests.TestingSupport;
@@ -76,9 +77,8 @@ public class HighWaterHealthCheckTests: DaemonContext
     private Task seedHighWaterMarkAsync(long sequence) => seedProgressionRowAsync("HighWaterMark", sequence);
 
     // Seeds an arbitrary progression row (store-global "HighWaterMark" or a per-tenant
-    // "HighWaterMark:<tenant>" row). marten#5174: last_updated is the per-cycle liveness signal for
-    // per-tenant rows -- mt_mark_event_progression stamps it on EVERY vectorized poll, mark advance or
-    // not -- so it is settable here to simulate a poll loop that has stopped cycling.
+    // "HighWaterMark:<tenant>" row). A tenant's row is written only when its mark advances, so an old
+    // last_updated is what a quiet tenant looks like (jasperfx#1582).
     private async Task seedProgressionRowAsync(string name, long sequence, DateTimeOffset? lastUpdated = null)
     {
         var stamp = lastUpdated is { } at ? $"'{at:O}'::timestamptz" : "now()";
@@ -87,6 +87,29 @@ public class HighWaterHealthCheckTests: DaemonContext
             $"values ('{name}', {sequence}, {stamp}) " +
             "on conflict (name) do update set last_seq_id = excluded.last_seq_id, last_updated = excluded.last_updated";
         await theSession.ExecuteAsync(new NpgsqlCommand(sql));
+    }
+
+    // A coordinator whose daemon runs one shard and last completed a poll cycle at the given time. jasperfx#1582:
+    // that time, and not the row's last_updated, is what the per-tenant rows are judged by.
+    private static IProjectionCoordinator runningDaemon(DateTimeOffset? lastPolledAt, int agents = 1)
+    {
+        var daemon = Substitute.For<IProjectionDaemon>();
+        daemon.HighWaterLastPolledAt.Returns(lastPolledAt);
+        daemon.CurrentAgents().Returns(Enumerable.Range(0, agents).Select(_ => Substitute.For<ISubscriptionAgent>())
+            .ToArray());
+
+        return new StubCoordinator(() => daemon);
+    }
+
+    private class StubCoordinator(Func<IProjectionDaemon> daemon): IProjectionCoordinator
+    {
+        public IProjectionDaemon DaemonForMainDatabase() => daemon();
+        public ValueTask<IProjectionDaemon> DaemonForDatabase(string databaseIdentifier) => new(daemon());
+        public ValueTask<IReadOnlyList<IProjectionDaemon>> AllDaemonsAsync() => new([daemon()]);
+        public Task PauseAsync() => Task.CompletedTask;
+        public Task ResumeAsync() => Task.CompletedTask;
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     // ---- registration --------------------------------------------------------------------
@@ -114,12 +137,12 @@ public class HighWaterHealthCheckTests: DaemonContext
     // reading of its rows: the per-tenant poll times, the heartbeat column it never reads, its database filters and
     // its ExternallyManaged opt-in.
 
-    // ---- per-tenant poll-cycle signal (marten#4986, revised by marten#5174) ---------------
+    // ---- per-tenant poll-cycle signal (marten#4986, revised by marten#5174 and jasperfx#1582) ---
 
     // marten#5174: the ExtendedProgression `heartbeat` column is never written for high-water rows
     // (ExtendedProgressionWriter.OnNext drops HighWaterMark states outright), so the check no longer
-    // reads it. For per-tenant rows the real per-cycle signal is last_updated, which
-    // mt_mark_event_progression stamps on every vectorized poll whether or not the mark advances.
+    // reads it. For per-tenant rows the per-cycle signal is HighWaterLastPolledAt of the daemon in this process.
+    // The same against a daemon that really runs: idle_tenants_and_the_high_water_health_check.
 
     [Fact]
     public async Task healthy_when_the_per_tenant_poll_is_fresh_even_though_the_mark_is_behind()
@@ -132,9 +155,9 @@ public class HighWaterHealthCheckTests: DaemonContext
             x.Projections.AsyncMode = DaemonMode.Solo;
         });
         await appendEventsAsync(20);
-        await seedProgressionRowAsync("HighWaterMark:acme", 1, _now.AddSeconds(-5));
+        await seedProgressionRowAsync("HighWaterMark:acme", 1, _now.AddHours(-1));
 
-        var result = await buildCheck(30.Seconds()).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+        var result = await buildCheck(30.Seconds(), coordinator: runningDaemon(_now.AddSeconds(-5))).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
 
         result.Status.ShouldBe(HealthStatus.Healthy);
     }
@@ -153,7 +176,7 @@ public class HighWaterHealthCheckTests: DaemonContext
         var stats = await theStore.Advanced.FetchEventStoreStatistics(token: TestContext.Current.CancellationToken);
         await seedProgressionRowAsync("HighWaterMark:acme", stats.EventSequenceNumber, _now.AddSeconds(-90));
 
-        var result = await buildCheck(30.Seconds()).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+        var result = await buildCheck(30.Seconds(), coordinator: runningDaemon(_now.AddSeconds(-90))).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
 
         result.Status.ShouldBe(HealthStatus.Unhealthy);
     }
@@ -340,7 +363,7 @@ public class HighWaterHealthCheckTests: DaemonContext
         var stats = await theStore.Advanced.FetchEventStoreStatistics(token: TestContext.Current.CancellationToken);
         await seedProgressionRowAsync("HighWaterMark:acme", stats.EventSequenceNumber, _now.AddSeconds(-90));
 
-        var result = await buildCheck(30.Seconds()).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+        var result = await buildCheck(30.Seconds(), coordinator: runningDaemon(_now.AddSeconds(-90))).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
 
         result.Status.ShouldBe(HealthStatus.Healthy);
     }
@@ -358,7 +381,8 @@ public class HighWaterHealthCheckTests: DaemonContext
         var stats = await theStore.Advanced.FetchEventStoreStatistics(token: TestContext.Current.CancellationToken);
         await seedProgressionRowAsync("HighWaterMark:acme", stats.EventSequenceNumber, _now.AddSeconds(-90));
 
-        var result = await buildCheck(30.Seconds(), includeExternallyManaged: true)
+        var result = await buildCheck(30.Seconds(), includeExternallyManaged: true,
+                coordinator: runningDaemon(_now.AddSeconds(-90)))
             .CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
 
         result.Status.ShouldBe(HealthStatus.Unhealthy);
@@ -402,7 +426,7 @@ public class HighWaterHealthCheckTests: DaemonContext
         await appendEventsAsync(20);
         await seedProgressionRowAsync("HighWaterMark:acme", 5, _now.AddSeconds(-90));
 
-        var result = await buildCheck(30.Seconds()).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+        var result = await buildCheck(30.Seconds(), coordinator: runningDaemon(_now.AddSeconds(-90))).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
 
         result.Status.ShouldBe(HealthStatus.Unhealthy);
     }
@@ -418,7 +442,7 @@ public class HighWaterHealthCheckTests: DaemonContext
         await appendEventsAsync(20);
         await seedProgressionRowAsync("HighWaterMark:acme", 5, _now.AddSeconds(-5));
 
-        var result = await buildCheck(30.Seconds()).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+        var result = await buildCheck(30.Seconds(), coordinator: runningDaemon(_now.AddSeconds(-5))).CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
 
         result.Status.ShouldBe(HealthStatus.Healthy);
     }
@@ -437,14 +461,59 @@ public class HighWaterHealthCheckTests: DaemonContext
         });
         await appendEventsAsync(20);
 
-        var check = buildCheck(30.Seconds());
-
         await seedProgressionRowAsync("HighWaterMark:acme", 1, _now);
+
+        var check = buildCheck(30.Seconds(), coordinator: runningDaemon(_now));
         (await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken)).Status.ShouldBe(HealthStatus.Healthy);
 
         // The poll keeps cycling at the same mark; still healthy a full window later.
         _timeProvider.GetUtcNow().Returns(_now.AddSeconds(60));
-        await seedProgressionRowAsync("HighWaterMark:acme", 1, _now.AddSeconds(60));
+        check = buildCheck(30.Seconds(), coordinator: runningDaemon(_now.AddSeconds(60)));
         (await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken)).Status.ShouldBe(HealthStatus.Healthy);
+    }
+
+    // ---- which process judges the per-tenant rows (jasperfx#1582) -------------------------
+
+    private async Task<HealthStatus> statusOfAnOldTenantRowAsync(IProjectionCoordinator? coordinator)
+    {
+        StoreOptions(x =>
+        {
+            x.Projections.Add(new HwFakeProjection(), ProjectionLifecycle.Async);
+            x.Projections.AsyncMode = DaemonMode.HotCold;
+        });
+        await appendEventsAsync(5);
+        await seedProgressionRowAsync("HighWaterMark:acme", 5, _now.AddHours(-1));
+
+        var result = await buildCheck(30.Seconds(), coordinator: coordinator)
+            .CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+        return result.Status;
+    }
+
+    [Fact]
+    public async Task a_process_without_a_coordinator_does_not_judge_a_per_tenant_row()
+    {
+        (await statusOfAnOldTenantRowAsync(null)).ShouldBe(HealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task a_daemon_without_agents_does_not_judge_a_per_tenant_row()
+    {
+        // A HotCold node that lost its lock keeps its daemon, whose loop stopped with its last agent
+        (await statusOfAnOldTenantRowAsync(runningDaemon(_now.AddHours(-1), agents: 0))).ShouldBe(HealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task a_coordinator_that_runs_nothing_here_does_not_judge_a_per_tenant_row()
+    {
+        // Wolverine's coordinator never builds a daemon to answer, it throws a NotSupportedException
+        var coordinator = new StubCoordinator(() => throw new NotSupportedException("not on this node"));
+
+        (await statusOfAnOldTenantRowAsync(coordinator)).ShouldBe(HealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task a_daemon_that_never_completed_a_poll_is_judged_by_the_row()
+    {
+        (await statusOfAnOldTenantRowAsync(runningDaemon(null))).ShouldBe(HealthStatus.Unhealthy);
     }
 }
