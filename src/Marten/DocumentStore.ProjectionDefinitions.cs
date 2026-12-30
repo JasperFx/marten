@@ -55,11 +55,18 @@ public partial class DocumentStore
     ///     under one definition again. A rebuild of one tenant (<paramref name="tenantId" /> not null) clears
     ///     nothing, because the stored definition is for the projection in the whole database.
     /// </summary>
-    Task IEventStore<IDocumentOperations, IQuerySession>.AfterProjectionRebuiltAsync(IEventDatabase database,
+    async Task IEventStore<IDocumentOperations, IQuerySession>.AfterProjectionRebuiltAsync(IEventDatabase database,
         string projectionName, string? tenantId, CancellationToken token)
-        => Options.Projections.DefinitionTracking == null
-            ? Task.CompletedTask
-            : DefinitionTracker.AfterProjectionRebuiltAsync(database, projectionName, tenantId, token);
+    {
+        // marten#6005: the shards of the projection can start again on every node
+        await finishShardLayoutRebuildAsync(database, projectionName, token).ConfigureAwait(false);
+
+        if (Options.Projections.DefinitionTracking != null)
+        {
+            await DefinitionTracker.AfterProjectionRebuiltAsync(database, projectionName, tenantId, token)
+                .ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     ///     What <c>projections fingerprint --accept</c> calls. Refused, before anything is asked of a database,

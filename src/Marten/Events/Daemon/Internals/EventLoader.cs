@@ -141,7 +141,9 @@ internal sealed class EventLoader: IEventLoader
         _storage = (IEventStorage)store.Options.Providers.StorageFor<IEvent>().QueryOnly;
         _batchSize = options.BatchSize;
         _schemaName = store.Options.Events.DatabaseSchemaName;
-        _hasTypeFilter = filters.OfType<EventTypeFilter>().Any();
+
+        // marten#6005: the streams of one shard can be as sparse as an event type, and the fallbacks help as much
+        _hasTypeFilter = filters.Any(x => x is EventTypeFilter or SliceRangeFilter);
         _hasEventTypeIndex = store.Options.EventGraph.EnableEventTypeIndex;
         _includeArchivedEvents = includeArchivedEvents;
         _skipAheadJoinsStreams = filters.OfType<AggregateTypeFilter>().Any();

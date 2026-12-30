@@ -58,7 +58,10 @@ public class NgramIndex: IndexDefinition
         get
         {
             var useUnaccent = _parent.StoreOptions.Advanced.UseNGramSearchWithUnaccent.ToString().ToUpperInvariant();
-            return [$"{_parent.DatabaseSchemaName}.mt_grams_vector({_dataConfig},{useUnaccent})"];
+
+            // The function lives in the schema of the store, not in the one a document may have for itself, and
+            // NgramSearch() and OrderByNgramRank() call it there. The index is only used if it names the same function.
+            return [$"{_parent.StoreOptions.DatabaseSchemaName}.mt_grams_vector({_dataConfig},{useUnaccent})"];
         }
     }
 

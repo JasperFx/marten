@@ -274,6 +274,7 @@ const config: UserConfig<DefaultTheme.Config> = {
                     { text: 'Testing Projections', link: '/events/projections/testing' },
                     { text: 'Rebuilding Projections', link: '/events/projections/rebuilding' },
                     { text: 'Rebuilding by Identity', link: '/events/projections/rebuilding-by-identity' },
+                    { text: 'Several Shards for One Projection', link: '/events/projections/shards' },
                     { text: 'Tracking Projection Definitions', link: '/events/projections/definitions' },
                     { text: 'Projections and IoC Services', link: '/events/projections/ioc' },
                     { text: 'Ancillary Stores in Projections', link: '/events/projections/ancillary-stores' },

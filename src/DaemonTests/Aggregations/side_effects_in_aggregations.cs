@@ -371,7 +371,8 @@ public partial class Projection1: SingleStreamProjection<SideEffects1, Guid>
 
     public override ValueTask RaiseSideEffects(IDocumentOperations operations, IEventSlice<SideEffects1> slice)
     {
-        if (slice.Snapshot?.A % 5 == 0)
+        // Not for the page with the MTBEvent itself: that would append one more for every page, without end
+        if (slice.Snapshot?.A % 5 == 0 && slice.Events().OfType<IEvent<MTAEvent>>().Any())
         {
             slice.AppendEvent(new MTBEvent());
         }

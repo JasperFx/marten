@@ -269,6 +269,9 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             }
             else
             {
+                // marten#6005: a position is written before the shard's first batch, so its fence goes here
+                queueFenceFor(session, name);
+
                 session.QueueSqlCommand(
                     // #4981: keep last_updated in step with the rewound progress on the update branch
                 $"insert into {Options.EventGraph.ProgressionTable} (name, last_seq_id) values (?, ?) on conflict (name) do update set last_seq_id = ?, last_updated = transaction_timestamp()",
@@ -391,6 +394,62 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             session.QueueOperation(new DeleteProjectionProgress(Events, agent.Name.Identity));
         }
 
+        queueDeleteOfOtherShardCounts(session, source);
+
+        await session.SaveChangesAsync(token).ConfigureAwait(false);
+    }
+
+    // marten#6005: the progress this projection version had with any ShardCount, and the fence of its ranges
+    private void queueDeleteOfOtherShardCounts(IDocumentSession session,
+        IProjectionSource<IDocumentOperations, IQuerySession> source)
+    {
+        // Never in ranges, see ProjectionOptions.ShardCountRefusal
+        if (Options.Events.UseTenantPartitionedEvents) return;
+
+        session.QueueOperation(new DeleteProgressOfEveryShardCount(Events, source.Name, source.Version));
+    }
+
+    // marten#6005: see FenceUnslicedShard
+    private void queueFenceFor(IDocumentSession session, ShardName shard)
+    {
+        if (!FenceUnslicedShard.IsNeededFor(shard)) return;
+
+        session.QueueOperation(new FenceUnslicedShard(Events, shard));
+
+        // Also what a rebuild from a later sequence than 0 writes, and nothing here says which it is
+        session.QueueOperation(new AssertShardLayout(Events, shard, isRebuild: true));
+    }
+
+    // marten#6005: what a rebuild does about the progress the projection version had with another ShardCount. A node with
+    // the old number has no moment to commit or to start a shard, and one with the new number doesn't start its shards
+    // beside the ones that replay, until FinishShardLayoutRebuild. Nothing happens to a projection that always had one.
+    private void queueShardLayoutOfRebuild(IDocumentSession session,
+        IProjectionSource<IDocumentOperations, IQuerySession> source)
+    {
+        if (Options.Events.UseTenantPartitionedEvents) return;
+
+        if (source.Shards().FirstOrDefault() is { } shard && FenceUnslicedShard.IsNeededFor(shard.Name))
+        {
+            queueDeleteOfOtherShardCounts(session, source);
+            session.QueueOperation(new FenceUnslicedShard(Events, shard.Name, ShardLayout.RebuildFence));
+        }
+        else
+        {
+            session.QueueOperation(new FenceFormerRanges(Events, source.Name, source.Version));
+        }
+    }
+
+    // marten#6005: the rebuild that queueShardLayoutOfRebuild() began is done
+    private async Task finishShardLayoutRebuildAsync(IEventDatabase database, string projectionName,
+        CancellationToken token)
+    {
+        if (Options.Events.UseTenantPartitionedEvents) return;
+
+        var source = Options.Projections.All.FirstOrDefault(x => x.Name.EqualsIgnoreCase(projectionName));
+        if (source?.Shards().FirstOrDefault() is not { } shard) return;
+
+        await using var session = LightweightSession(SessionOptions.ForDatabase((IMartenDatabase)database));
+        session.QueueOperation(new FinishShardLayoutRebuild(Events, shard.Name));
         await session.SaveChangesAsync(token).ConfigureAwait(false);
     }
 
@@ -575,6 +634,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             session.QueueOperation(new DeleteProjectionProgress(Events, agent.Name.Identity));
         }
 
+        queueShardLayoutOfRebuild(session, source);
+
         // Rewind previous DeadLetterEvents because you're going to replay them all anyway
         session.DeleteWhere<DeadLetterEvent>(x => x.ProjectionName == source.Name);
 
@@ -730,6 +791,14 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         ILogger loggerFactory, EventFilterable filtering, AsyncOptions shardOptions, ShardName shardName)
     {
         var filters = buildEventLoaderFilters(filtering).ToArray();
+
+        // marten#6005: a shard with a range of the streams reads only theirs. Last, so that the cheaper filters come
+        // before the hash.
+        if (SliceRange.TryParse(shardName.ShardKey, out var range))
+        {
+            filters = [.. filters, new SliceRangeFilter(Options.EventGraph.StreamIdentity, range)];
+        }
+
         var inner = new EventLoader(this, (MartenDatabase)database, shardOptions, filters,
             filtering.IncludeArchivedEvents, shardName) { IncludeEventTags = includeEventTags(filtering) };
         return new ResilientEventLoader(DaemonLoaderPipeline, inner, database);

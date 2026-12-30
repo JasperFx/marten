@@ -659,7 +659,7 @@ returning seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip
             if (relevant.Count == 0) continue;
 
             // Only the node running the shard can rebuild inside it. Leave it for that node's probe otherwise.
-            var daemon = daemonRunning(store, source, tenantId);
+            var daemon = daemonRunning(store, source, tenantId, streamIdFor(streamId));
             if (daemon == null)
             {
                 _logger.LogDebug(
@@ -744,9 +744,9 @@ returning seq_id, tenant_id, stream_id, event_type, skip_starting_sequence, skip
     }
 
     private ProjectionDaemon? daemonRunning(DocumentStore store, IProjectionSource<IDocumentOperations, IQuerySession> source,
-        string tenantId)
+        string tenantId, object streamId)
     {
-        var shards = source.Shards().Select(x => x.Name).ToList();
+        var shards = DocumentStore.ShardsWithStream(source, streamId);
         if (_graph.UseTenantPartitionedEvents)
         {
             shards.AddRange(shards.Select(x => x.ForTenant(tenantId)).ToArray());

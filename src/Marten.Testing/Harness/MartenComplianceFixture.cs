@@ -224,6 +224,22 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
 
     private readonly Dictionary<string, string> _tenantDatabases = new();
 
+    /// <summary>
+    /// The database a shared compliance suite's <paramref name="databaseName"/> stands for in this test process.
+    /// The two MultiDatabaseTenancyCompliance classes ask for the same <c>compliance_mdt_*</c> databases, and each
+    /// drops them once it has run. CI runs the suite in several worker processes, each with a main database of its
+    /// own on one server, so a class in one worker dropped the databases the class in another was using
+    /// ("database compliance_mdt_red does not exist"). These therefore carry the worker's main database in their
+    /// name. Every other name is returned as it is: nothing drops those databases.
+    /// </summary>
+    public static string DatabaseForThisWorker(string databaseName)
+    {
+        if (!databaseName.StartsWith("compliance_mdt_", StringComparison.Ordinal)) return databaseName;
+
+        var main = new NpgsqlConnectionStringBuilder(ConnectionSource.ConnectionString).Database;
+        return $"{databaseName}_{main}".ToLowerInvariant();
+    }
+
     protected override async Task BuildStoreAsync(ComplianceStoreConfig config)
     {
         var options = new StoreOptions();
@@ -236,7 +252,7 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
         _tenantDatabases.Clear();
         foreach (var (tenantId, databaseName) in config.TenantDatabases)
         {
-            _tenantDatabases[tenantId] = databaseName;
+            _tenantDatabases[tenantId] = DatabaseForThisWorker(databaseName);
         }
 
         if (_tenantDatabases.Count > 0)
