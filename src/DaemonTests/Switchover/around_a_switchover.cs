@@ -218,7 +218,7 @@ public class around_a_switchover
         await daemon.StopAllAsync();
         if (!composite) return;
 
-        // The members have rows of their own, live and copy, and those moved with the composite's
+        // The live members had no rows before the switch. Now they have, and those move with the composite's
         var progress = await store.Advanced.AllProjectionProgress(token: Cancellation);
         foreach (var tenant in tenancy == LoadTenancy.PartitionedEvents ? node.Tenants.Select(x => ":" + x) : [""])
         {
@@ -231,7 +231,7 @@ public class around_a_switchover
     [Fact]
     public async Task a_composite_that_never_had_positions_for_its_members()
     {
-        // As Marten before 10.8 left them when a composite started at a later event
+        // As Marten leaves them when a composite starts at a later event
         var node = new SwitchoverNode("switchover_no_members", true, LoadTenancy.Single);
         using var store = await node.CreateDatabaseAsync();
         using var daemon = await store.BuildProjectionDaemonAsync();

@@ -268,7 +268,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
                 $"Unknown subscription name '{subscriptionName}'. Available options are {Options.Projections.AllShards().Select(x => x.Name.Name).Distinct().Join(", ")}");
         }
 
-        foreach (var name in names.SelectMany(withMembers))
+        foreach (var name in names.SelectMany(withMembersOfCopy))
         {
             queueNameAnyone(session);
 
@@ -336,18 +336,20 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         return Options.Projections.AllShards().Any(x => x.Name.Identity == baseIdentity) ? shard : null;
     }
 
-    // A composite and its members, which have progression rows of their own that move in the composite's batches. One that is
-    // left behind, or was never written, is updated by none of them from then on. KeepUnchangedMembers needs the difference
-    private IEnumerable<ShardName> withMembers(ShardName name)
+    // marten#6519: the members of a composite have progression rows of their own, which its batches only move when they are
+    // there. The switch needs them at the composite's position, so a copy that starts at a later event gets them too.
+    // A live composite is left as it is (marten#6276): the switch sets the rows of its members itself
+    private IEnumerable<ShardName> withMembersOfCopy(ShardName name)
     {
+        if (!name.IsCopy) return [name];
+
         var live = name.ForLive();
         var registered = ShardName.Compose(live.Name, live.ShardKey, null, live.Version).Identity;
         var source = Options.Projections.All.FirstOrDefault(x => x.Shards().Any(shard => shard.Name.Identity == registered));
         if (source is not CompositeProjection { LeavesUnchangedMembersAlone: false } composite) return [name];
 
         return composite.AllProjections().SelectMany(x => x.Shards())
-            .Select(x => ShardName.Compose(x.Name.Name, x.Name.ShardKey, live.TenantId, x.Name.Version))
-            .Select(x => name.IsCopy ? x.ForCopy() : x)
+            .Select(x => ShardName.Compose(x.Name.Name, x.Name.ShardKey, live.TenantId, x.Name.Version).ForCopy())
             .Prepend(name);
     }
 

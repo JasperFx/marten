@@ -242,7 +242,7 @@ go on.
 ## Going back to an older version of Marten {#going-back-to-an-older-marten}
 
 A node with a version of Marten before 10.8, or with the setting turned off, doesn't know of a switch. After the first one the
-database refuses its progress for the projection, and a rebuild or a rewind from it changes nothing. So a rollback would
+database refuses its progress for the projection, and a rebuild from it changes nothing. So a rollback would
 make the projection stand still, also when you went back to the old tables or dropped them. Remove this protection first:
 
 1. Give up every copy with `--abandon`, and drop the old tables of every projection with `--drop-old`.
@@ -259,6 +259,12 @@ make the projection stand still, also when you went back to the old tables or dr
 
 Remove it only right before you go back. Until the next switch, a node that slept through an earlier one is no longer
 stopped.
+
+::: warning
+When you're on Marten 10.8 again, stop every older node before the next switch. An older node that holds the lock of a shard is
+noticed, and the switch is refused. One whose daemon runs with `DaemonMode.Solo` takes no lock, so nothing can notice it
+before the switch.
+:::
 
 When the older version is running already and the projection stands still, one statement has the same effect. With the
 schema of your event store:

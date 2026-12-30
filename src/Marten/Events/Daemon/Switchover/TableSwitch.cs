@@ -275,7 +275,7 @@ internal sealed class TableSwitch
             {
                 findings.Notice(row with
                 {
-                    Message = $"{row.Shard} had no position or an old one, although its documents were up to date. An earlier version of Marten left it behind when its composite was rewound or started at a later event. It has the composite's position now."
+                    Message = $"{row.Shard} had no position or an old one, although its documents were up to date. That happens when a composite doesn't start at the first event. It has the composite's position now."
                 });
             }
         }
@@ -424,11 +424,11 @@ internal sealed class TableSwitch
     // No row and a row at 0 are the same: there is no progress. ShardLayout's fences are no positions either. The members of
     // a composite write their rows in its batches, so each has to be exactly where the composite is.
     //
-    // One exception on the live side. When a composite was rewound or started at a later event, Marten before 10.8 moved only
-    // the composite's row. Its members' rows were missing or behind from then on, and nothing ever moved them, while their
-    // documents were right. After the switch the live rows are about the copy's tables, which are where the composite is. So
-    // the switch writes that, and this gives back what to write. A copy is made by 10.8, and a member of it without a row may
-    // never have stored anything
+    // One exception on the live side. When a composite starts at a later event or its position is set, Marten writes only the
+    // composite's row. Its members' rows are missing or behind from then on, and nothing ever moves them, while their
+    // documents are right. After the switch the live rows are about the copy's tables, which are where the composite is. So
+    // the switch writes that, and this gives back what to write. A copy's members get their rows with the composite's, so a
+    // member of it without a row may never have stored anything
     private async Task<List<SwitchProblem>> comparePositionsAsync(TableCatalog catalog, TableSwitchRequest request, SwitchFindings findings)
     {
         var behind = new List<SwitchProblem>();
