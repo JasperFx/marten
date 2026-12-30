@@ -67,6 +67,11 @@ established that a gap is genuinely dead and not as routine maintenance.
 With `UseTenantPartitionedEvents`, each tenant has its own mark. The overload taking a tenant id advances that
 tenant's mark, and the overload without one advances every tenant's mark.
 
+The first mark of a tenant is its highest committed event, so old gaps in its sequence don't delay its projections,
+however many there are. Only a transaction that has already appended for that tenant, and is still open at that moment,
+holds the first mark below a gap until it ends. The gaps the first mark passes are recorded as one skip
+<Badge type="tip" text="10.8" />, without the list of missing sequence numbers when there are more than 10,000 gaps.
+
 Tools that work against any Critter Stack store, such as CritterWatch, use the store-agnostic form on
 `IEventStore` instead (added in JasperFx 2.92.0). It also has a read-only preview, so you can see what an
 advance would skip before you do it:

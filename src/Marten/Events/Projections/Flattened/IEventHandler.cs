@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Reflection;
 using JasperFx.Events;
 using Weasel.Postgresql.Tables;
@@ -48,6 +49,11 @@ internal sealed class FlatTableColumnOp
     ///     The members that lead from the event to the value. Empty when the value does not come from the event.
     /// </summary>
     public MemberInfo[] Members { get; init; } = [];
+
+    /// <summary>
+    ///     The mapping itself when it is more than a member of the event, as <c>x => x.Miles * 2</c> is
+    /// </summary>
+    public LambdaExpression? Computed { get; init; }
 
     /// <summary>
     ///     Reads the value from the event. Null when the value does not come from the event. Built when the
@@ -112,6 +118,11 @@ internal interface IEventHandler
     ///     the event's stream.
     /// </summary>
     MemberInfo[] KeyMembers { get; }
+
+    /// <summary>
+    ///     The source of the primary key when it is more than a member of the event, as <c>x => x.Code.Trim()</c> is
+    /// </summary>
+    LambdaExpression? ComputedKey { get; }
 
     /// <summary>
     ///     What the event does to each column it maps, in the order the mappings were declared. Empty for a delete.

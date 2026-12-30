@@ -558,8 +558,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         foreach (var leaf in progressed)
         {
             session.QueueSqlCommand(
-                $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and tenant_id = ?",
-                leaf.Name, tenantId);
+                $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and greatest(projection_version, 1) = ? and tenant_id = ?",
+                leaf.Name, parkedVersionOf(leaf.Version), tenantId);
 
             if (sliceIndexTableFor(leaf.Name, leaf.Version) is { } sliceIndex)
             {
@@ -568,6 +568,10 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             }
         }
     }
+
+    // Another version may run beside the one that is rebuilt, and what it has parked is not touched. It would lose the
+    // events it holds back otherwise. Versions 0 and 1 are the same version.
+    private static int parkedVersionOf(uint version) => (int)Math.Max(1, version);
 
     // marten#6003: the slice index table of a registered projection version that keeps one, or null
     private string? sliceIndexTableFor(string projectionName, uint version)
@@ -642,8 +646,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         // marten#6003: a rebuild re-folds every identity, so nothing stays parked, and it writes the slice index
         // again from its start
         session.QueueSqlCommand(
-            $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ?",
-            source.Name);
+            $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and greatest(projection_version, 1) = ?",
+            source.Name, parkedVersionOf(source.Version));
 
         if (sliceIndexTableFor(source.Name, source.Version) is { } sliceIndex)
         {
