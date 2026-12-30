@@ -250,7 +250,7 @@ public class tracking_projection_definitions: DefinitionTestContext
         var view = new AcceptingView();
         var input = new ProjectionInput
         {
-            Action = ProjectionAction.definitions, AcceptFlag = Projection.ToLowerInvariant(), YesFlag = true
+            Action = ProjectionAction.definitions, AcceptFlag = true, ProjectionFlag = Projection.ToLowerInvariant(), YesFlag = true
         };
 
         (await new ProjectionFingerprintController([theStore], view).ExecuteAsync(input, Token))
@@ -267,7 +267,7 @@ public class tracking_projection_definitions: DefinitionTestContext
         var view = new AcceptingView();
         var input = new ProjectionInput
         {
-            Action = ProjectionAction.definitions, AcceptFlag = Projection, YesFlag = true
+            Action = ProjectionAction.definitions, AcceptFlag = true, ProjectionFlag = Projection, YesFlag = true
         };
 
         (await new ProjectionFingerprintController([store], view).ExecuteAsync(input, Token)).ShouldBeFalse();
