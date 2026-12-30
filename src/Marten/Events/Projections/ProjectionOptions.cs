@@ -186,7 +186,7 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         {
             ILogger logger = _options.DotNetLogger ?? _options.LogFactory?.CreateLogger<ProjectionOptions>() ?? NullLogger<ProjectionOptions>.Instance;
             logger.LogWarning(
-                "The stored class of an event with the alias '{EventTypeName}' can't be loaded, and several event types of composite projections have that alias: {EventTypes}. Register the right one with Events.AddEventType(), or give them different aliases with Events.MapEventType()",
+                "The stored class of an event with the alias '{EventTypeName}' can't be loaded, and several event types of composite projections have that alias: {EventTypes}. Register the right one with Events.AddEventType()",
                 eventTypeName, types.Select(x => x.FullNameInCode()).Join(", "));
         }
 
