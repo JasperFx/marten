@@ -60,8 +60,12 @@ public partial class Bug_6528_two_daemons_on_one_tenant
     [Fact]
     public async Task neither_daemon_misses_an_append_that_was_open_when_the_other_moved_the_mark()
     {
-        using var blue = buildStore(1.Seconds(), o => o.Projections.Add<BlueTripProjection>(ProjectionLifecycle.Async));
-        using var green = buildStore(4.Seconds(), o => o.Projections.Add<GreenTripProjection>(ProjectionLifecycle.Async));
+        // Green polls less often, so it does not see the tenant caught up in the moment between blue's skip and the
+        // next append. That poll would end its wait for the dead gap, and the test would pass without the fix.
+        using var blue = buildStore(2.Seconds(), 100.Milliseconds(),
+            o => o.Projections.Add<BlueTripProjection>(ProjectionLifecycle.Async));
+        using var green = buildStore(4.Seconds(), 1.Seconds(),
+            o => o.Projections.Add<GreenTripProjection>(ProjectionLifecycle.Async));
 
         await blue.Advanced.Clean.CompletelyRemoveAllAsync(TestContext.Current.CancellationToken);
         await blue.Storage.Database.EnsureStorageExistsAsync(typeof(IEvent), TestContext.Current.CancellationToken);
@@ -89,7 +93,7 @@ public partial class Bug_6528_two_daemons_on_one_tenant
 
         // Past the end of green's threshold, counted from the gap at 6
         var stopwatch = Stopwatch.StartNew();
-        while (stopwatch.Elapsed < 5.Seconds())
+        while (stopwatch.Elapsed < 6.Seconds())
         {
             (await persistedMarkAsync()).ShouldBe(7, "an append that is still open can fill the gap above 7");
             await Task.Delay(100.Milliseconds(), TestContext.Current.CancellationToken);
@@ -107,7 +111,7 @@ public partial class Bug_6528_two_daemons_on_one_tenant
         await greenDaemon.StopAllAsync();
     }
 
-    private static DocumentStore buildStore(TimeSpan threshold, Action<StoreOptions> configure)
+    private static DocumentStore buildStore(TimeSpan threshold, TimeSpan polling, Action<StoreOptions> configure)
         => DocumentStore.For(o =>
         {
             o.Connection(ConnectionSource.ConnectionString);
@@ -121,8 +125,8 @@ public partial class Bug_6528_two_daemons_on_one_tenant
             o.Schema.For<GreenTrip>().DocumentAlias("b6528_green");
 
             o.Projections.StaleSequenceThreshold = threshold;
-            o.Projections.SlowPollingTime = 200.Milliseconds();
-            o.Projections.FastPollingTime = 100.Milliseconds();
+            o.Projections.SlowPollingTime = polling;
+            o.Projections.FastPollingTime = polling;
 
             configure(o);
         });
