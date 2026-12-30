@@ -92,17 +92,21 @@ public partial class DocumentStore
 
     /// <summary>
     ///     The projection's shard that applies the events of a stream: the only one, or with a
-    ///     <see cref="AsyncOptions.ShardCount" /> (marten#6005) the one whose range has the stream.
+    ///     <see cref="AsyncOptions.ShardCount" /> (marten#6005) the one whose range has the stream. A projection by tag
+    ///     always has one shard, and is asked with the value of the tag.
     /// </summary>
     internal static List<ShardName> ShardsWithStream(
         IProjectionSource<IDocumentOperations, IQuerySession> projection, object streamId)
     {
-        var slice = streamId is Guid id ? StreamSlices.For(id) : StreamSlices.For((string)streamId);
-
         return projection.Shards().Select(x => x.Name)
-            .Where(x => !SliceRange.TryParse(x.ShardKey, out var range) || range.Contains(slice))
+            .Where(x => !SliceRange.TryParse(x.ShardKey, out var range) || range.Contains(sliceOf(streamId)))
             .ToList();
     }
+
+    // Only asked for a shard with a range. A projection by tag has none, and its identity is the value of the tag, which
+    // can be of any type
+    private static int sliceOf(object streamId) =>
+        streamId is Guid id ? StreamSlices.For(id) : StreamSlices.For((string)streamId);
 
     // The stream's Guid or string as the projection keys it: itself, or wrapped in the strong-typed id
     private static object projectedIdentityFor(Type identityType, object streamId)
