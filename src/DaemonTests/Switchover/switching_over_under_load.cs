@@ -8,8 +8,10 @@ using System.Threading.Tasks;
 using JasperFx.Core;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
+using JasperFx.Events.Projections;
 using JasperFx.Events.Projections.Switchovers;
 using Marten;
+using Marten.Storage;
 using Shouldly;
 using Xunit;
 
@@ -66,6 +68,69 @@ public class switching_over_under_load
         => goThereAndBackAsync(new SwitchoverNode("switchover_size", true, tenancy) { Parts = _members - 2, Stages = _stages, TenantCount = _tenants },
             _streams, _timeout + (_streams / 200).Seconds(), _eventsPerSecond);
 
+    [Theory]
+    [InlineData(LoadTenancy.Single)]
+    [InlineData(LoadTenancy.PartitionedDocuments)]
+    [InlineData(LoadTenancy.PartitionedEvents)]
+    public Task forward_and_back_by_identity(LoadTenancy tenancy)
+        => goThereAndBackAsync(byIdentity(tenancy), 500, _timeout);
+
+    private static SwitchoverNode byIdentity(LoadTenancy tenancy) => new("switchover_identity", false, tenancy) { Shards = 1, ByIdentity = true };
+
+    // Of the copy, one for each tenant that has events of its own
+    private static async Task<IReadOnlyList<RebuildByIdentityStatus>> plansAsync(SwitchoverNode node, DocumentStore store)
+    {
+        var database = (MartenDatabase)store.Storage.Database;
+        var name = new ShardName(node.Projection).ForCopy();
+        var names = node.Tenancy == LoadTenancy.PartitionedEvents ? node.Tenants.Select(x => name.ForTenant(x)) : [name];
+        var plans = new List<RebuildByIdentityStatus>();
+        foreach (var each in names) plans.Add((await database.ReadRebuildByIdentityStatusAsync(each, Cancellation)).ShouldNotBeNull());
+        return plans;
+    }
+
+    [Theory]
+    [InlineData(LoadTenancy.PartitionedDocuments)]
+    [InlineData(LoadTenancy.PartitionedEvents)]
+    public async Task a_process_that_is_killed_while_it_builds_by_identity(LoadTenancy tenancy)
+    {
+        var node = byIdentity(tenancy);
+        using var store = await node.CreateDatabaseAsync();
+        await node.AddStreamsAsync(store, 5000, Cancellation);
+        var switchovers = ((IEventStore)store).ProjectionSwitchovers();
+        using var first = startNode(node, Dies.WhileItIsBuilt);
+        try
+        {
+            await node.EveryEventCountsOnceAsync(_timeout);
+            var traffic = new SwitchoverTraffic(node, store, 500);
+            shouldHaveSucceeded(await switchovers.StartAsync(node.Projection, token: Cancellation));
+            await untilAsync(x => x!.Shards.All(s => s.IdentitiesDone > 0 || s.CopyPosition > 0), node, store);
+            first.Kill();
+            await first.WaitForExitAsync(new CancellationTokenSource(_timeout).Token);
+
+            var before = await plansAsync(node, store);
+            before.ShouldContain(x => x.State == RebuildByIdentityState.Rebuilding && x.Completed > 0 && x.Completed < x.Total);
+
+            using var second = await store.BuildProjectionDaemonAsync();
+            await second.StartAllAsync();
+            await untilAsync(x => x is { Ready: true, LastComparison: not null }, node, store);
+
+            // It went on where the first one stopped, and didn't begin again
+            var after = await plansAsync(node, store);
+            after.ShouldAllBe(x => x.State == RebuildByIdentityState.Completed && x.Failed == 0);
+            after.Select(x => (x.StartedAt, x.Ceiling, x.Total)).ShouldBe(before.Select(x => (x.StartedAt, x.Ceiling, x.Total)));
+
+            shouldHaveSucceeded(await switchovers.SwitchAsync(node.Projection, token: Cancellation));
+            await Task.Delay(1.Seconds(), Cancellation);
+            await traffic.StopAsync();
+            await node.EveryEventCountsOnceAsync(_timeout);
+            await second.StopAllAsync();
+        }
+        finally
+        {
+            if (!first.HasExited) first.Kill();
+        }
+    }
+
     private async Task goThereAndBackAsync(SwitchoverNode node, int streams, TimeSpan timeout, int eventsPerSecond = 0)
     {
         using var store = await node.CreateDatabaseAsync();
@@ -95,6 +160,7 @@ public class switching_over_under_load
         }
 
         _output.WriteLine($"The copy was ready after {building.Elapsed.TotalSeconds:N0} s, {node.Tenants.Length} tenants, {node.Parts} more members, {streams} streams before it");
+        if (node.ByIdentity) (await plansAsync(node, store)).ShouldAllBe(x => x.State == RebuildByIdentityState.Completed && x.Total > 0 && x.Failed == 0);
 
         await timedAsync("Switch", async () => shouldHaveSucceeded(await switchovers.SwitchAsync(node.Projection, token: Cancellation)));
         await Task.Delay(pause, Cancellation);
@@ -273,7 +339,7 @@ public class switching_over_under_load
             start.ArgumentList.Add(argument);
         }
 
-        start.Environment[NodeVariable] = $"{node.Schema}|{node.Composite}|{node.Tenancy}|{when}";
+        start.Environment[NodeVariable] = $"{node.Schema}|{node.Composite}|{node.Tenancy}|{when}|{node.ByIdentity}";
         return Process.Start(start)!;
     }
 
@@ -285,7 +351,7 @@ public class switching_over_under_load
         Assert.SkipWhen(variable == null, "Started by a_process_that_is_killed");
 
         var parts = variable!.Split('|');
-        var node = new SwitchoverNode(parts[0], bool.Parse(parts[1]), Enum.Parse<LoadTenancy>(parts[2]));
+        var node = bool.Parse(parts[4]) ? byIdentity(Enum.Parse<LoadTenancy>(parts[2])) : new SwitchoverNode(parts[0], bool.Parse(parts[1]), Enum.Parse<LoadTenancy>(parts[2]));
         var when = Enum.Parse<Dies>(parts[3]);
         using var store = node.BuildStore();
         var switches = 0;

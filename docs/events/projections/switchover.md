@@ -144,6 +144,19 @@ user may do so. Otherwise create them, and make that user their owner.
 - `DeleteAllDocumentsAsync()`, `DeleteAllEventDataAsync()` and `CompletelyRemoveAllAsync()` drop every copy and every old
   table as well.
 
+## Building the copy by identity {#building-a-copy-by-identity}
+
+When a projection is [rebuilt by identity](/events/projections/rebuilding-by-identity), its copy is built that way too: one
+document at a time with all of its events, up to where the live projection was when the copy began. After that the copy
+follows event by event like any other. A crash or a deployment in the middle doesn't start it over.
+
+`projections switchover --status` shows how many identities are done. The position of the copy stays at 0 until the last one
+is, so it says nothing about the progress here.
+
+A copy can't [park an identity](/events/async-daemon/errors#parking-a-failing-identity). One that fails stops the copy until
+it can be built. Where a rebuild falls back to the sequence, for example in a composite or with a shard count, the copy does
+so as well.
+
 ## Read replicas {#switchover-and-read-replicas}
 
 The switch arrives on a replica as one transaction, so a query there finds the old tables or the new ones and never

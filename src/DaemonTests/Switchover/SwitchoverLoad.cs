@@ -140,6 +140,9 @@ public sealed record SwitchoverNode(string Schema, bool Composite, LoadTenancy T
     /// <summary>Of the single stream projection when it isn't in a composite.</summary>
     public int Shards { get; init; } = 2;
 
+    /// <summary>The single stream projection is rebuilt one stream at a time, so its copy is built that way too.</summary>
+    public bool ByIdentity { get; init; }
+
     /// <summary>More members of the composite, each with a table of its own.</summary>
     public int Parts { get; init; }
 
@@ -178,7 +181,14 @@ public sealed record SwitchoverNode(string Schema, bool Composite, LoadTenancy T
         }
         else
         {
-            opts.Projections.Add(new HaulProjection(), ProjectionLifecycle.Async, asyncConfiguration: x => x.ShardCount = Shards);
+            opts.Projections.Add(new HaulProjection(), ProjectionLifecycle.Async, asyncConfiguration: x =>
+            {
+                x.ShardCount = Shards;
+                if (!ByIdentity) return;
+
+                x.RebuildStrategy = RebuildStrategy.ByIdentity;
+                x.RebuildByIdentityPageSize = 5;
+            });
             opts.Projections.Add(new HaulDriverProjection(), ProjectionLifecycle.Async);
         }
 
