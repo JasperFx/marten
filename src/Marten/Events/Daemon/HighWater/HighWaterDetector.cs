@@ -58,6 +58,21 @@ internal class HighWaterDetector: IHighWaterDetector
         public bool IsSameGapAs(TenantStaleObservation other) => Mark == other.Mark && MarkEvent == other.MarkEvent;
     }
 
+    // #6530: tenants without a persisted mark whose first mark waits for an append that was open when this detector
+    // first saw them. Ceiling is the highest event committed at that sight, Holders the transactions that had drawn
+    // from the tenant's sequence and were still open then. Every number up to Ceiling was drawn before that sight, so
+    // once those transactions have ended nothing can fill a gap below it any more. Prefix is how far the committed
+    // events reach without a gap, and is not written as the mark while the tenant waits: a persisted mark sends every
+    // detector to the walk below, which pays one stale threshold for each old gap. SequenceId is the oid of the
+    // sequence, which a removed and re-added tenant does not share with its former self.
+    private readonly ConcurrentDictionary<string, TenantFirstMark> _tenantFirstMarks = new();
+
+    private sealed record TenantFirstMark(long SequenceId, long Ceiling, long Prefix, DateTimeOffset Since,
+        string[] Holders);
+
+    // Who can still fill a gap below a tenant's committed height, see readOpenAppendsAsync
+    private sealed record TenantOpenAppends(long SequenceId, string[] Holders);
+
     // #4953: bookkeeping for the store-global sequence gap the mark is currently stuck under. Records
     // WHEN the detector first saw the mark pinned at this position, plus the snapshot xmax and the
     // highest reserved sequence from that same statistics reading. The stale threshold is measured
@@ -758,6 +773,7 @@ left join lateral (
         {
             var results = new List<HighWaterStatistics>(tenantIds.Count);
             var stuckTenants = new List<MartenHighWaterStatistics>();
+            var unmarkedTenants = new List<MartenHighWaterStatistics>();
 
             await using (var cmd = conn.CreateCommand(sql)
                              .With("tenants", tenantIds.ToArray())
@@ -795,10 +811,14 @@ left join lateral (
                     // last good mark.
                     if (lastSeqId == 0)
                     {
-                        // No persisted progression row yet — seed from the tenant's committed
-                        // max(seq_id), exactly the pre-#4867 first-sighting behavior.
+                        // No persisted progression row yet — seed from the tenant's committed max(seq_id), unless
+                        // an append that is still open can fill a gap below it (#6530, setFirstMarksAsync).
                         statistics.CurrentMark = statistics.SafeStartMark = lastValue;
                         _tenantStaleSince.TryRemove(tenantId, out _);
+                        if (lastValue > 0)
+                        {
+                            unmarkedTenants.Add(statistics);
+                        }
                     }
                     else if (lastValue <= lastSeqId)
                     {
@@ -826,8 +846,18 @@ left join lateral (
                         stuckTenants.Add(statistics);
                     }
 
+                    if (lastSeqId > 0 || lastValue == 0)
+                    {
+                        _tenantFirstMarks.TryRemove(tenantId, out _);
+                    }
+
                     results.Add(statistics);
                 }
+            }
+
+            if (unmarkedTenants.Count > 0 && _settings.UseTransactionEvidenceForGapSkipping)
+            {
+                await setFirstMarksAsync(conn, unmarkedTenants, token).ConfigureAwait(false);
             }
 
             if (stuckTenants.Count > 0)
@@ -854,6 +884,123 @@ left join lateral (
         {
             await conn.CloseAsync().ConfigureAwait(false);
         }
+    }
+
+    // #6530: the first mark of a tenant is its highest committed event, whatever gaps are below it, as long as nothing
+    // can fill them. The old gaps of a tenant cost nothing here, however many there are. Only a transaction that has
+    // drawn from the tenant's own sequence and is still open holds the mark, below the first gap.
+    private async Task setFirstMarksAsync(NpgsqlConnection conn, IReadOnlyList<MartenHighWaterStatistics> tenants,
+        CancellationToken token)
+    {
+        // After the poll has read each tenant's height, never before: an append that is open now drew its numbers
+        // before that height was committed or is above it, and one that is not open any more has nothing left to fill.
+        var openAppends = await readOpenAppendsAsync(conn, tenants, token).ConfigureAwait(false);
+
+        foreach (var statistics in tenants)
+        {
+            var tenantId = statistics.TenantId!;
+            var ceiling = statistics.HighestSequence;
+
+            if (openAppends.TryGetValue(tenantId, out var open))
+            {
+                if (!_tenantFirstMarks.TryGetValue(tenantId, out var first) || first.SequenceId != open.SequenceId)
+                {
+                    first = new TenantFirstMark(open.SequenceId, ceiling, 0, statistics.Timestamp, open.Holders);
+                }
+
+                ceiling = first.Ceiling;
+
+                if (first.Holders.Intersect(open.Holders).Any())
+                {
+                    var prefix = await readContiguousPrefixAsync(conn, tenantId, first.Prefix, ceiling, token)
+                        .ConfigureAwait(false);
+
+                    if (prefix < ceiling)
+                    {
+                        var age = statistics.Timestamp.Subtract(first.Since);
+                        var cap = _settings.SkipStaleGapsDespiteLiveTransactionsAfter;
+                        if (cap == null || age < cap.Value)
+                        {
+                            _logger.LogInformation(
+                                "Daemon high water detection for tenant {TenantId} is holding its first mark at {Mark}, below {Ceiling}, for {Age} because an append that was open when it was first seen can still fill the sequence gap above it",
+                                tenantId, prefix, ceiling, age);
+
+                            _tenantFirstMarks[tenantId] = first with { Prefix = prefix };
+                            statistics.CurrentMark = statistics.SafeStartMark = prefix;
+                            continue;
+                        }
+
+                        _logger.LogWarning(
+                            "Daemon high water detection for tenant {TenantId} is setting its first mark to {Ceiling} DESPITE an append that is still open and can fill the sequence gap above {Mark}, because it has waited for {Age}, past the configured SkipStaleGapsDespiteLiveTransactionsAfter cap of {Cap}",
+                            tenantId, ceiling, prefix, age, cap);
+                    }
+                }
+            }
+
+            _tenantFirstMarks.TryRemove(tenantId, out _);
+            statistics.CurrentMark = statistics.SafeStartMark = ceiling;
+        }
+    }
+
+    // #6530: the open transactions that have drawn from each tenant's own sequence. nextval() takes a RowExclusiveLock
+    // on the sequence and the transaction keeps it to its end, so this also sees an append that has drawn its numbers
+    // and has not inserted anything yet, and a prepared transaction. pg_locks shows every lock to every role.
+    private async Task<Dictionary<string, TenantOpenAppends>> readOpenAppendsAsync(NpgsqlConnection conn,
+        IReadOnlyList<MartenHighWaterStatistics> tenants, CancellationToken token)
+    {
+        var sql = $@"
+select i.tenant_id,
+       c.oid::bigint,
+       coalesce(array_agg(l.virtualtransaction) filter (where l.virtualtransaction is not null), '{{}}'::text[])
+from unnest(:tenants) as i(tenant_id)
+join {_graph.Options.TenantPartitions!.TenantsTableName} p on p.partition_value = i.tenant_id
+join pg_class c on c.relname = 'mt_events_sequence_' || p.partition_suffix and c.relkind = 'S'
+join pg_namespace n on n.oid = c.relnamespace and n.nspname = :schema
+left join pg_locks l
+  on l.relation = c.oid
+ and l.locktype = 'relation'
+ and l.mode = 'RowExclusiveLock'
+ and l.granted
+ and l.database = (select d.oid from pg_database d where d.datname = current_database())
+group by i.tenant_id, c.oid;";
+
+        var openAppends = new Dictionary<string, TenantOpenAppends>(tenants.Count);
+
+        await using var cmd = conn.CreateCommand(sql)
+            .With("tenants", tenants.Select(x => x.TenantId!).ToArray())
+            .With("schema", _graph.DatabaseSchemaName);
+        await using var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            openAppends[await reader.GetFieldValueAsync<string>(0, token).ConfigureAwait(false)] =
+                new TenantOpenAppends(
+                    await reader.GetFieldValueAsync<long>(1, token).ConfigureAwait(false),
+                    await reader.GetFieldValueAsync<string[]>(2, token).ConfigureAwait(false));
+        }
+
+        return openAppends;
+    }
+
+    // How far a tenant's committed events reach without a gap from a point that has none below it. Stops at the first
+    // gap. Without one it reads the index up to the ceiling, once, which must not end in a command timeout: the tenant
+    // would never get its first mark.
+    private async Task<long> readContiguousPrefixAsync(NpgsqlConnection conn, string tenantId, long from, long ceiling,
+        CancellationToken token)
+    {
+        await using var cmd = conn.CreateCommand($@"
+select g.prev_seq
+from (select e.seq_id, lag(e.seq_id, 1, :from) over (order by e.seq_id) as prev_seq
+      from {_graph.DatabaseSchemaName}.mt_events e
+      where e.tenant_id = :tenant and e.seq_id > :from and e.seq_id <= :ceiling) g
+where g.seq_id - g.prev_seq > 1
+order by g.seq_id
+limit 1;")
+            .With("tenant", tenantId)
+            .With("from", from)
+            .With("ceiling", ceiling);
+        cmd.CommandTimeout = 0;
+
+        return await cmd.ExecuteScalarAsync(token).ConfigureAwait(false) is long prefix ? prefix : ceiling;
     }
 
     // #6528: the id of the event at each stuck tenant's mark. A query of its own, so a poll that finds no tenant under
@@ -1082,6 +1229,12 @@ select coalesce(
     // JasperFx's TenantedHighWaterCoordinator on each vectorized per-tenant poll.
     public Task MarkHighWaterForTenantAsync(string tenantId, long sequence, CancellationToken token)
     {
+        // #6530: a first mark that still waits for an open append is not written, see _tenantFirstMarks
+        if (_tenantFirstMarks.TryGetValue(tenantId, out var first) && sequence < first.Ceiling)
+        {
+            return Task.CompletedTask;
+        }
+
         return _runner.Query(new MarkTenantHighWaterQueryHandler(_graph, tenantId, sequence), token);
     }
 
