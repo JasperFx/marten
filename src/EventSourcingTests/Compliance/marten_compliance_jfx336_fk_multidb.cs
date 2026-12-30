@@ -42,12 +42,35 @@ public class master_table_multi_database_tenancy_compliance
 /// Drops the databases <see cref="MultiDatabaseTenancyCompliance{TFixture,TOperations,TQuerySession}" /> asked the
 /// fixture for, after every fact of the class has run. Each fact's fixture creates them only if they are missing.
 /// </summary>
+/// <remarks>
+/// The names are fixed by the shared suite, and two classes here use them. A run with several worker processes can put
+/// the two in different lanes, where the first to finish dropped the databases under the other (3D000, or 42P04 when
+/// both created one). So a class holds a lock on the server while it runs, and the other waits for it.
+/// </remarks>
 public sealed class MultiDatabaseTenancyDatabases: IAsyncLifetime
 {
-    public ValueTask InitializeAsync() => default;
+    private const long LockId = 1488_1562;
+
+    private NpgsqlConnection _lock;
+
+    public async ValueTask InitializeAsync()
+    {
+        // Advisory locks belong to a database, and every lane has its own, so take this one where all lanes meet.
+        // Not pooled, so that closing the connection releases the lock.
+        _lock = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(ConnectionSource.AdminConnectionString)
+        {
+            Database = "postgres", Pooling = false, CommandTimeout = 300
+        }.ConnectionString);
+        await _lock.OpenAsync();
+
+        await using var command = new NpgsqlCommand($"select pg_advisory_lock({LockId})", _lock);
+        await command.ExecuteNonQueryAsync();
+    }
 
     public async ValueTask DisposeAsync()
     {
+        await using var held = _lock;
+
         NpgsqlConnection.ClearAllPools();
 
         await using var conn = new NpgsqlConnection(ConnectionSource.AdminConnectionString);
