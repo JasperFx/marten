@@ -261,7 +261,11 @@ internal class JoinSelectParser: ExpressionVisitor
         }
 
         var member = members.MemberFor(memberExpr);
-        return new CteAliasedFragment(cteAlias, member.TypedLocator);
+
+        // #6165: match DateTimeMember's ISelectableMember projection inside jsonb_build_object.
+        // A bare scalar (no current field) still needs the typed timestamp.
+        var locator = _currentField != null && member is DateTimeMember ? member.RawLocator : member.TypedLocator;
+        return new CteAliasedFragment(cteAlias, locator);
     }
 
     /// <summary>
