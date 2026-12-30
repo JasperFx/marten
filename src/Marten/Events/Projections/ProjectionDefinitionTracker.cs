@@ -469,8 +469,8 @@ internal sealed class ProjectionDefinitionTracker
                     {
                         report(database, running, "Changed:Unknown",
                             wasNotSeenBefore(comparison) ? LogLevel.Information : levelFor(tracking),
-                            "Whether projection {Projection} (version {Version}) changed can't be told from its definitions. The new definition was recorded in database {Database}, and this is not reported again. If the projection did change, rebuild it or bump its version.\n{Description}",
-                            running.Name, running.Version, database.Identifier, description);
+                            "Marten couldn't fully compare the two definitions of projection {Projection} (version {Version}) in database {Database}, so it doesn't know whether the stored documents need anything. The projection keeps running. The new definition was recorded, and this is not logged again. If the projection did change, rebuild it or bump its version. The reason:\n{Description}\n{HowToSeeMore}",
+                            running.Name, running.Version, database.Identifier, description, howToSeeMore(running.Name));
                         return;
                     }
 
@@ -512,6 +512,14 @@ internal sealed class ProjectionDefinitionTracker
             $"To clear it: rebuild the projection ('projections rebuild --projection {projectionName}', or IProjectionDaemon.RebuildProjectionAsync), " +
             $"bump its version, or accept the change as it is with 'projections definitions --accept {projectionName}' " +
             $"or store.Advanced.AcceptProjectionDefinitionAsync(\"{projectionName}\", token).";
+    }
+
+    // The database holds the new definition as the clean one by now, so only a lock file still has the earlier one
+    private static string howToSeeMore(string projectionName)
+    {
+        return
+            $"To see more: 'projections definitions --projection \"{projectionName}\"' shows what the definition of this build holds, " +
+            "and 'projections definitions --check <lock file>' compares this build with the lock file of the version before.";
     }
 
     // Nothing hints at a change when it is only that the earlier definition, or the one of a member, has no code to compare

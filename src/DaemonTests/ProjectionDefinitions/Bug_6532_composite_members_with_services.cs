@@ -310,7 +310,7 @@ public class Bug_6532_composite_members_with_services: IAsyncLifetime
         state.Stored.Clean.ShouldBe(running);
 
         // Said once, and not as a change
-        var said = logger.Entries.Single(x => x.Message.Contains("can't be told"));
+        var said = logger.Entries.Single(x => x.Message.Contains("couldn't fully compare"));
         said.Message.ShouldNotContain("mix of two definitions");
         said.Message.ShouldNotContain("Re-fold");
         said.Message.ShouldNotContain("New version");

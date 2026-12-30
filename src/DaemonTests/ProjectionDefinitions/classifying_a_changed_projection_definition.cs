@@ -199,7 +199,13 @@ public class classifying_a_changed_projection_definition: DefinitionTestContext
 
         var state = await StateAsync(store);
         state!.IsMixed.ShouldBeFalse();
-        DefinitionEntries(theLogger, LogLevel.Warning).Single().Message.ShouldContain("can't be told");
+
+        // Which projection, why, and where to look
+        var said = DefinitionEntries(theLogger, LogLevel.Warning).Single().Message;
+        said.ShouldContain("couldn't fully compare the two definitions of projection " + state.Name);
+        said.ShouldContain("because a class was renamed");
+        said.ShouldContain($"projections definitions --projection \"{state.Name}\"");
+        said.ShouldContain("projections definitions --check <lock file>");
     }
 
     [Fact]

@@ -99,6 +99,10 @@ public class definitions_recorded_by_an_earlier_version: IAsyncLifetime
         await daemon.StopAllAsync();
     }
 
+    // Only the way of hashing differs, or a part of the code couldn't be seen before
+    private static bool saysItIsUnknown(string message)
+        => message.Contains("which hashes code differently") || message.Contains("couldn't fully compare");
+
     [Theory]
     [InlineData(ProjectionDefinitionTracking.Record)]
     [InlineData(ProjectionDefinitionTracking.Warn)]
@@ -121,14 +125,14 @@ public class definitions_recorded_by_an_earlier_version: IAsyncLifetime
         }
 
         // Said once for each projection, whether or not a member could be seen before (marten#6532), and not as a warning
-        logger.Entries.Where(x => x.Message.Contains("can't be told")).Select(x => x.Level)
+        logger.Entries.Where(x => saysItIsUnknown(x.Message)).Select(x => x.Level)
             .ShouldBe([LogLevel.Information, LogLevel.Information]);
         logger.Entries.ShouldNotContain(x => x.Message.Contains("changed without a version bump"));
 
         // And not again
         var next = new RecordingLogger();
         await runAsync(theNode(tracking, next));
-        next.Entries.ShouldNotContain(x => x.Message.Contains("can't be told"));
+        next.Entries.ShouldNotContain(x => saysItIsUnknown(x.Message));
     }
 
     [Fact]

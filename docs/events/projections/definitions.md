@@ -159,7 +159,7 @@ The three modes differ in how a change is reported:
 | --- | --- |
 | `Record` | Logged at information level |
 | `Warn` | Logged as a warning, with the changed components, the answer and how to clear it |
-| `Throw` | The projection does not run, so no document is written under the changed definition. See below |
+| `Throw` | The projection does not run, so no document is written under the changed definition. See below. When the answer is *Unknown*, it does run: Marten logs that once and records the new definition |
 
 Under `Throw`:
 
@@ -177,6 +177,14 @@ Under `Throw`:
   the next save, so clearing the change lets the sessions through without a restart.
 
 The exception names the database, and lists the changed components, the answer, and how to clear it.
+
+`Throw` does not stop a projection when Marten can't tell whether it changed, for example after its class was renamed. A
+harmless rename would stop it as well. So a real change that is made together with the rename is only one warning in the
+log, which names the projection and the reason. Two things help against that:
+
+- Rename a projection class in a change of its own, and change what it does in another one.
+- Compare the lock file in CI. `projections definitions --check projections.lock.json` fails for *Unknown* too, unless
+  you pass `--fail-on`.
 
 An async projection that has no progress yet starts at the first event. So when a projection goes from inline to async
 and nothing else changed, call `SubscribeAsInlineToAsync()` on its options, or it applies every event again to the
