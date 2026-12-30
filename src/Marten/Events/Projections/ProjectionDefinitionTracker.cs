@@ -332,7 +332,7 @@ internal sealed class ProjectionDefinitionTracker
     }
 
     /// <summary>
-    /// Refuse, with the exception <c>projections fingerprint --accept</c> prints, on a store that does not track
+    /// Refuse, with the exception <c>projections definitions --accept</c> prints, on a store that does not track
     /// projection definitions.
     /// </summary>
     internal static void AssertTracking(StoreOptions options)
@@ -473,7 +473,7 @@ internal sealed class ProjectionDefinitionTracker
     {
         return
             $"To clear it: rebuild the projection ('projections rebuild --projection {projectionName}', or IProjectionDaemon.RebuildProjectionAsync), " +
-            $"bump its version, or accept the change as it is with 'projections fingerprint --accept {projectionName}' " +
+            $"bump its version, or accept the change as it is with 'projections definitions --accept {projectionName}' " +
             $"or store.Advanced.AcceptProjectionDefinitionAsync(\"{projectionName}\", token).";
     }
 

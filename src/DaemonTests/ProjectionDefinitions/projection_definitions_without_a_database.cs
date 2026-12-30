@@ -31,7 +31,7 @@ public class DefTripSummaryProjection: SingleStreamProjection<DefTripSummary, Gu
 }
 
 /// <summary>
-/// jasperfx#1575 / marten#6006: the check that runs in CI. <c>projections fingerprint --write</c> and
+/// jasperfx#1575 / marten#6006: the check that runs in CI. <c>projections definitions --write</c> and
 /// <c>--check</c>, and <c>AssertProjectionDefinitionsMatch</c>, ask a Marten store for its projection definitions
 /// and nothing else, so they work where no database can be reached.
 /// </summary>
@@ -55,7 +55,7 @@ public class projection_definitions_without_a_database: IDisposable
             Host = "127.0.0.1", Port = 1, Timeout = 1
         }.ConnectionString;
 
-    // Built, never started: what the command line does for the fingerprint action
+    // Built, never started: what the command line does for the definitions action
     private IHost aHost<TInline>() where TInline : SingleStreamProjection<DefTrip, Guid>, new()
     {
         var host = Host.CreateDefaultBuilder()
@@ -75,9 +75,9 @@ public class projection_definitions_without_a_database: IDisposable
         return host;
     }
 
-    private static (bool Passed, RecordingView View) fingerprint(IHost host, Action<ProjectionInput> configure)
+    private static (bool Passed, RecordingView View) theDefinitionsAction(IHost host, Action<ProjectionInput> configure)
     {
-        var input = new ProjectionInput { Action = ProjectionAction.fingerprint };
+        var input = new ProjectionInput { Action = ProjectionAction.definitions };
         configure(input);
 
         var view = new RecordingView();
@@ -104,13 +104,13 @@ public class projection_definitions_without_a_database: IDisposable
     {
         var host = aHost<DefTripProjectionA>();
 
-        var written = fingerprint(host, x => x.WriteFlag = theLockFile);
+        var written = theDefinitionsAction(host, x => x.WriteFlag = theLockFile);
         written.Passed.ShouldBeTrue(string.Join("\n", written.View.Errors));
 
         ProjectionDefinitionLock.ReadFrom(theLockFile).Entries.Select(x => x.Definition.Name)
             .ShouldBe([DefinitionTestContext.Projection, nameof(DefTripSummary)], ignoreOrder: true);
 
-        var check = fingerprint(host, x => x.CheckFlag = theLockFile);
+        var check = theDefinitionsAction(host, x => x.CheckFlag = theLockFile);
         check.Passed.ShouldBeTrue(string.Join("\n", check.View.Errors));
         check.View.Checks.Single().HasDifferences.ShouldBeFalse();
 
@@ -121,12 +121,12 @@ public class projection_definitions_without_a_database: IDisposable
     [Fact]
     public void a_changed_projection_fails_the_check_with_no_database()
     {
-        fingerprint(aHost<DefTripProjectionA>(), x => x.WriteFlag = theLockFile).Passed.ShouldBeTrue();
+        theDefinitionsAction(aHost<DefTripProjectionA>(), x => x.WriteFlag = theLockFile).Passed.ShouldBeTrue();
 
         // Another build of the application: the inline projection handles one more event type
         var changed = aHost<DefTripProjectionB>();
 
-        var check = fingerprint(changed, x => x.CheckFlag = theLockFile);
+        var check = theDefinitionsAction(changed, x => x.CheckFlag = theLockFile);
         check.Passed.ShouldBeFalse();
 
         var difference = check.View.Checks.Single().Differences.Single().Comparison;

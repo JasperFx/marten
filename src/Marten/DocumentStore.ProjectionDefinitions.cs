@@ -33,7 +33,7 @@ public partial class DocumentStore
     /// <summary>
     ///     The definition of every registered projection, inline and async, as this build has it. Overrides the
     ///     default, which answers from the async shards alone and so leaves the inline projections out. It reads
-    ///     types and the assembly's attributes only: no database is opened, so <c>projections fingerprint</c> and
+    ///     types and the assembly's attributes only: no database is opened, so <c>projections definitions</c> and
     ///     <c>AssertProjectionDefinitionsMatch</c> work for a Marten application with no database to reach.
     /// </summary>
     IReadOnlyList<ProjectionDefinition> IEventStore.ProjectionDefinitions()
@@ -69,7 +69,7 @@ public partial class DocumentStore
     }
 
     /// <summary>
-    ///     What <c>projections fingerprint --accept</c> calls. Refused, before anything is asked of a database,
+    ///     What <c>projections definitions --accept</c> calls. Refused, before anything is asked of a database,
     ///     by a store that does not track projection definitions.
     /// </summary>
     Task IEventStore.AcceptProjectionDefinitionAsync(string projectionName, string? databaseIdentifier,

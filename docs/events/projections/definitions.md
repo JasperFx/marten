@@ -48,18 +48,18 @@ The answer is a worst case: the least that is certain to be enough for what was 
 
 ## The check in a pull request
 
-The `projections` command has a `fingerprint` action. It builds the application's host, never starts it, and opens
-no database.
+The `projections` command has a `definitions` action. It builds the application's host, never starts it, and opens
+no database. Its earlier name, `projections fingerprint`, still works.
 
 ```bash
 # Print the definition of every projection
-dotnet run -- projections fingerprint
+dotnet run -- projections definitions
 
 # Write the definitions to a lock file, and check that file in
-dotnet run -- projections fingerprint --write projections.lock.json
+dotnet run -- projections definitions --write projections.lock.json
 
 # Compare the build with the lock file. Fails when they differ
-dotnet run -- projections fingerprint --check projections.lock.json
+dotnet run -- projections definitions --check projections.lock.json
 ```
 
 `--check` prints, for each projection that differs, the components that changed and the answer, and exits with a
@@ -197,10 +197,10 @@ From the command line:
 
 ```bash
 # In every database of the store. Asks for confirmation; --yes skips the question
-dotnet run -- projections fingerprint --accept DefTrip
+dotnet run -- projections definitions --accept DefTrip
 
 # In one database
-dotnet run -- projections fingerprint --accept DefTrip --database tenant3
+dotnet run -- projections definitions --accept DefTrip --database tenant3
 ```
 
 Accepting takes the definition the projection has in the build that runs the command. It can run before any node

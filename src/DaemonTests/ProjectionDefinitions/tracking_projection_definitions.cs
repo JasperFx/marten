@@ -242,7 +242,7 @@ public class tracking_projection_definitions: DefinitionTestContext
     }
 
     [Fact]
-    public async Task the_fingerprint_command_accepts_a_change_in_the_database()
+    public async Task the_definitions_command_accepts_a_change_in_the_database()
     {
         await aChangedDefinition(ProjectionDefinitionTracking.Warn);
         (await StateAsync(theStore))!.IsMixed.ShouldBeTrue();
@@ -250,7 +250,7 @@ public class tracking_projection_definitions: DefinitionTestContext
         var view = new AcceptingView();
         var input = new ProjectionInput
         {
-            Action = ProjectionAction.fingerprint, AcceptFlag = Projection.ToLowerInvariant(), YesFlag = true
+            Action = ProjectionAction.definitions, AcceptFlag = Projection.ToLowerInvariant(), YesFlag = true
         };
 
         (await new ProjectionFingerprintController([theStore], view).ExecuteAsync(input, Token))
@@ -260,14 +260,14 @@ public class tracking_projection_definitions: DefinitionTestContext
     }
 
     [Fact]
-    public async Task the_fingerprint_command_refuses_to_accept_on_a_store_that_does_not_track_definitions()
+    public async Task the_definitions_command_refuses_to_accept_on_a_store_that_does_not_track_definitions()
     {
         var store = StoreOptions(Node<DefTripProjectionA>(null, theLogger));
 
         var view = new AcceptingView();
         var input = new ProjectionInput
         {
-            Action = ProjectionAction.fingerprint, AcceptFlag = Projection, YesFlag = true
+            Action = ProjectionAction.definitions, AcceptFlag = Projection, YesFlag = true
         };
 
         (await new ProjectionFingerprintController([store], view).ExecuteAsync(input, Token)).ShouldBeFalse();
@@ -318,7 +318,7 @@ public class tracking_projection_definitions: DefinitionTestContext
         refusal.Message.ShouldContain(DefinitionTypeNames.For(typeof(DefTripEnded)));
         refusal.Message.ShouldContain(theStore.Tenancy.Default.Database.Identifier);
         refusal.Message.ShouldContain("AcceptProjectionDefinitionAsync");
-        refusal.Message.ShouldContain($"projections fingerprint --accept {Projection}");
+        refusal.Message.ShouldContain($"projections definitions --accept {Projection}");
         refusal.Message.ShouldContain("projections rebuild");
 
         daemon.CurrentAgents().ShouldBeEmpty();

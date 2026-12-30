@@ -1375,7 +1375,7 @@ public class AdvancedOperations
     /// </summary>
     /// <remarks>
     ///     It can run before any node has started the new build, as a step of a deployment.
-    ///     <c>projections fingerprint --accept</c> does the same from the command line.
+    ///     <c>projections definitions --accept</c> does the same from the command line.
     /// </remarks>
     /// <exception cref="NotSupportedException">The store does not track projection definitions</exception>
     public Task<int> AcceptProjectionDefinitionAsync(string projectionName, CancellationToken token)
