@@ -37,6 +37,11 @@ public partial class MartenComplianceFixture
     public override bool SupportsRebuildByIdentityOfComposites => true;
 
     /// <summary>
+    ///     jasperfx#1573: the documents are deleted and stored again in the composite's own batch.
+    /// </summary>
+    public override bool SupportsIdentityRebuildInComposites => true;
+
+    /// <summary>
     ///     Every row of the shard's queues in <c>mt_rebuild_queue</c>, whichever tenant's plan it is in.
     /// </summary>
     public override async Task<long> CountRebuildQueueRowsAsync(ShardName shard, CancellationToken token)

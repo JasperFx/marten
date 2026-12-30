@@ -30,6 +30,9 @@ public partial class DocumentStore
 
     bool IEventStore<IDocumentOperations, IQuerySession>.SupportsIdentityRebuild => true;
 
+    // jasperfx#1573: one document of a composite's member, with those of later stages that are made from it
+    bool IEventStore<IDocumentOperations, IQuerySession>.SupportsIdentityRebuildInComposites => true;
+
     Task<IReadOnlyList<IEvent>> IEventStore<IDocumentOperations, IQuerySession>.LoadEventsForIdentityRebuildAsync(
         IEventDatabase database, IdentityRebuildEventRequest request, CancellationToken token)
         => new IdentityRebuildEventLoader(this, (MartenDatabase)database).LoadAsync(request, token);
