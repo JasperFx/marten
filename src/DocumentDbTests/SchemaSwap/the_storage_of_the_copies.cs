@@ -6,7 +6,8 @@ using JasperFx.Core;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
-using JasperFx.Events.Projections.Copies;
+using JasperFx.Events.Projections.Composite;
+using JasperFx.Events.Projections.Switchovers;
 using Marten;
 using Marten.Events.Aggregation;
 using Marten.Events.Daemon.Switchover;
@@ -219,6 +220,170 @@ public class the_storage_of_the_copies: SchemaSwapContext
         (await storage.ReadGenerationAsync(shard, default)).ShouldBe(2);
     }
 
+    // From no copy to no copy, with a switch between them
+    private async Task switchAndDropAsync(ProjectionCopyStorage storage)
+    {
+        (await storage.CreateAsync(newRecord(), default)).Problems.ShouldBeEmpty();
+        await storeAsync(storage.StoreFor(await findAsync(storage)), 2);
+        await progressAsync("~copy", 10);
+        (await switchAsync(storage)).Problems.ShouldBeEmpty();
+        (await storage.TryUpdateAsync((await findAsync(storage)) with { State = ProjectionCopyState.Removing }, default)).ShouldBeTrue();
+        await storage.RemoveAsync(await findAsync(storage), default);
+    }
+
+    // As a node that knows nothing of the switch, and back again
+    private async Task<bool> canAnOlderNodeWriteAsync()
+    {
+        try
+        {
+            await ExecuteAsync($"begin; update {Live}.mt_event_progression set last_seq_id = last_seq_id + 1 where name = '{Name}:All'; rollback");
+            return true;
+        }
+        catch (PostgresException e) when (e.SqlState == ProgressionGuard.SqlState)
+        {
+            return false;
+        }
+    }
+
+    private static async Task<bool> isProtectedAsync(ProjectionCopyStorage storage) => (await storage.FetchAsync(default)).IsProtected!.Value;
+
+    [Fact]
+    public async Task an_older_marten_after_a_switch_needs_the_protection_removed()
+    {
+        var (store, storage) = await buildAsync();
+        (await isProtectedAsync(storage)).ShouldBeFalse();
+        (await storage.CreateAsync(newRecord(), default)).Problems.ShouldBeEmpty();
+        await progressAsync("~copy", 10);
+
+        // Not while a copy is built, and not while there are old tables
+        await shouldBeRefusedAsync();
+        (await switchAsync(storage)).Problems.ShouldBeEmpty();
+        (await isProtectedAsync(storage)).ShouldBeTrue();
+        await shouldBeRefusedAsync();
+        (await isProtectedAsync(storage)).ShouldBeTrue();
+        (await canAnOlderNodeWriteAsync()).ShouldBeFalse();
+
+        (await storage.TryUpdateAsync((await findAsync(storage)) with { State = ProjectionCopyState.Removing }, default)).ShouldBeTrue();
+        await storage.RemoveAsync(await findAsync(storage), default);
+        (await isProtectedAsync(storage)).ShouldBeTrue();
+
+        // Again is as good as once
+        for (var i = 0; i < 2; i++)
+        {
+            (await storage.RemoveProtectionAsync(default)).Problems.ShouldBeEmpty();
+            (await isProtectedAsync(storage)).ShouldBeFalse();
+            (await canAnOlderNodeWriteAsync()).ShouldBeTrue();
+        }
+
+        // Nothing for a node of this version to repair, which would put the protection back before the older one is there
+        await store.Storage.Database.AssertDatabaseMatchesConfigurationAsync();
+        await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        (await isProtectedAsync(storage)).ShouldBeFalse();
+        (await storage.ReadGenerationAsync(ShardName.Compose(Name, version: 0), default)).ShouldBe(1);
+
+        // The next switch protects, and not the copy before it
+        (await storage.CreateAsync(newRecord(), default)).Problems.ShouldBeEmpty();
+        (await canAnOlderNodeWriteAsync()).ShouldBeTrue();
+        await progressAsync("~copy", 10);
+        (await switchAsync(storage)).Problems.ShouldBeEmpty();
+        (await isProtectedAsync(storage)).ShouldBeTrue();
+        (await canAnOlderNodeWriteAsync()).ShouldBeFalse();
+        (await storage.ReadGenerationAsync(ShardName.Compose(Name, version: 0), default)).ShouldBe(2);
+
+        async Task shouldBeRefusedAsync()
+        {
+            var problem = (await storage.RemoveProtectionAsync(default)).Problems.Single();
+            problem.Code.ShouldBe(ProjectionCopyCodes.CopyExists);
+            problem.Projection.ShouldBe(Name);
+        }
+    }
+
+    [Fact]
+    public async Task removing_the_protection_waits_for_a_copy_that_is_being_started()
+    {
+        var (_, storage) = await buildAsync();
+        await switchAndDropAsync(storage);
+
+        // CreateAsync() has put its record there and not committed yet
+        await using var conn = await OpenAsync();
+        await using var transaction = await conn.BeginTransactionAsync();
+        await ExecuteAsync(conn, $"insert into {Live}.mt_projection_copies (projection_name, version, revision, data, tables) values ('{Name}', 0, 1, '{newRecord().ToJson().Replace("'", "''")}', '[]')", transaction);
+        var removing = storage.RemoveProtectionAsync(default);
+        await Task.Delay(300.Milliseconds());
+        removing.IsCompleted.ShouldBeFalse();
+        await transaction.CommitAsync();
+
+        codes((await removing).Problems).ShouldBe("copy-exists");
+        (await isProtectedAsync(storage)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task a_copy_that_is_started_while_the_protection_is_removed_is_protected_by_its_switch()
+    {
+        var (_, storage) = await buildAsync();
+        await switchAndDropAsync(storage);
+
+        // RemoveProtectionAsync() has looked and not committed yet
+        await using var conn = await OpenAsync();
+        await using var transaction = await conn.BeginTransactionAsync();
+        await ExecuteAsync(conn, $"lock table {Live}.mt_projection_copies in share row exclusive mode; update {Live}.mt_projection_generations set guarded = false", transaction);
+        var starting = storage.CreateAsync(newRecord(), default);
+        await Task.Delay(300.Milliseconds());
+        starting.IsCompleted.ShouldBeFalse();
+        await transaction.CommitAsync();
+
+        (await starting).Problems.ShouldBeEmpty();
+        (await isProtectedAsync(storage)).ShouldBeFalse();
+        await progressAsync("~copy", 10);
+        (await switchAsync(storage)).Problems.ShouldBeEmpty();
+        (await isProtectedAsync(storage)).ShouldBeTrue();
+        (await canAnOlderNodeWriteAsync()).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task removing_the_protection_and_starting_a_copy_at_the_same_moment()
+    {
+        var (_, storage) = await buildAsync();
+        for (var i = 0; i < 6; i++)
+        {
+            await switchAndDropAsync(storage);
+            var removing = Task.Run(() => storage.RemoveProtectionAsync(default));
+            var starting = Task.Run(() => storage.CreateAsync(newRecord(), default));
+
+            (await starting).Problems.ShouldBeEmpty();
+            var removed = await removing;
+            codes(removed.Problems).ShouldBe(removed.Ok ? "" : "copy-exists");
+            (await isProtectedAsync(storage)).ShouldBe(!removed.Ok);
+
+            (await storage.TryUpdateAsync((await findAsync(storage)) with { State = ProjectionCopyState.Removing }, default)).ShouldBeTrue();
+            await storage.RemoveAsync(await findAsync(storage), default);
+        }
+    }
+
+    // What a rebuild by identity in place, and the build of a copy by identity, have stored of their progress
+    private Task plansAsync() => ExecuteAsync(string.Concat(new[] { Name + ":All", Name + ":All:red", Name + "~copy:All", Name + "~copy:All:red" }.Select(x =>
+        $"insert into {Live}.mt_rebuild_plan (shard_name, tenant_id, ceiling, status) values ('{x}', '*DEFAULT*', 10, 'running') on conflict do nothing; " +
+        $"insert into {Live}.mt_rebuild_queue (shard_name, tenant_id, ordinal, stream_id) values ('{x}', '*DEFAULT*', 1, 'a') on conflict do nothing; ")));
+
+    private Task<List<string>> plannedAsync() => ListAsync(
+        $"select shard_name from {Live}.mt_rebuild_plan union all select shard_name from {Live}.mt_rebuild_queue order by 1");
+
+    [Fact]
+    public async Task the_plan_of_a_copy_that_is_built_by_identity_goes_with_the_copy()
+    {
+        var (_, storage) = await buildAsync();
+
+        // A new copy that found the plan of an earlier one would skip the identities that were done then
+        await plansAsync();
+        (await storage.CreateAsync(newRecord(), default)).Problems.ShouldBeEmpty();
+        (await plannedAsync()).ShouldBe([$"{Name}:All", $"{Name}:All", $"{Name}:All:red", $"{Name}:All:red"]);
+
+        await plansAsync();
+        (await storage.TryUpdateAsync((await findAsync(storage)) with { State = ProjectionCopyState.Removing }, default)).ShouldBeTrue();
+        await storage.RemoveAsync(await findAsync(storage), default);
+        (await plannedAsync()).ShouldBe([$"{Name}:All", $"{Name}:All", $"{Name}:All:red", $"{Name}:All:red"]);
+    }
+
     [Fact]
     public async Task one_copy_of_a_projection_at_a_time()
     {
@@ -270,6 +435,33 @@ public class the_storage_of_the_copies: SchemaSwapContext
         codes((await storage.CreateAsync(newRecord(), default)).Problems).ShouldBe("shadow-schema-in-use,view");
         (await storage.FetchAsync(default)).Records.ShouldBeEmpty();
         (await ScalarAsync<long>($"select count(*) from pg_class where relnamespace = '{Shadow}'::regnamespace and relkind = 'r'")).ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("table {0}.mt_doc_swapdriver")]
+    [InlineData("tables in schema {0}")]
+    [InlineData("all tables")]
+    public async Task a_publication_with_a_live_table_is_said_before_the_copy_is_built(string what)
+    {
+        if (what.StartsWith("tables in schema")) await SkipBeforePostgreSql15Async();
+        var (_, storage) = await buildAsync();
+        await ExecuteAsync($"set client_min_messages = error; create publication {Publication} for {string.Format(what, Live)}");
+        try
+        {
+            var problem = (await storage.CreateAsync(newRecord(), default)).Problems.ShouldHaveSingleItem();
+            problem.Code.ShouldBe("publication");
+            problem.Message.ShouldContain(Publication);
+            (await storage.FetchAsync(default)).Records.ShouldBeEmpty();
+            (await ScalarAsync<long>($"select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = '{Shadow}'")).ShouldBe(0);
+
+            // The way out for all three: a publication that lists the other tables
+            await ExecuteAsync($"set client_min_messages = error; drop publication {Publication}; create publication {Publication} for table {Live}.mt_events");
+            (await storage.CreateAsync(newRecord(), default)).Problems.ShouldBeEmpty();
+        }
+        finally
+        {
+            await ExecuteAsync($"drop publication if exists {Publication}");
+        }
     }
 
     [Fact]
@@ -337,7 +529,9 @@ public class the_storage_of_the_copies: SchemaSwapContext
         { "inline", "unsupported-projection", null },
         { "store", "own-sessions", "AllowOwnSessions" },
         { "shared", "shared-document", "OtherSwapTrip" },
-        { "member", "unsupported-projection", "SwapEvents" }
+        { "member", "unsupported-projection", "SwapEvents" },
+        { "keep", "unsupported-projection", "turn KeepUnchangedMembers off" },
+        { "nested", "unsupported-projection", "directly to SwapTrips" }
     };
 
     [Theory]
@@ -371,6 +565,23 @@ public class the_storage_of_the_copies: SchemaSwapContext
                     });
                     name = Name;
                     break;
+                case "nested":
+                    opts.Projections.CompositeProjectionFor(Name, x =>
+                    {
+                        x.Add<SwapTripProjection>();
+                        x.Add(new CompositeProjection<IDocumentOperations, IQuerySession>("Inner"));
+                    });
+                    name = Name;
+                    break;
+                case "keep":
+                    opts.Projections.CompositeProjectionFor(Name, x =>
+                    {
+                        x.KeepUnchangedMembers = true;
+                        x.Add<SwapTripProjection>();
+                        x.Add<SwapDriverProjection>();
+                    });
+                    name = Name;
+                    break;
             }
         }, projections: false);
 
@@ -379,6 +590,38 @@ public class the_storage_of_the_copies: SchemaSwapContext
         if (text != null) check.Problems[0].Message.ShouldContain(text);
         if (projection == "member") check.Problems[0].Member.ShouldBe("SwapEvents");
         codes((await storageOf(store).CreateAsync(newRecord(name), default)).Problems).ShouldBe(code);
+    }
+
+    [Fact]
+    public async Task keeping_unchanged_members_has_no_effect_with_a_second_stage_and_refuses_nothing()
+    {
+        var store = buildStore(opts => opts.Projections.CompositeProjectionFor(Name, x =>
+        {
+            x.KeepUnchangedMembers = true;
+            x.Add<SwapTripProjection>();
+            x.Add<SwapDriverProjection>(2);
+        }), projections: false);
+        await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        (await storageOf(store).CreateAsync(newRecord(), default)).Problems.ShouldBeEmpty();
+    }
+
+    // The way around the refusal is to turn it off. That alone may not look like other code to anything that compares
+    [Fact]
+    public async Task keeping_unchanged_members_is_not_part_of_the_definition()
+    {
+        DocumentStore build(bool keep) => buildStore(opts => opts.Projections.CompositeProjectionFor(Name, x =>
+        {
+            x.KeepUnchangedMembers = keep;
+            x.Add<SwapTripProjection>();
+            x.Add<SwapDriverProjection>();
+        }), projections: false);
+        string definitionOf(DocumentStore store) => ((IEventStore)store).ProjectionDefinitions().Single(x => x.Name == Name).ToJson();
+
+        var turnedOff = build(false);
+        definitionOf(turnedOff).ShouldBe(definitionOf(build(true)));
+
+        await turnedOff.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        (await storageOf(turnedOff).CreateAsync(newRecord(), default)).Problems.ShouldBeEmpty();
     }
 
     [Fact]
@@ -460,6 +703,7 @@ public class the_storage_of_the_copies: SchemaSwapContext
         await storage.CreateAsync(newRecord(), default);
         await progressAsync("~copy", 10);
         (await switchAsync(storage)).Problems.ShouldBeEmpty();
+        await plansAsync();
         await (what switch
         {
             "documents" => store.Advanced.Clean.DeleteAllDocumentsAsync(),
@@ -470,6 +714,7 @@ public class the_storage_of_the_copies: SchemaSwapContext
         (await ScalarAsync<long>($"select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('{Shadow}', '{Retired}')")).ShouldBe(0);
         if (what == "everything") return;
 
+        (await plannedAsync()).ShouldNotContain($"{Name}~copy:All");
         (await storage.FetchAsync(default)).Records.ShouldBeEmpty();
         (await storage.ReadGenerationAsync(ShardName.Compose(Name, version: 0), default)).ShouldBe(1);
         (await storage.CreateAsync(newRecord(), default)).Problems.ShouldBeEmpty();
@@ -488,7 +733,7 @@ public class the_storage_of_the_copies: SchemaSwapContext
     public async Task nothing_of_it_without_turning_it_on()
     {
         var store = SeparateStore(_ => { });
-        ((IEventStore)store).SupportsProjectionCopies.ShouldBeFalse();
+        ((IEventStore)store).SupportsProjectionSwitchovers.ShouldBeFalse();
         Should.Throw<InvalidOperationException>(() => storageOf(store)).Message.ShouldContain("EnableSwitchover");
         await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
         (await ScalarAsync<long>($"select count(*) from pg_class where relnamespace = '{Live}'::regnamespace and relname like 'mt_projection_%'")).ShouldBe(0);

@@ -97,7 +97,7 @@ public class switching_a_group_of_tables: SchemaSwapContext
         await using var conn = await OpenAsync();
         await ExecuteAsync(conn, "set search_path = ''");
         var findings = new SwitchFindings();
-        var request = new TableSwitchRequest(Group, copyIsIn, revision, "{\"state\": \"switched\"}", [new LivePosition("Trips:All", position)], null, TimeSpan.FromSeconds(seconds));
+        var request = new TableSwitchRequest(Group, copyIsIn, revision, _ => "{\"state\": \"switched\"}", [new LivePosition("Trips:All", position)], null, TimeSpan.FromSeconds(seconds));
         var (outcome, keys) = await new TableSwitch(_options, Live) { BeforeCommit = beforeCommit }.ExecuteAsync(conn, request, findings, default);
         return (outcome, findings, keys);
     }
@@ -164,7 +164,9 @@ public class switching_a_group_of_tables: SchemaSwapContext
     [InlineData("create view {0}.v as select id from {0}.mt_doc_swapitem", "view")]
     [InlineData("create view {1}.v as select id from {1}.mt_doc_swapitem", "view")]
     [InlineData("create function {0}.f() returns bigint language sql return (select count(*) from {0}.mt_doc_swapdoc)", "parsed-function")]
-    [InlineData("create publication {0}_pub for table {0}.mt_doc_swapdoc", "publication")]
+    [InlineData("create publication " + Publication + " for table {0}.mt_doc_swapdoc", "publication")]
+    [InlineData("create publication " + Publication + " for tables in schema {0}", "publication")]
+    [InlineData("create publication " + Publication + " for all tables", "publication")]
     [InlineData("alter table {0}.mt_doc_swaporder enable row level security; create policy p on {0}.mt_doc_swaporder using (exists (select 1 from {0}.mt_doc_swapdoc))", "policy")]
     [InlineData("alter table {0}.mt_doc_swapdoc add column extra text", "columns-differ")]
     [InlineData("alter table {0}.mt_doc_swapdoc enable row level security", "row-security-differs")]
@@ -177,6 +179,7 @@ public class switching_a_group_of_tables: SchemaSwapContext
     [InlineData("insert into {0}.mt_parked_identities (projection_name, projection_version, shard_key, tenant_id, identity, identity_type, first_failing_seq, resume_after, failure_category) values ('TripTotal', 1, 'All', '*DEFAULT*', 'x', 'string', 1, 1, 'Other')", "parked-identities")]
     public async Task refused_with_the_live_tables_as_they_were(string sql, string code)
     {
+        if (sql.Contains("for tables in schema")) await SkipBeforePostgreSql15Async();
         await buildAsync();
         await ExecuteAsync(string.Format(sql, Live, Shadow, Retired));
         try
@@ -190,7 +193,7 @@ public class switching_a_group_of_tables: SchemaSwapContext
         }
         finally
         {
-            await ExecuteAsync($"drop publication if exists {Live}_pub");
+            await ExecuteAsync($"drop publication if exists {Publication}");
         }
     }
 
@@ -200,6 +203,43 @@ public class switching_a_group_of_tables: SchemaSwapContext
         await buildAsync();
         await ExecuteAsync($"insert into {Live}.mt_event_progression (name, last_seq_id) values ('Trips:All:blue', 0)");
         shouldHaveSwitched(await switchAsync());
+    }
+
+    [Theory]
+    [InlineData("delete from {0}.mt_event_progression where name = 'TripDay:All'", 1)]
+    [InlineData("update {0}.mt_event_progression set last_seq_id = 3 where name = 'TripDay:All'", 1)]
+    [InlineData("delete from {0}.mt_event_progression where name in ('TripDay:All', 'TripTotal:All')", 2)]
+    public async Task live_members_that_an_earlier_marten_left_behind_get_the_position_of_their_composite(string sql, int howMany)
+    {
+        await buildAsync();
+        await ExecuteAsync(string.Format(sql, Live));
+        var result = await switchAsync();
+        shouldHaveSwitched(result);
+        result.Findings.Notices.Where(x => x.Code == "member-positions-set").Select(x => (x.Shard, x.Member))
+            .ShouldBe(new[] { ("TripDay:All", "TripDay"), ("TripTotal:All", "TripTotal") }.Take(howMany));
+        (await ListAsync($"select name || ' ' || last_seq_id from {Live}.mt_event_progression where name not like '%~copy%' order by name collate \"C\""))
+            .ShouldBe(["TripDay:All 10", "TripTotal:All 10", "Trips:All 10"]);
+
+        // And there is nothing left to do on the way back
+        result = await switchAsync(TablePlace.Retired, revision: 6);
+        shouldHaveSwitched(result);
+        result.Findings.Notices.ShouldNotContain(x => x.Code == "member-positions-set");
+    }
+
+    // A member of the copy without a row may never have stored anything, and its tables would go live empty
+    [Theory]
+    [InlineData("TripDay~copy:All")]
+    [InlineData("TripTotal~copy:All")]
+    [InlineData("Trips:All")]
+    [InlineData("Trips~copy:All")]
+    public async Task a_copy_without_the_position_of_a_member_and_a_composite_without_its_own_are_refused(string row)
+    {
+        await buildAsync();
+        await ExecuteAsync($"delete from {Live}.mt_event_progression where name = '{row}'");
+        var (outcome, findings, _) = await switchAsync();
+        outcome.ShouldBe(SwitchOutcome.Refused);
+        codes(findings).ShouldBe("not-same-position");
+        await nothingShouldHaveChangedAsync();
     }
 
     [Fact]

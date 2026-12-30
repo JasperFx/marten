@@ -10,6 +10,7 @@ using Marten.Linq;
 using Marten.Testing.Harness;
 using Npgsql;
 using Weasel.Core;
+using Xunit;
 
 namespace DocumentDbTests.SchemaSwap;
 
@@ -44,6 +45,9 @@ public abstract class SchemaSwapContext: OneOffConfigurationsContext
 {
     protected const string DocTable = "mt_doc_swapdoc";
 
+    // One name for every test, because a publication FOR ALL TABLES that a killed run left here would refuse every switch
+    protected const string Publication = "schema_swap_pub";
+
     protected string Live => _schemaName;
     protected string Shadow => _schemaName + "_shadow";
     protected string Retired => _schemaName + "_retired";
@@ -59,7 +63,7 @@ public abstract class SchemaSwapContext: OneOffConfigurationsContext
         }
 
         await ExecuteAsync(
-            $"drop schema if exists {Live} cascade; drop schema if exists {Shadow} cascade; drop schema if exists {Retired} cascade; create schema {Retired};");
+            $"drop publication if exists {Publication}; drop schema if exists {Live} cascade; drop schema if exists {Shadow} cascade; drop schema if exists {Retired} cascade; create schema {Retired};");
     }
 
     /// <summary>
@@ -221,6 +225,10 @@ public abstract class SchemaSwapContext: OneOffConfigurationsContext
 
         throw new TimeoutException($"Expected {howMany} session(s) to wait for backend {pid}");
     }
+
+    // FOR TABLES IN SCHEMA
+    protected static async Task SkipBeforePostgreSql15Async() =>
+        Assert.SkipUnless(int.Parse(await ScalarAsync<string>("select current_setting('server_version_num')")) >= 150000, "Needs PostgreSQL 15");
 
     protected static Task<uint> OidOfAsync(string qualifiedName) =>
         ScalarAsync<uint>($"select coalesce(to_regclass('{qualifiedName}')::oid, 0::oid)");

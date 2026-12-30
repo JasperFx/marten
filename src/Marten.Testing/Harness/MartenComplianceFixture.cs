@@ -372,6 +372,9 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
             options.Events.EnableExtendedProgressionTracking = true;
         }
 
+        // marten#6519: off by default, so no other suite gets its tables and its trigger
+        options.Projections.EnableSwitchover = config.ProjectionSwitchovers;
+
         // jasperfx#1478: the shared fast daemon -- a half-second shard heartbeat, 100 ms / 50 ms high-water polls
         UseComplianceDaemonTimings(options.Projections);
 
@@ -744,6 +747,7 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
         // GH-6396: this leaves the managed tenant registry (mt_tenant_partitions) alone, so the tenants a
         // partitioned store registered in ConfigureAsync stay registered across cleans
         await _store.Advanced.Clean.DeleteAllDocumentsAsync().ConfigureAwait(false);
+        await forgetGenerationsAsync().ConfigureAwait(false);
     }
 
     /// <summary>

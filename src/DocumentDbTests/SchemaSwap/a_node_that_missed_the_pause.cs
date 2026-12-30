@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using JasperFx.Core;
 using JasperFx.Events;
 using JasperFx.Events.Projections;
+using JasperFx.Events.Projections.Definitions;
+using JasperFx.Events.Projections.Switchovers;
 using Marten;
 using Marten.Events.Aggregation;
 using Marten.Testing.Harness;
@@ -52,13 +54,18 @@ public class a_node_that_missed_the_pause: SchemaSwapContext
     // folded with the old code, and that is what stays
     [Fact]
     public Task without_the_guard_the_old_code_writes_into_the_new_table()
-        => switchUnderARunningNodeAsync(guarded: false, expectedPoints: "201", expectedPosition: 3);
+        => switchUnderARunningNodeAsync(guarded: false, otherCode: true, expectedPoints: "201", expectedPosition: 3);
 
     [Fact]
     public Task with_the_guard_it_writes_nothing()
-        => switchUnderARunningNodeAsync(guarded: true, expectedPoints: "200", expectedPosition: 2);
+        => switchUnderARunningNodeAsync(guarded: true, otherCode: true, expectedPoints: "200", expectedPosition: 2);
 
-    private async Task switchUnderARunningNodeAsync(bool guarded, string expectedPoints, long expectedPosition)
+    // Its first batch is refused as well. It starts again by itself, because it runs what the copy was built with
+    [Fact]
+    public Task a_node_with_the_code_of_the_copy_goes_on_after_a_restart_of_the_shard()
+        => switchUnderARunningNodeAsync(guarded: true, otherCode: false, expectedPoints: "201", expectedPosition: 3);
+
+    private async Task switchUnderARunningNodeAsync(bool guarded, bool otherCode, string expectedPoints, long expectedPosition)
     {
         var store = SeparateStore(opts =>
         {
@@ -89,6 +96,9 @@ public class a_node_that_missed_the_pause: SchemaSwapContext
             if (guarded)
             {
                 await ExecuteAsync(swap.Connection, $"insert into {Live}.mt_projection_generations (projection_name, version, generation) values ('SwapScore', 1, 1)", swap.Transaction);
+                await ExecuteAsync(swap.Connection,
+                    $"insert into {Live}.mt_projection_copies (projection_name, version, revision, data, tables) values ('SwapScore', 1, 1, '{recordOf(store, otherCode).ToJson().Replace("'", "''")}', '[]')",
+                    swap.Transaction);
             }
 
             await swap.Transaction.CommitAsync();
@@ -108,6 +118,19 @@ public class a_node_that_missed_the_pause: SchemaSwapContext
 
         (await pointsAsync()).ShouldBe(expectedPoints);
         (await positionAsync()).ShouldBe(expectedPosition);
+    }
+
+    // What a switch leaves behind: the definition that the tables were built with
+    private static ProjectionCopyRecord recordOf(DocumentStore store, bool otherCode)
+    {
+        var running = ((IEventStore)store).ProjectionDefinitions().Single(x => x.Name == "SwapScore");
+        var components = otherCode ? running.Components.Append(new KeyValuePair<string, string>("option:test", "changed")) : running.Components;
+        return new ProjectionCopyRecord
+        {
+            ProjectionName = "SwapScore", Version = 1, CopyId = Guid.NewGuid(), Revision = 1, State = ProjectionCopyState.Switched,
+            Members = [], SwitchedAt = DateTimeOffset.UtcNow,
+            Definition = new ProjectionDefinition(running.Name, running.Version, running.Scheme, running.Code, running.CodeNotes, components).ToJson()
+        };
     }
 
     private static void project(StoreOptions opts, string schema)

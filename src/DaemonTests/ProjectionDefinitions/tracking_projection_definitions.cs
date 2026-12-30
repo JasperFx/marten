@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using DaemonTests.Internals;
 using JasperFx;
+using JasperFx.CommandLine;
 using JasperFx.Core;
 using JasperFx.Events;
 using JasperFx.Events.CommandLine;
@@ -241,17 +242,22 @@ public class tracking_projection_definitions: DefinitionTestContext
         DefinitionEntries(theLogger, LogLevel.Warning).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task the_fingerprint_command_accepts_a_change_in_the_database()
+    // The second one is from before the name of the projection became an argument of every action, and scripts have it
+    [Theory]
+    [InlineData("fingerprint", Projection, "--accept", "--yes")]
+    [InlineData("fingerprint", "--accept", Projection, "--yes")]
+    public async Task the_fingerprint_command_accepts_a_change_in_the_database(params string[] arguments)
     {
         await aChangedDefinition(ProjectionDefinitionTracking.Warn);
         (await StateAsync(theStore))!.IsMixed.ShouldBeTrue();
 
         var view = new AcceptingView();
-        var input = new ProjectionInput
-        {
-            Action = ProjectionAction.fingerprint, AcceptFlag = Projection.ToLowerInvariant(), YesFlag = true
-        };
+        var input = (ProjectionInput)new ProjectionsCommand().Usages.BuildInput(
+            new Queue<string>(arguments.Select(x => x.ToLowerInvariant())), new ActivatorCommandCreator());
+
+        // As the command does before it calls the controller
+        input.ProjectionName.ShouldBe(Projection, StringCompareShould.IgnoreCase);
+        input.ProjectionFlag = input.ProjectionName;
 
         (await new ProjectionFingerprintController([theStore], view).ExecuteAsync(input, Token))
             .ShouldBeTrue(string.Join("\n", view.Errors));
@@ -267,7 +273,7 @@ public class tracking_projection_definitions: DefinitionTestContext
         var view = new AcceptingView();
         var input = new ProjectionInput
         {
-            Action = ProjectionAction.fingerprint, AcceptFlag = Projection, YesFlag = true
+            Action = ProjectionAction.fingerprint, ProjectionFlag = Projection, AcceptFlag = true, YesFlag = true
         };
 
         (await new ProjectionFingerprintController([store], view).ExecuteAsync(input, Token)).ShouldBeFalse();

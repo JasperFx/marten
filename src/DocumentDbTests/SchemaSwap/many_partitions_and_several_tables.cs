@@ -19,7 +19,8 @@ namespace DocumentDbTests.SchemaSwap;
 ///     partitions follow afterwards, a pair at a time, while the application reads and writes.
 /// </summary>
 /// <remarks>
-///     MARTEN_SWITCH_TABLES and MARTEN_SWITCH_TENANTS make it larger, to measure a switch by hand.
+///     MARTEN_SWITCH_TABLES, MARTEN_SWITCH_TENANTS and MARTEN_SWITCH_ROWS (in the first table) make it larger, to measure a
+///     switch by hand. MARTEN_SWITCH_KEY_FIRST is there because the first of the two runs starts with cold caches.
 /// </remarks>
 public class many_partitions_and_several_tables: SchemaSwapContext
 {
@@ -27,6 +28,9 @@ public class many_partitions_and_several_tables: SchemaSwapContext
     private static int from(string variable, int otherwise) => int.TryParse(Environment.GetEnvironmentVariable(variable), out var number) ? number : otherwise;
     private readonly int _tables = from("MARTEN_SWITCH_TABLES", 4);
     private readonly int _tenants = from("MARTEN_SWITCH_TENANTS", 40);
+    private readonly int _rows = from("MARTEN_SWITCH_ROWS", 0);
+
+    public static TheoryData<bool> WithAndWithoutForeignKeys() => from("MARTEN_SWITCH_KEY_FIRST", 0) == 1 ? [true, false] : [false, true];
 
     public many_partitions_and_several_tables(ITestOutputHelper output) => _output = output;
 
@@ -63,6 +67,11 @@ public class many_partitions_and_several_tables: SchemaSwapContext
                     sql.Append($"insert into {name} select 'x' || t, n, '{source}', '{{\"f0\": 1}}' from unnest(array[{string.Join(",", some)}]) t, generate_series(1, 5) n;");
                     await ExecuteAsync(sql.ToString());
                 }
+
+                if (_rows > 0 && table == 0)
+                {
+                    await ExecuteAsync($"insert into {name} select 'x' || n % {_tenants}, 1000000 + n, '{source}', jsonb_build_object('f0', n, 'f1', md5(n::text), 'text', repeat(md5(n::text), 10)) from generate_series(1, {_rows}) n; analyze {name}");
+                }
             }
         }
 
@@ -71,7 +80,8 @@ public class many_partitions_and_several_tables: SchemaSwapContext
             // The live side only. A table outside of the projection that refers to one of its tables
             await ExecuteAsync(
                 $"create table {Live}.outside (tenant_id varchar, id int primary key, trip int, constraint fk_trip foreign key (tenant_id, trip) references {Live}.mt_doc_t0 (tenant_id, id)); " +
-                $"insert into {Live}.outside select 'x' || t, t, 1 from generate_series(0, {_tenants - 1}) t");
+                $"insert into {Live}.outside select 'x' || t, t, 1 from generate_series(0, {_tenants - 1}) t; " +
+                $"insert into {Live}.outside select tenant_id, id, id from {Live}.mt_doc_t0 where id > 1000000");
         }
 
         foreach (var member in Group.Members)
@@ -83,8 +93,7 @@ public class many_partitions_and_several_tables: SchemaSwapContext
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [MemberData(nameof(WithAndWithoutForeignKeys))]
     public async Task a_switch_under_traffic(bool foreignKeys)
     {
         await buildAsync(foreignKeys);
@@ -116,12 +125,11 @@ public class many_partitions_and_several_tables: SchemaSwapContext
         await ExecuteAsync(connection, "set search_path = ''");
         var findings = new SwitchFindings();
         long locks = 0;
-        var held = new Stopwatch();
         var clock = Stopwatch.StartNew();
         var (outcome, keys) = await new TableSwitch(Options, Live)
         {
             BeforeCommit = async (conn, tx) => locks = await ScalarAsync<long>(conn, "select count(*) from pg_catalog.pg_locks where pid = pg_catalog.pg_backend_pid()", tx)
-        }.ExecuteAsync(connection, new TableSwitchRequest(Group, TablePlace.Shadow, 5, "{}", [new LivePosition("Trips:All", 10)], null, 30.Seconds()), findings, default);
+        }.ExecuteAsync(connection, new TableSwitchRequest(Group, TablePlace.Shadow, 5, _ => "{}", [new LivePosition("Trips:All", 10)], null, 30.Seconds()), findings, default);
         var switched = clock.Elapsed;
         outcome.ShouldBe(SwitchOutcome.Switched, findings.Problems.Select(x => x.Message).Join("\n"));
         var longestUntilThen = longest;
@@ -133,7 +141,7 @@ public class many_partitions_and_several_tables: SchemaSwapContext
         await stop.CancelAsync();
         await Task.WhenAll(traffic);
 
-        _output.WriteLine($"{_tables} tables, {_tenants} tenants, foreign key {foreignKeys}: {locks} locks, switch {switched.TotalMilliseconds:N0} ms with its checks, " +
+        _output.WriteLine($"{_tables} tables, {_tenants} tenants, {_rows} rows in the largest, foreign key {foreignKeys}: {locks} locks, switch {switched.TotalMilliseconds:N0} ms with its checks, " +
                           $"longest statement of the application {longestUntilThen.TotalMilliseconds:N0} ms during the switch and {longest.TotalMilliseconds:N0} ms in all, " +
                           $"{2 * _tables * _tenants} partitions followed in {followed.TotalMilliseconds:N0} ms, {statements} rounds of traffic");
         left.ShouldBe(0);

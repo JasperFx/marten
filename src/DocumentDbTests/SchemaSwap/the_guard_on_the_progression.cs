@@ -221,7 +221,7 @@ public class the_guard_on_the_progression: SchemaSwapContext
     }
 
     [Fact]
-    public async Task turning_it_off_for_good_takes_a_drop_of_the_trigger()
+    public async Task going_back_without_the_command_takes_a_statement()
     {
         await guardedStoreAsync();
         await insertAsync(Shard, 10);
@@ -231,7 +231,7 @@ public class the_guard_on_the_progression: SchemaSwapContext
         var without = SeparateStore(opts => opts.Projections.Add(new SwapScoreProjection(1), ProjectionLifecycle.Async));
         await without.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
         await shouldBeRefusedAsync(() => ExecuteAsync(string.Format(Update, Live, Shard)));
-        await ExecuteAsync($"drop trigger if exists mt_guard_projection_progress on {Rows}");
+        await ExecuteAsync($"update {Live}.mt_projection_generations set guarded = false");
         await ExecuteAsync(string.Format(Update, Live, Shard));
         (await positionAsync()).ShouldBe(20);
         await without.Storage.Database.AssertDatabaseMatchesConfigurationAsync();

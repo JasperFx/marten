@@ -7,7 +7,7 @@ using JasperFx.Core;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
-using JasperFx.Events.Projections.Copies;
+using JasperFx.Events.Projections.Switchovers;
 using Marten;
 using Marten.Events.Daemon.Switchover;
 using Marten.Storage;
