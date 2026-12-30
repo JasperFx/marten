@@ -268,7 +268,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
                 $"Unknown subscription name '{subscriptionName}'. Available options are {Options.Projections.AllShards().Select(x => x.Name.Name).Distinct().Join(", ")}");
         }
 
-        foreach (var name in names)
+        foreach (var name in names.SelectMany(withMembers))
         {
             queueNameAnyone(session);
 
@@ -334,6 +334,21 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         var baseIdentity = ShardName.Compose(shard.Name, shard.ShardKey, null, shard.Version).Identity;
         return Options.Projections.AllShards().Any(x => x.Name.Identity == baseIdentity) ? shard : null;
+    }
+
+    // A composite and its members, which have progression rows of their own that move in the composite's batches. One that is
+    // left behind, or was never written, is updated by none of them from then on. KeepUnchangedMembers needs the difference
+    private IEnumerable<ShardName> withMembers(ShardName name)
+    {
+        var live = name.ForLive();
+        var registered = ShardName.Compose(live.Name, live.ShardKey, null, live.Version).Identity;
+        var source = Options.Projections.All.FirstOrDefault(x => x.Shards().Any(shard => shard.Name.Identity == registered));
+        if (source is not CompositeProjection { LeavesUnchangedMembersAlone: false } composite) return [name];
+
+        return composite.AllProjections().SelectMany(x => x.Shards())
+            .Select(x => ShardName.Compose(x.Name.Name, x.Name.ShardKey, live.TenantId, x.Name.Version))
+            .Select(x => name.IsCopy ? x.ForCopy() : x)
+            .Prepend(name);
     }
 
     // The shard of a projection's copy, when the live shard it belongs to is registered
