@@ -264,7 +264,7 @@ internal sealed class WriteRebuildOutputsOperation: IStorageOperation, NoDataRet
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
         builder.Append(
-            $"insert into {_events.DatabaseSchemaName}.{RebuildOutputTable.Name} (shard_name, tenant_id, identity, position, deleted) select ");
+            $"insert into {_events.DatabaseSchemaName}.{RebuildOutputTable.Name} (shard_name, tenant_id, identity, position, deleted, deleted_before) select ");
         builder.AppendParameter(_shard, NpgsqlDbType.Varchar);
         builder.Append(", x.* from unnest(");
         builder.AppendParameter(_outputs.Select(x => x.TenantId).ToArray()).NpgsqlDbType =
@@ -278,8 +278,11 @@ internal sealed class WriteRebuildOutputsOperation: IStorageOperation, NoDataRet
         builder.Append(", ");
         builder.AppendParameter(_outputs.Select(x => x.Deleted).ToArray()).NpgsqlDbType =
             NpgsqlDbType.Boolean | NpgsqlDbType.Array;
+        builder.Append(", ");
+        builder.AppendParameter(_outputs.Select(x => x.DeletedBefore ?? RebuildOutputTable.NeverDeleted).ToArray())
+            .NpgsqlDbType = NpgsqlDbType.Bigint | NpgsqlDbType.Array;
         builder.Append(
-            ") as x on conflict (shard_name, tenant_id, identity) do update set position = excluded.position, deleted = excluded.deleted");
+            ") as x on conflict (shard_name, tenant_id, identity) do update set position = excluded.position, deleted = excluded.deleted, deleted_before = excluded.deleted_before");
     }
 
     public Type DocumentType => typeof(IEvent);
