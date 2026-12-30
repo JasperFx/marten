@@ -21,8 +21,20 @@ using Weasel.Postgresql;
 
 namespace Marten.Events.Operations;
 
-public abstract class QuickAppendEventsOperationBase : IStorageOperation, IExceptionTransform, IDisposable
+public abstract class QuickAppendEventsOperationBase : IStorageOperation, IExceptionTransform, IDisposable, IServerDecidedOperation
 {
+    // mt_quick_append_events raises MT001 and MT003 itself. Only the mandatory stream type check is made in C#, from
+    // the version the function returns.
+    bool IServerDecidedOperation.CanDecideOnServer =>
+        Events is not { UseMandatoryStreamTypeDeclaration: true }
+        || Stream.ActionType == StreamActionType.Start
+        || Stream.HasDeclaredStreamType();
+
+    void IServerDecidedOperation.DecideOnServer()
+    {
+        // Its SQL is the same either way
+    }
+
     // SQLSTATE raised by mt_quick_append_events when the target stream is archived.
     // Keep in sync with QuickAppendEventFunction.WriteCreateStatement.
     private const string ArchivedStreamSqlState = "MT001";

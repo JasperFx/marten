@@ -193,4 +193,18 @@ public class write_retry_classification
         // An empty aggregate tells us nothing at all, so it is not a licence to replay.
         WriteRetryClassifier.IsSafeToRetry(new AggregateException()).ShouldBeFalse();
     }
+
+    /// <summary>
+    /// The COMMIT travelled with the writes and succeeded; only reading the results failed. A replay would append
+    /// the same events again, even when the cause is a type this policy otherwise retries.
+    /// </summary>
+    [Fact]
+    public void a_save_that_committed_is_never_replayed()
+    {
+        var cause = new MartenCommandException(new NpgsqlCommand("select 1"),
+            Postgres(PostgresErrorCodes.DeadlockDetected));
+        WriteRetryClassifier.IsSafeToRetry(cause).ShouldBeTrue();
+
+        WriteRetryClassifier.IsSafeToRetry(new CommittedSaveException(cause)).ShouldBeFalse();
+    }
 }

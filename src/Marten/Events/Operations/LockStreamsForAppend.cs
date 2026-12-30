@@ -39,8 +39,15 @@ namespace Marten.Events.Operations;
 /// the row, and a second session creating the same stream waits on that insert as before.
 /// </para>
 /// </remarks>
-internal class LockStreamsForAppend: IStorageOperation
+internal class LockStreamsForAppend: IStorageOperation, IServerDecidedOperation
 {
+    bool IServerDecidedOperation.CanDecideOnServer => true;
+
+    void IServerDecidedOperation.DecideOnServer()
+    {
+        // The rows are only selected to lock them
+    }
+
     private readonly EventGraph _events;
     private readonly IReadOnlyList<StreamAction> _streams;
 

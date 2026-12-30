@@ -107,6 +107,12 @@ public partial class EventGraph: IFeatureSchema
             yield return new StreamIdentityEnforcementTable(this);
         }
 
+        // Before the event table, like the sequence above: a migration that rebuilds mt_events replaces the index
+        if (DcbStorageMode == DcbStorageMode.HStore && !IgnoredIndexes.Contains(HStoreTagIndexName))
+        {
+            yield return new HStoreTagIndexFastUpdate(DatabaseSchemaName);
+        }
+
         var eventsTable = new EventsTable(this, true);
         yield return eventsTable;
 

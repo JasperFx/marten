@@ -2,15 +2,19 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Transactions;
+using JasperFx.Core.Exceptions;
 using JasperFx.Events;
 using JasperFx.Events.Tags;
 using Marten.Events.Schema;
 using Marten.Internal;
 using Marten.Internal.Operations;
 using Marten.Storage;
+using Npgsql;
 using Weasel.Postgresql;
 
 namespace Marten.Events.Dcb;
@@ -120,8 +124,59 @@ internal sealed record DcbBoundaryRead(
 /// and both mean nothing carrying the tag was appended since. So only a save that saw no row may create
 /// one; a capture of any other value that finds the row gone has lost.
 /// </remarks>
-internal class DcbTagVersionAssertion: IStorageOperation
+internal class DcbTagVersionAssertion: IStorageOperation, IServerDecidedOperation, IExceptionTransform
 {
+    // What a lost check raises when PostgreSQL decides: a failed cast to integer, whose error message quotes the
+    // text. That needs no database function, so no schema migration either.
+    private const string LostMarker = "marten: DCB boundary moved, check ";
+
+    private bool _decidedOnServer;
+
+    bool IServerDecidedOperation.CanDecideOnServer => true;
+
+    void IServerDecidedOperation.DecideOnServer() => _decidedOnServer = true;
+
+    public bool TryTransform(Exception original, [NotNullWhen(true)] out Exception? transformed)
+    {
+        transformed = null;
+
+        var pg = original as PostgresException ?? original.InnerException as PostgresException;
+        if (!_decidedOnServer || pg is not { SqlState: PostgresErrorCodes.InvalidTextRepresentation }) return false;
+
+        var start = pg.MessageText.IndexOf(LostMarker, StringComparison.Ordinal);
+        if (start < 0) return false;
+
+        // The number of the check that was lost: the checked rows in order, then the reads
+        var digits = pg.MessageText.AsSpan(start + LostMarker.Length);
+        var length = 0;
+        while (length < digits.Length && char.IsAsciiDigit(digits[length])) length++;
+        if (!int.TryParse(digits[..length], out var lost)) return false;
+
+        if (lost < _orderedRows.Count)
+        {
+            var entry = _orderedRows[lost].Captured!.Value;
+            Conflict = entry;
+            _movedRowsAreKnown = false;
+            transformed = new DcbConcurrencyException(entry.Query, entry.LastSeenSequence);
+        }
+        else
+        {
+            var read = _reads[lost - _orderedRows.Count];
+            transformed = new DcbConcurrencyException(read.Query, read.LastSeenSequence);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The end of a statement that raises when <paramref name="kept"/> is false. The error text has to read a value
+    /// out of the CTE: PostgreSQL evaluates a constant one while it plans the statement, and would raise every time.
+    /// </summary>
+    private static void writeRaiseUnless(ICommandBuilder builder, string kept, string valueFromCte, int check)
+    {
+        builder.Append($" select case when {kept} then 1 else ('{LostMarker}{check}, found ' || {valueFromCte})::int end");
+    }
+
     /// <summary>
     /// #6035: asserted when one session read a row twice and saw it move. Neither read can still be valid,
     /// no row holds this value, and the entry cannot create a row either: it loses outright.
@@ -217,6 +272,9 @@ internal class DcbTagVersionAssertion: IStorageOperation
 
             var row = _orderedRows[i];
             var captured = row.Captured?.CapturedVersion;
+            var raises = _decidedOnServer && captured.HasValue;
+
+            if (raises) builder.Append("with checked as (");
 
             if (captured is { } version and not 0)
             {
@@ -236,6 +294,7 @@ internal class DcbTagVersionAssertion: IStorageOperation
                 builder.Append(" and version = ");
                 builder.AppendParameter(version);
                 builder.Append(" returning 1");
+                if (raises) writeRaiseOnNoRow(builder, i);
                 continue;
             }
 
@@ -273,13 +332,33 @@ internal class DcbTagVersionAssertion: IStorageOperation
             }
 
             builder.Append(" returning 1");
+            if (raises) writeRaiseOnNoRow(builder, i);
         }
 
-        foreach (var read in _reads)
+        for (var i = 0; i < _reads.Count; i++)
         {
+            var read = _reads[i];
             builder.StartNewCommand();
+
+            if (!_decidedOnServer)
+            {
+                DcbBoundaryEventsSql.WriteCount(builder, _events, read);
+                continue;
+            }
+
+            // Fewer, not different: see PostprocessAsync
+            builder.Append("with counted(remaining) as (");
             DcbBoundaryEventsSql.WriteCount(builder, _events, read);
+            builder.Append(")");
+            writeRaiseUnless(builder, $"remaining >= {read.EventCount}", "remaining", _orderedRows.Count + i);
+            builder.Append(" from counted");
         }
+    }
+
+    private static void writeRaiseOnNoRow(ICommandBuilder builder, int check)
+    {
+        builder.Append(")");
+        writeRaiseUnless(builder, "exists (select 1 from checked)", "(select count(*) from checked)", check);
     }
 
     public Type DocumentType => typeof(IEvent);
@@ -339,6 +418,15 @@ internal class DcbTagVersionAssertion: IStorageOperation
 
         try
         {
+            // A connection of its own, outside any ambient transaction: the session's transaction has rolled
+            // back, and enlisting would promote a TransactionScope for a diagnostic read
+            using var suppress = new TransactionScope(TransactionScopeOption.Suppress,
+                TransactionScopeAsyncFlowOption.Enabled);
+            await using var conn = database.CreateConnection();
+            await conn.OpenAsync(token).ConfigureAwait(false);
+
+            if (!_movedRowsAreKnown) await findMovedRowsAsync(conn, token).ConfigureAwait(false);
+
             var moved = MovedConditions();
             var tags = new List<EventTag>(moved.Count);
             foreach (var condition in moved)
@@ -361,13 +449,6 @@ internal class DcbTagVersionAssertion: IStorageOperation
                 builder.Append(" and e.seq_id > ");
                 builder.AppendParameter(conflict.LastSeenSequence);
                 builder.Append(" order by e.seq_id limit 1");
-
-                // A connection of its own, outside any ambient transaction: the session's transaction has rolled
-                // back, and enlisting would promote a TransactionScope for a diagnostic read
-                using var suppress = new TransactionScope(TransactionScopeOption.Suppress,
-                    TransactionScopeAsyncFlowOption.Enabled);
-                await using var conn = database.CreateConnection();
-                await conn.OpenAsync(token).ConfigureAwait(false);
 
                 await using var command = builder.Compile();
                 command.Connection = conn;
@@ -397,9 +478,60 @@ internal class DcbTagVersionAssertion: IStorageOperation
 
     private readonly List<(string TagTable, string TagValue, string TenantId)> _movedRows = new();
 
+    // When PostgreSQL decides, it stops at the first row that moved, so the others have to be looked for
+    private bool _movedRowsAreKnown = true;
+
+    private async Task findMovedRowsAsync(NpgsqlConnection conn, CancellationToken token)
+    {
+        var captured = new Dictionary<(string, string, string), long>();
+        foreach (var row in _orderedRows)
+        {
+            if (row.Captured is { } entry)
+            {
+                captured[(row.TagTable, row.TagValue, row.TenantId)] = entry.CapturedVersion;
+            }
+        }
+
+        await using var command = new NpgsqlCommand(
+            $"select tag_table, tag_value, tenant_id, version from {_events.DatabaseSchemaName}.{DcbTagVersionTable.TableName} where (tag_table, tag_value, tenant_id) in (select * from unnest($1::varchar[], $2::varchar[], $3::varchar[]))",
+            conn);
+        command.Parameters.Add(new NpgsqlParameter { Value = captured.Keys.Select(x => x.Item1).ToArray() });
+        command.Parameters.Add(new NpgsqlParameter { Value = captured.Keys.Select(x => x.Item2).ToArray() });
+        command.Parameters.Add(new NpgsqlParameter { Value = captured.Keys.Select(x => x.Item3).ToArray() });
+
+        var current = new Dictionary<(string, string, string), long>();
+        await using (var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                current[(reader.GetString(0), reader.GetString(1), reader.GetString(2))] = reader.GetInt64(3);
+            }
+        }
+
+        _movedRows.Clear();
+        foreach (var (key, version) in captured)
+        {
+            // A missing row is what a capture of 0 saw
+            if (current.GetValueOrDefault(key) != version) _movedRows.Add(key);
+        }
+
+        _movedRowsAreKnown = true;
+    }
+
     public async Task PostprocessAsync(DbDataReader reader, IList<Exception> exceptions, CancellationToken token)
     {
         DcbTagVersionEntry? conflicted = null;
+        // Each check returned its one row, or PostgreSQL would have raised
+        if (_decidedOnServer)
+        {
+            for (var i = 1; i < _orderedRows.Count + _reads.Count; i++)
+            {
+                await reader.NextResultAsync(token).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
         _movedRows.Clear();
         Conflict = null;
 

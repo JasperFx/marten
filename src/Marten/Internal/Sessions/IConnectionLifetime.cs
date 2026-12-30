@@ -100,6 +100,12 @@ internal class ConnectionLifetimeBase
     protected internal virtual bool CanReplayInAFreshTransaction => true;
 
     /// <summary>
+    ///     Whether this lifetime begins and commits a transaction of its own for each save, and so can let the
+    ///     save's one page carry the <c>COMMIT</c>. See <see cref="CommitWithBatch" />.
+    /// </summary>
+    protected internal virtual bool CanCommitWithBatch => false;
+
+    /// <summary>
     ///     #5578 / #5583. Records -- and then enforces -- that a failure inside an open transaction has made
     ///     this lifetime unusable.
     /// </summary>
@@ -200,6 +206,21 @@ internal static class ConnectionLifetimeExtensions
             EventTracingConnectionLifetime tracing => tracing.InnerConnectionLifetime.CanReplayInAFreshTransaction(),
             ConnectionLifetimeBase lifetimeBase => lifetimeBase.CanReplayInAFreshTransaction,
             _ => true
+        };
+    }
+
+    /// <summary>
+    ///     Whether a save on this lifetime can send its <c>COMMIT</c> with its writes. See
+    ///     <see cref="ConnectionLifetimeBase.CanCommitWithBatch" />. A lifetime Marten does not recognise commits as
+    ///     it did before.
+    /// </summary>
+    internal static bool CanCommitWithBatch(this IConnectionLifetime lifetime)
+    {
+        return lifetime switch
+        {
+            EventTracingConnectionLifetime tracing => tracing.InnerConnectionLifetime.CanCommitWithBatch(),
+            ConnectionLifetimeBase lifetimeBase => lifetimeBase.CanCommitWithBatch,
+            _ => false
         };
     }
 }

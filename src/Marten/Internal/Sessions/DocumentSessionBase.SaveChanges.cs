@@ -371,7 +371,11 @@ public abstract partial class DocumentSessionBase
             }
         }
 
-        var pages = batch.BuildPages(this);
+        // A participant's BeforeCommitAsync runs between the writes and the COMMIT, so a save that has one needs the
+        // COMMIT on its own
+        var pages = batch is UpdateBatch updates
+            ? updates.BuildPages(this, _transactionParticipants.Count == 0 && ConnectionLifetime.CanCommitWithBatch())
+            : batch.BuildPages(this);
         if (!pages.Any())
         {
             // #4685: a rebuild-mode ProjectionUpdateBatch that routed every document insert
@@ -472,6 +476,11 @@ public abstract partial class DocumentSessionBase
             {
                 throw new AggregateException(execution.Exceptions);
             }
+        }
+        catch (CommittedSaveException)
+        {
+            // The events are in the database, so their sequences must not be covered with tombstones
+            throw;
         }
         catch (Exception)
         {
