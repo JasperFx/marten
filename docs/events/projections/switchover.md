@@ -36,22 +36,8 @@ Deploy this to every node before you build a copy. A node that runs an older ver
 It can't damage anything, because its writes are refused, but the switch is refused as well until it is gone.
 :::
 
-::: warning
-Leave it on after the first switch, and don't go back to a version of Marten before 10.8 without the step below. A store
-that has it turned off, or doesn't know it, doesn't name the generation of the tables it writes to. The trigger refuses its
-progress, so the projection stops. A rebuild or a rewind from such a node is refused as well, and changes nothing. This stays
-so when you have gone back to the old tables or dropped them.
-:::
-
-To turn it off for good, or to go back to an older version of Marten, give up every copy with `--abandon` and drop the old
-tables with `--drop-old`. Deploy without the setting or with the older version, and then remove the trigger, which Marten
-leaves alone. With the schema of your event store:
-
-```sql
-drop trigger if exists mt_guard_projection_progress on your_schema.mt_event_progression;
-```
-
-The projections that were switched stand still between the deployment and this statement, and go on after it.
+Leave the setting on after the first switch. To turn it off, or to deploy an older version of Marten again, follow
+[the steps below](#going-back-to-an-older-marten).
 
 ## Running a switchover {#running-a-switchover}
 
@@ -108,7 +94,14 @@ any other change give up with `--abandon` and start again.
 - Projections that run in several [shards](/events/projections/shards).
 
 Everything else is refused before anything is created: inline and live projections, event projections, flat table and EF
-Core projections, your own storage, a composite inside a composite, and a composite with `KeepUnchangedMembers`.
+Core projections, and your own storage. Two kinds of composites aren't supported yet and are refused as well:
+
+- **A composite with `KeepUnchangedMembers`.** A switchover builds every member. If that's all right, turn the option off for
+  this deployment, switch over, and turn it on again afterwards. To switch back later, turn it off again first. The option
+  isn't part of the projection's definition, so changing it alone never counts as a changed projection. In a composite with
+  more than one stage the option has no effect, so nothing is refused there.
+- **A composite inside a composite.** Rebuild the outer one the normal way. Or add the inner projections directly to the outer
+  composite, which takes one normal rebuild. Later changes can then be switched over.
 
 ::: tip
 A projection should read with the session it is given. While the copy is built, that session reads the copy's documents of
@@ -188,7 +181,7 @@ known before you try.
 | `old-snapshot` | A transaction is still open that began before the copy was finished. The message names the session. End it, or wait. A connection that ran a query in a transaction and does nothing since then counts, whatever its isolation level |
 | `lock-timeout` | Somebody kept using the tables. The message names the session. Marten never ends it for you |
 | `trigger`, `rule`, `view`, `parsed-function`, `policy`, `dependent-object` | These belong to the old table itself and would keep reading it, or be missing on the new one. Drop them, switch, and create them again |
-| `publication` | Logical replication follows the old table. Take the table out of the publication, and set the subscription up again after the switch. A publication `FOR ALL TABLES` counts too |
+| `publication` | Logical replication follows the old table. See [tables in a publication](#tables-in-a-publication) |
 | `foreign-key-of-partitioned-table` | Before PostgreSQL 18 a foreign key from a partitioned table can't be added again without checking every row under a lock. Drop it and create it again after the switch |
 | `foreign-key-changed` | A foreign key was added or removed at that moment. Switch again |
 | `foreign-key-between-copies` | Someone added a foreign key between the live tables and the copy. Give up with `--abandon` and start again |
@@ -201,6 +194,23 @@ known before you try.
 | `guard-missing` | The trigger on `mt_event_progression` is missing or disabled. Apply the schema changes again |
 
 Permissions that you granted on the live tables are copied to the new ones in the same transaction.
+
+### Tables in a publication {#tables-in-a-publication}
+
+A publication for logical replication follows the old table, so after a switch its subscribers wouldn't get the documents of
+the new one. Marten refuses to build a copy, and refuses the switch, while a table of the projection is in a publication. That
+is a publication that lists the table, one for its schema (`FOR TABLES IN SCHEMA`), or one `FOR ALL TABLES`. There's no
+setting to go on anyway. Do this instead:
+
+1. Take the tables of the projection out of the publication, before you start the switchover. A publication
+   `FOR ALL TABLES` or for the schema can't leave out a table, so replace it with one that lists its tables.
+2. Start the switchover and switch.
+3. Put the tables back into the publication.
+4. Set the subscription up again for these tables with a fresh copy of the data. The rows that the subscriber has are from the
+   old tables.
+
+Between the first step and the last, the subscriber doesn't get changes to these tables. If you may want to
+[switch back](#going-back-to-the-old-tables), do steps 3 and 4 after that, because switching back is refused for the same reason.
 
 The reasons that come from the async daemon, such as a shard that doesn't report or a copy that is too far behind, are in
 the same list with a text that says what to do.
@@ -228,6 +238,36 @@ before it. Side effects are not raised a second time, in either direction.
 
 If the code that is deployed now can't read the old documents, they can't catch up. The status says so, and the live tables
 go on.
+
+## Going back to an older version of Marten {#going-back-to-an-older-marten}
+
+A node with a version of Marten before 10.8, or with the setting turned off, doesn't know of a switch. After the first one the
+database refuses its progress for the projection, and a rebuild or a rewind from it changes nothing. So a rollback would
+make the projection stand still, also when you went back to the old tables or dropped them. Remove this protection first:
+
+1. Give up every copy with `--abandon`, and drop the old tables of every projection with `--drop-old`.
+2. Remove the protection, while the setting is still on:
+
+   ```bash
+   dotnet run -- projections switchover --remove-protection
+   ```
+
+3. Deploy the older version, or this one without the setting. The projections go on all the time.
+
+`--remove-protection` works on the whole database, and is refused as long as a projection has a copy or old tables.
+`--status` says whether the protection is on. The next switch turns it on again for its projection.
+
+Remove it only right before you go back. Until the next switch, a node that slept through an earlier one is no longer
+stopped.
+
+When the older version is running already and the projection stands still, one statement has the same effect. With the
+schema of your event store:
+
+```sql
+update your_schema.mt_projection_generations set guarded = false;
+```
+
+It doesn't check for copies and old tables. Look for them in the schemas that end with `_shadow` and `_retired`.
 
 ## Finish the deployment first {#finish-the-deployment-before-a-switch}
 
