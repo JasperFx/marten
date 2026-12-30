@@ -10,11 +10,21 @@ namespace Marten.Events.Schema;
 /// </summary>
 /// <remarks>
 /// <c>position</c> is the sequence at which a later stage is told: that of the document's first event, or of the event
-/// that deleted it. Only created for a store that rebuilds a composite by identity.
+/// that deleted it. <c>deleted_before</c> is the last deletion of a document that exists again, and
+/// <see cref="NeverDeleted" /> for any other. Only created for a store that rebuilds a composite by identity.
 /// </remarks>
 internal class RebuildOutputTable: Table
 {
     public const string Name = "mt_rebuild_output";
+
+    /// <summary>In <c>deleted_before</c>, for a document that is not one that was deleted and created again.</summary>
+    public const long NeverDeleted = 0;
+
+    /// <summary>
+    /// In <c>deleted_before</c>, what a row from before that column has: whether the document was deleted before isn't
+    /// known, so nothing may be made of the row.
+    /// </summary>
+    public const long Unknown = -1;
 
     public RebuildOutputTable(EventGraph eventGraph): base(new PostgresqlObjectName(eventGraph.DatabaseSchemaName, Name))
     {
@@ -27,6 +37,7 @@ internal class RebuildOutputTable: Table
 
         AddColumn("position", "bigint").NotNull();
         AddColumn("deleted", "boolean").NotNull();
+        AddColumn("deleted_before", "bigint").NotNull().DefaultValue(Unknown);
 
         PrimaryKeyName = "pk_mt_rebuild_output";
     }

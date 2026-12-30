@@ -26,6 +26,7 @@ internal class RebuildInputTable: Table
 
         AddColumn("position", "bigint").NotNull();
         AddColumn("deleted", "boolean").NotNull();
+        AddColumn("deleted_before", "bigint").NotNull().DefaultValue(RebuildOutputTable.Unknown);
 
         PrimaryKeyName = "pk_mt_rebuild_input";
     }

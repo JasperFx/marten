@@ -50,6 +50,49 @@ public partial class StageOrderLineProjection: MultiStreamProjection<StageOrderL
     public void Apply(Updated<StageOrder> e, StageOrderLine line) => line.Description = e.Entity.Product;
 }
 
+public record StageBasketFilled(System.Collections.Generic.List<string> Lines);
+
+public record StageBasketLineAdded(string Line);
+
+public record StageBasketDropped;
+
+public record StageBasketPaid(Guid Basket, int Amount);
+
+public class StageBasket
+{
+    public Guid Id { get; set; }
+    public System.Collections.Generic.List<string> Lines { get; set; } = new();
+}
+
+/// <summary>Takes over the list of an event and adds to it, so folding an event twice shows.</summary>
+public partial class StageBasketProjection: SingleStreamProjection<StageBasket, Guid>
+{
+    public StageBasketProjection() => DeleteEvent<StageBasketDropped>();
+
+    public void Apply(StageBasketFilled e, StageBasket basket) => basket.Lines = e.Lines;
+    public void Apply(StageBasketLineAdded e, StageBasket basket) => basket.Lines.Add(e.Line);
+}
+
+public class StageBasketAccount
+{
+    public Guid Id { get; set; }
+    public int Paid { get; set; }
+}
+
+public partial class StageBasketAccountProjection: MultiStreamProjection<StageBasketAccount, Guid>
+{
+    public StageBasketAccountProjection()
+    {
+        Options.UseSliceIndex(SliceIndexRetention.Full);
+        Options.UpstreamStateIsEnough = true;
+        Identity<StageBasketPaid>(x => x.Basket);
+        Identity<ProjectionDeleted<StageBasket, Guid>>(x => x.Identity);
+        DeleteEvent<ProjectionDeleted<StageBasket, Guid>>();
+    }
+
+    public void Apply(StageBasketPaid e, StageBasketAccount account) => account.Paid += e.Amount;
+}
+
 /// <summary>
 /// jasperfx#1573: the two tables that a rebuild of a composite by identity needs. The rebuild itself is covered by
 /// <c>CompositeRebuildByIdentityCompliance</c>.
@@ -172,5 +215,91 @@ public class composites_rebuilt_by_identity: IAsyncLifetime
 
         var decision = RebuildStrategyDecision.For(composite.Options, composite, store);
         decision.Effective.ShouldBe(RebuildStrategy.ByIdentity, decision.Reason);
+    }
+
+    [Fact]
+    public async Task a_document_that_is_deleted_and_created_again_is_folded_once()
+    {
+        await using var store = DocumentStore.For(opts =>
+        {
+            opts.Connection(ConnectionSource.ConnectionString);
+            opts.DatabaseSchemaName = Schema;
+            opts.Projections.CompositeProjectionFor("Baskets", composite =>
+            {
+                composite.Add<StageBasketProjection>();
+                composite.Add<StageBasketAccountProjection>(stageNumber: 2);
+                composite.Options.RebuildStrategy = RebuildStrategy.ByIdentity;
+            });
+        });
+
+        var basket = Guid.NewGuid();
+        object[] history =
+        [
+            new StageBasketFilled(["a"]), new StageBasketLineAdded("b"), new StageBasketPaid(basket, 10),
+            new StageBasketDropped(), new StageBasketPaid(basket, 5), new StageBasketFilled(["c"]),
+            new StageBasketLineAdded("d"), new StageBasketPaid(basket, 2)
+        ];
+
+        using var daemon = await store.BuildProjectionDaemonAsync();
+        await daemon.StartAllAsync();
+        foreach (var e in history)
+        {
+            await using var session = store.LightweightSession();
+            session.Events.Append(e is StageBasketPaid ? Guid.NewGuid() : basket, e);
+            await session.SaveChangesAsync(Cancellation);
+            await daemon.WaitForNonStaleData(TimeSpan.FromSeconds(30));
+        }
+
+        await rightAsync();
+        await daemon.RebuildProjectionAsync("Baskets", Cancellation);
+        await rightAsync();
+
+        async Task rightAsync()
+        {
+            await using var query = store.QuerySession();
+            (await query.LoadAsync<StageBasket>(basket, Cancellation)).ShouldNotBeNull().Lines.ShouldBe(["c", "d"]);
+            (await query.LoadAsync<StageBasketAccount>(basket, Cancellation)).ShouldNotBeNull().Paid.ShouldBe(7);
+        }
+    }
+
+    // Written by a 10.8 alpha, whose tables had no such column
+    [Fact]
+    public async Task rows_from_before_the_deletions_were_kept_are_refused()
+    {
+        await using (var before = DocumentStore.For(opts => configure(opts, true)))
+        {
+            await before.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        }
+
+        await executeAsync(
+            $"alter table {Schema}.mt_rebuild_output drop column deleted_before; " +
+            $"alter table {Schema}.mt_rebuild_input drop column deleted_before; " +
+            $"insert into {Schema}.mt_rebuild_output (shard_name, tenant_id, identity, position, deleted) values ('Old:All', '*DEFAULT*', 'one', 1, false); " +
+            $"insert into {Schema}.mt_rebuild_input (shard_name, tenant_id, identity, from_shard, from_tenant_id, from_identity, position, deleted) values ('Reader:All', '*DEFAULT*', 'two', 'Old:All', '*DEFAULT*', 'one', 1, false)");
+
+        await using var store = DocumentStore.For(opts => configure(opts, true));
+        await Should.ThrowAsync<Exception>(() => store.Storage.Database.AssertDatabaseMatchesConfigurationAsync(Cancellation));
+        await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        await store.Storage.Database.AssertDatabaseMatchesConfigurationAsync(Cancellation);
+
+        var events = (JasperFx.Events.IEventStore<IDocumentOperations, IQuerySession>)store;
+        var source = events.RebuildByIdentitySourceFor((JasperFx.Events.IEventDatabase)store.Storage.Database);
+        var old = new ShardName("Old");
+        (await Should.ThrowAsync<InvalidOperationException>(() =>
+                source.ReadOutputsAsync(old, null, 10, Cancellation)))
+            .Message.ShouldContain("Start the rebuild of the composite again");
+
+        // A rebuild that starts again removes them first
+        await source.DeleteInputsAndOutputsAsync([old], [new ShardName("Reader")], Cancellation);
+        (await source.ReadOutputsAsync(old, null, 10, Cancellation)).ShouldBeEmpty();
+    }
+
+    private static async Task executeAsync(string sql)
+    {
+        await using var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
+        await conn.OpenAsync(Cancellation);
+        await using var command = conn.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(Cancellation);
     }
 }
