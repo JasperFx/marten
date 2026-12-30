@@ -117,6 +117,33 @@ public class Bug_6528_live_tenant_gap_after_the_mark_moved
         }
     }
 
+    // A re-added tenant restarts its sequence at 1, so it can reach the very mark its removed incarnation was stuck
+    // at. A daemon that did not poll the tenant in between still holds that observation.
+    [Fact]
+    public async Task a_live_gap_of_a_re_added_tenant_is_held_at_the_mark_its_removed_incarnation_was_stuck_at()
+    {
+        var tenant = await tenantAtMarkFiveUnderADeadGapAsync();
+
+        var detector = newDetector();
+        (await detectAsync(detector, tenant)).CurrentMark.ShouldBe(5);
+
+        await waitOutTheThresholdAsync();
+
+        await _fixture.Store.Advanced.RemoveMartenManagedTenantsAsync([tenant], CancellationToken.None);
+        await _fixture.Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, tenant);
+
+        await _fixture.AppendNEventsAsync(tenant, 5);
+        await newDetector().MarkHighWaterForTenantAsync(tenant, 5, CancellationToken.None);
+
+        await using var open = await OpenAppend.StartAsync(_fixture, tenant, 2); // 6 and 7
+        await _fixture.AppendNEventsAsync(tenant, 1); // 8
+
+        var held = await detectAsync(detector, tenant);
+        held.LastMark.ShouldBe(5);
+        held.HighestSequence.ShouldBe(8);
+        held.CurrentMark.ShouldBe(5, "an append that is still open can fill the gap above 5");
+    }
+
     // 5 is the persisted mark, 6 belongs to an append that rolled back, 7 is committed
     private async Task<string> tenantAtMarkFiveUnderADeadGapAsync()
     {
