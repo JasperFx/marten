@@ -510,7 +510,7 @@ public abstract class EventDocumentStorage: IEventStorage, ILinqDocumentStorage
         Type type;
         try
         {
-            type = Events.TypeForDotNetName(dotnetTypeName);
+            type = Events.TypeForDotNetName(dotnetTypeName, eventTypeName);
         }
         catch (ArgumentNullException)
         {

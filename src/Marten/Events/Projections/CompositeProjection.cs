@@ -31,6 +31,11 @@ namespace Marten.Events.Projections;
 internal interface ICompositeProjectionServiceSource
 {
     void AttachServiceProvider(IServiceProvider services);
+
+    /// <summary>
+    /// The event types of the projection that was built from the services. Empty until they are attached
+    /// </summary>
+    IEnumerable<Type> EventTypes { get; }
 }
 
 [UnconditionalSuppressMessage("Trimming", "IL2026",
@@ -209,6 +214,14 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
             RegisterPublishedType(aggregateType);
         }
     }
+
+    // An aggregation from the container isn't validated here, and only that fills its IncludedEventTypes
+    public IEnumerable<Type> EventTypes => _inner switch
+    {
+        IAggregateProjection aggregation => aggregation.AllEventTypes,
+        EventFilterable filterable => filterable.IncludedEventTypes,
+        _ => []
+    };
 
     public SubscriptionType Type => Source.Type;
     public ShardName[] ShardNames() => Source.ShardNames();
