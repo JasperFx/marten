@@ -307,28 +307,30 @@ public partial class AppointmentDetailsProjection: MultiStreamProjection<Appoint
                 snapshot.SpecialtyCode = updated.Entity.SpecialtyCode;
                 break;
 
-            case References<Patient> patient:
+            // What an event was enriched with can come without a document, for example when the
+            // appointment was requested and cancelled so fast that Marten never stored it
+            case References<Patient> patient when snapshot != null:
                 snapshot.PatientFirstName = patient.Entity.FirstName;
                 snapshot.PatientLastName = patient.Entity.LastName;
                 break;
 
-            case References<Specialty> specialty:
+            case References<Specialty> specialty when snapshot != null:
                 snapshot.SpecialtyCode = specialty.Entity.Code;
                 snapshot.SpecialtyDescription = specialty.Entity.Description;
                 break;
 
-            case References<Provider> provider:
+            case References<Provider> provider when snapshot != null:
                 snapshot.ProviderId = provider.Entity.Id;
                 snapshot.ProviderFirstName = provider.Entity.FirstName;
                 snapshot.ProviderLastName = provider.Entity.LastName;
                 break;
 
-            case References<Board> board:
+            case References<Board> board when snapshot != null:
                 snapshot.BoardName = board.Entity.Name;
                 snapshot.BoardId = board.Entity.Id;
                 break;
 
-            case References<RoutingReason> reason:
+            case References<RoutingReason> reason when snapshot != null:
                 snapshot.RoutingReasonCode = reason.Entity.Code;
                 snapshot.RoutingReasonDescription = reason.Entity.Description;
                 snapshot.RoutingReasonSeverity = reason.Entity.Severity;
