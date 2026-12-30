@@ -52,9 +52,10 @@ public sealed class MultiDatabaseTenancyDatabases: IAsyncLifetime
 
         await using var conn = new NpgsqlConnection(ConnectionSource.AdminConnectionString);
         await conn.OpenAsync();
-        foreach (var database in MultiDatabaseTenancyCompliance<MartenComplianceFixture, IDocumentOperations,
+        foreach (var name in MultiDatabaseTenancyCompliance<MartenComplianceFixture, IDocumentOperations,
                      IQuerySession>.DatabaseNames)
         {
+            var database = MartenComplianceFixture.DatabaseForThisWorker(name);
             await conn.KillIdleSessions(database);
             await conn.DropDatabase(database);
         }
