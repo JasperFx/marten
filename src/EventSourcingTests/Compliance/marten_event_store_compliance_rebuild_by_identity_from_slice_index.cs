@@ -17,6 +17,10 @@ public class composite_slice_index_compliance
 public class rebuild_by_identity_from_slice_index_compliance
     : RebuildByIdentityFromSliceIndexCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
 
+/// <summary>jasperfx#1571: a new version copies the rows of the version before it, from table to table.</summary>
+public class slice_index_carry_over_compliance
+    : SliceIndexCarryOverCompliance<MartenComplianceFixture, IDocumentOperations, IQuerySession>;
+
 /// <summary>
 ///     jasperfx#1573: what the members hand to later stages is in <c>mt_rebuild_output</c> and <c>mt_rebuild_input</c>.
 /// </summary>

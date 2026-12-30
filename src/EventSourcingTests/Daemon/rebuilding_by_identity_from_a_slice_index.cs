@@ -8,6 +8,7 @@ using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using Marten;
 using Marten.Events.Projections;
+using Marten.Events.Schema;
 using Marten.Storage;
 using Marten.Testing.Harness;
 using Shouldly;
@@ -69,6 +70,110 @@ public class rebuilding_by_identity_from_a_slice_index: OneOffConfigurationsCont
         var status = await store.Storage.Database.As<MartenDatabase>()
             .ReadRebuildByIdentityStatusAsync(store.Options.Projections.AllShards().Single().Name, token);
         status.ShouldNotBeNull("the second rebuild went by sequence").Total.ShouldBe(2);
+    }
+
+    // The next version of a projection, as a second deployment over the same tables
+    private DocumentStore storeOf(uint version)
+        => SeparateStore(opts =>
+        {
+            #region sample_taking_the_slice_index_along
+            opts.Projections.Add(new InvoiceTotalProjection { Version = version }, ProjectionLifecycle.Async,
+                asyncConfiguration: o =>
+                {
+                    o.RebuildStrategy = RebuildStrategy.ByIdentity;
+                    o.UseSliceIndex(SliceIndexRetention.Full).CarryOverFromPreviousVersion();
+                });
+            #endregion
+        });
+
+    private static async Task<bool> rebuiltByIdentityAsync(DocumentStore store, IProjectionDaemon daemon)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await daemon.RebuildProjectionAsync<InvoiceTotalProjection>(token);
+        return await store.Storage.Database.As<MartenDatabase>()
+            .ReadRebuildByIdentityStatusAsync(store.Options.Projections.AllShards().Single().Name, token) is
+            { State: RebuildByIdentityState.Completed };
+    }
+
+    // jasperfx#1571: blue/green, so the old version applies events before, during and after the copy
+    [Fact]
+    public async Task a_new_version_takes_the_index_along_while_the_old_one_runs()
+    {
+        var token = TestContext.Current.CancellationToken;
+        StoreOptions(_ => { });
+        var invoices = Enumerable.Range(0, 20).Select(_ => Guid.NewGuid()).ToArray();
+        await using var first = storeOf(1);
+        using var running = await first.BuildProjectionDaemonAsync();
+        await running.StartAllAsync();
+        await appendAsync(invoices.Select(x => (object)new InvoiceLineBooked(x, 1)).ToArray());
+        await running.WaitForNonStaleData(30.Seconds());
+
+        await using var second = storeOf(2);
+        using var daemon = await second.BuildProjectionDaemonAsync();
+        var appending = Task.Run(async () =>
+        {
+            for (var i = 0; i < 20; i++)
+            {
+                await appendAsync(invoices.Select(x => (object)new InvoiceLineBooked(x, 1)).ToArray());
+            }
+        }, token);
+
+        (await rebuiltByIdentityAsync(second, daemon)).ShouldBeTrue("the rebuild went by sequence");
+        await appending;
+        await daemon.StartAllAsync();
+        await daemon.WaitForNonStaleData(30.Seconds());
+        await running.WaitForNonStaleData(30.Seconds());
+
+        foreach (var invoice in invoices)
+        {
+            (await amountAsync(first, invoice)).ShouldBe(21);
+            (await amountAsync(second, invoice)).ShouldBe(21);
+        }
+
+        // Every event has its row in both, and the next rebuild reads version 2's own
+        await using var conn = second.Storage.Database.CreateConnection();
+        await conn.OpenAsync(token);
+        await using var command = conn.CreateCommand();
+        command.CommandText =
+            $"select (select count(*) from {SchemaName}.{SliceIndexTable.NameFor("InvoiceTotal", 1)}), (select count(*) from {SchemaName}.{SliceIndexTable.NameFor("InvoiceTotal", 2)})";
+        await using var reader = await command.ExecuteReaderAsync(token);
+        (await reader.ReadAsync(token)).ShouldBeTrue();
+        (reader.GetInt64(0), reader.GetInt64(1)).ShouldBe((420, 420));
+    }
+
+    // Somebody has cleaned up already
+    [Fact]
+    public async Task an_index_whose_table_is_gone_stays_behind()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var invoice = Guid.NewGuid();
+        StoreOptions(_ => { });
+        await appendAsync(new InvoiceLineBooked(invoice, 10));
+
+        await using (var first = storeOf(1))
+        {
+            using var running = await first.BuildProjectionDaemonAsync();
+            await running.StartAllAsync();
+            await running.WaitForNonStaleData(30.Seconds());
+            await running.StopAllAsync();
+        }
+
+        await using var second = storeOf(2);
+        await using (var conn = second.Storage.Database.CreateConnection())
+        {
+            await conn.OpenAsync(token);
+            await using var drop = conn.CreateCommand();
+            drop.CommandText = $"drop table {SchemaName}.{SliceIndexTable.NameFor("InvoiceTotal", 1)}";
+            await drop.ExecuteNonQueryAsync(token);
+        }
+
+        using var daemon = await second.BuildProjectionDaemonAsync();
+        (await rebuiltByIdentityAsync(second, daemon)).ShouldBeFalse();
+        (await amountAsync(second, invoice)).ShouldBe(10);
+
+        // That one wrote the index
+        (await rebuiltByIdentityAsync(second, daemon)).ShouldBeTrue();
+        (await amountAsync(second, invoice)).ShouldBe(10);
     }
 
     private async Task appendAsync(params object[] events)
