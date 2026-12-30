@@ -26,7 +26,7 @@ A definition is a set of readable components for one projection name and version
 | Part | Where it comes from | What it holds |
 | --- | --- | --- |
 | Structure | Read at runtime from types and member signatures | The kind of projection and its lifecycle, the document type and its members, the identity type, the handled event types with their kinds of handler (`Create`, `Apply`, `ShouldDelete`), the kinds of identity rule of a multi-stream projection, the stream type filter |
-| Code | Hashed at compile time by the JasperFx source generator, which ships inside the Marten package | One hash for each conventional handler, and one for the rest of the projection class |
+| Code | Hashed at compile time by the JasperFx source generator, which ships inside the Marten package | One hash for each conventional handler, one for the rest of the projection class, one for the options that only decide how the projection runs, and one for the class of the document |
 
 The name and the version are the key. A version bump is a new definition, not a changed one.
 
@@ -69,6 +69,16 @@ non-zero code. `--fail-on Refold` only fails for a change that needs a re-fold o
 The way to use it: a pull request that changes a projection without touching the lock file fails the build. The
 author bumps the version where the answer asks for it, then writes the lock file again. The diff of the lock file
 shows a reviewer what kind of change it is.
+
+A line that begins with `Recommendation:` says it in plain words, for example `3 of 13 members changed, 10 are rebuilt
+without a change, as far as the definition shows`. After a version bump everything else is still compared, for each
+member of a composite too, so you can see whether the bump was needed.
+
+::: tip
+Let CI publish the report where a reviewer reads it, and don't make it fail the build. A refactoring trips the code hash
+as well, and a team that has to write the lock file again for every one of them soon does it without reading. At
+runtime, start with [`ProjectionDefinitionTracking.Warn`](#tracking-definitions-in-the-database).
+:::
 
 The same check runs from a test:
 
@@ -171,6 +181,17 @@ For added event types the store asks the database whether it holds any event of 
 `opts.Events.EnableEventTypeIndex` that is answered from an index. Without it the question is a scan of the events
 table, so Marten gives it five seconds and otherwise takes it that such events exist.
 
+### When Marten itself is upgraded
+
+A new version of Marten can hash code in another way. The definitions recorded before can then not be compared with the
+ones of today, and that is not a change to your projections. When a projection starts, Marten records its definition
+anew, logs that once at information level, and does not take its documents for a mix. No projection is stopped for it,
+under `Throw` either. A change to the structure is still found, and documents that were a mix before the upgrade stay
+one.
+
+A lock file from before the upgrade makes `--check` fail once, with one paragraph for all projections. Upgrade Marten
+and write the file again in a change of its own, before you change a projection.
+
 ## Clearing a changed definition
 
 A mixed state never clears by itself. There are three ways out:
@@ -252,10 +273,18 @@ meantime are written under the old definition, which is why the state stays mixe
 
 ## Limits
 
-- **Only what the source generator sees.** It hashes the projection class and the aggregate when they are C# and in
-  the project being compiled. It does not follow calls: a helper method, an extension method or a service called
-  from `Apply` can change behavior without changing any hash. Base classes in another assembly, lambdas passed at
-  registration outside the class, serializer settings and F# code are not seen either.
+- **Only what the source generator sees.** It hashes the projection class and the class of its document, with their
+  base classes, when they are C# and in the project being compiled. It does not follow calls: a helper method in
+  another class, an extension method, a service, or a helper that several groupers share can change behavior without
+  changing any hash. The classes of a document's members, base classes in another assembly, lambdas passed at
+  registration outside the class, serializer settings and F# code are not seen either. A
+  [replay test](https://shared-libs.jasperfx.net/events/projection-definitions#a-replay-test-for-what-no-hash-can-see)
+  finds a change there: recorded streams in, whole documents compared.
+- **Side effects and runtime options need nothing.** A change to `RaiseSideEffects()`, or to an option such as
+  `Options.BatchSize` or `Options.CacheLimitPerTenant` that the constructor sets to a constant, is listed and does not
+  ask for a re-fold. Setting only the
+  `Version` there is no change to the class, because a definition holds the version by itself. Every other statement of
+  the constructor asks for a re-fold.
 - **A projection without code hashes** still has its structure. An explicit `IProjection` and a class in an
   assembly built without the generator are compared by structure, and the comparison says "code not compared".
   An explicit projection can add components of its own by implementing `IProjectionDefinitionSource`.

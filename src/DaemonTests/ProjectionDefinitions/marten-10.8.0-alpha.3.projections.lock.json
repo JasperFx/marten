@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "projections": [
+    {
+      "store": "marten://main/",
+      "name": "RecTicket",
+      "version": 1,
+      "scheme": 1,
+      "code": "visible",
+      "components": {
+        "code:DaemonTests.ProjectionDefinitions.Recorded.RecTicket:Apply(RecShipped)": "a9645724e57739e6",
+        "code:DaemonTests.ProjectionDefinitions.Recorded.RecTicket:Create(RecOpened)": "b293c78b7dc49d9a",
+        "code:DaemonTests.ProjectionDefinitions.Recorded.RecTicket:class": "4005e81a074a5f44",
+        "document": "DaemonTests.ProjectionDefinitions.Recorded.RecTicket",
+        "document.member:Boxes": "int",
+        "document.member:Id": "System.Guid",
+        "event:DaemonTests.ProjectionDefinitions.Recorded.RecOpened": "Create",
+        "event:DaemonTests.ProjectionDefinitions.Recorded.RecShipped": "Apply",
+        "event:JasperFx.Events.Archived": "handled",
+        "event:JasperFx.Events.Compacted<DaemonTests.ProjectionDefinitions.Recorded.RecTicket>": "handled",
+        "identity": "System.Guid",
+        "identity.access": "SingleStream",
+        "kind": "SingleStreamProjection",
+        "lifecycle": "Async"
+      }
+    },
+    {
+      "store": "marten://main/",
+      "name": "Tracking",
+      "version": 2,
+      "scheme": 0,
+      "code": "visible",
+      "components": {
+        "composite.stage:1": "Parcel",
+        "composite.stage:2": "Cost",
+        "identity.access": "NotSupported",
+        "kind": "CompositeProjection",
+        "lifecycle": "Async"
+      },
+      "members": [
+        {
+          "name": "Cost",
+          "version": 2,
+          "scheme": 0,
+          "code": "not visible",
+          "codeNotes": [
+            "DaemonTests.ProjectionDefinitions.Recorded.RecCostProjection is not an aggregation or event projection the source generator hashes"
+          ],
+          "components": {
+            "kind": "SingleStreamProjection",
+            "lifecycle": "Async"
+          }
+        },
+        {
+          "name": "Parcel",
+          "version": 2,
+          "scheme": 1,
+          "code": "visible",
+          "components": {
+            "code:DaemonTests.ProjectionDefinitions.Recorded.RecParcelProjection:Apply(RecShipped, RecParcel)": "f763a1edf440bdc5",
+            "code:DaemonTests.ProjectionDefinitions.Recorded.RecParcelProjection:Create(RecOpened)": "f1227c5a8c3a76cc",
+            "code:DaemonTests.ProjectionDefinitions.Recorded.RecParcelProjection:class": "51a9a2610017cbf5",
+            "document": "DaemonTests.ProjectionDefinitions.Recorded.RecParcel",
+            "document.member:Boxes": "int",
+            "document.member:Heavy": "bool",
+            "document.member:Id": "System.Guid",
+            "event:DaemonTests.ProjectionDefinitions.Recorded.RecOpened": "Create",
+            "event:DaemonTests.ProjectionDefinitions.Recorded.RecShipped": "Apply",
+            "event:JasperFx.Events.Archived": "handled",
+            "event:JasperFx.Events.Compacted<DaemonTests.ProjectionDefinitions.Recorded.RecParcel>": "handled",
+            "identity": "System.Guid",
+            "identity.access": "SingleStream",
+            "kind": "SingleStreamProjection",
+            "lifecycle": "Async"
+          }
+        }
+      ]
+    }
+  ]
+}

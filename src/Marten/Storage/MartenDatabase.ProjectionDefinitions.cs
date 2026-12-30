@@ -171,8 +171,9 @@ public partial class MartenDatabase
     internal async Task<bool> TryUpdateProjectionDefinitionAsync(StoredDefinitionRow read,
         StoredProjectionDefinition stored, string? registeredBy, CancellationToken token)
     {
-        var currentChanged = !stored.Current.Equals(read.State.Stored.Current);
-        var cleanChanged = !stored.Clean.Equals(read.State.Stored.Clean);
+        // Not for a row that only gets the components it was recorded without: nothing changed at this moment
+        var currentChanged = !stored.Current.IsSameAs(read.State.Stored.Current);
+        var cleanChanged = !stored.Clean.IsSameAs(read.State.Stored.Clean);
 
         await using var conn = CreateConnection();
         try

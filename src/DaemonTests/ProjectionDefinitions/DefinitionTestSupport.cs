@@ -169,3 +169,13 @@ public abstract class DefinitionTestContext: OneOffConfigurationsContext
             .ToList();
     }
 }
+
+/// <summary>For a store from AddMarten(), which takes its logger from the application.</summary>
+public class RecordingLoggerProvider(RecordingLogger logger): ILoggerProvider
+{
+    public ILogger CreateLogger(string categoryName) => logger;
+
+    public void Dispose()
+    {
+    }
+}
