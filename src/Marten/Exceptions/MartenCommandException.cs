@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Marten.Internal.Sessions;
 using Npgsql;
 
 namespace Marten.Exceptions;
@@ -173,6 +174,12 @@ public class MartenCommandException: MartenException
             {
                 texts.Add(text);
             }
+        }
+
+        // The COMMIT that Marten sends with a save's writes is not one of the statements that could be at fault here
+        if (texts.Count > 1 && texts[^1] == OperationPage.CommitStatement)
+        {
+            texts.RemoveAt(texts.Count - 1);
         }
 
         if (texts.Count == 0)

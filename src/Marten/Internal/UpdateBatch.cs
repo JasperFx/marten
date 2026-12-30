@@ -37,7 +37,13 @@ public class UpdateBatch: IUpdateBatch
 
     public IReadOnlyList<ITransactionParticipant> TransactionParticipants => [];
 
-    public IReadOnlyList<OperationPage> BuildPages(IMartenSession session)
+    public IReadOnlyList<OperationPage> BuildPages(IMartenSession session) => BuildPages(session, false);
+
+    /// <param name="canCommitWithBatch">
+    ///     Whether the session would let the page carry its own <c>COMMIT</c>: Marten owns the transaction, and
+    ///     nothing has to run between the writes and the commit. The operations have the last word.
+    /// </param>
+    internal IReadOnlyList<OperationPage> BuildPages(IMartenSession session, bool canCommitWithBatch)
     {
         var operations = withoutEmptyPatches(_operations);
 
@@ -50,6 +56,11 @@ public class UpdateBatch: IUpdateBatch
 
         if (operations.Count < ((IMartenSession)session).Options.UpdateBatchSize)
         {
+            if (canCommitWithBatch && CommitWithBatch.IsPossibleFor(operations))
+            {
+                return new[] { OperationPage.ThatCommits(session, operations) };
+            }
+
             return new[] { new OperationPage(session, operations) };
         }
 

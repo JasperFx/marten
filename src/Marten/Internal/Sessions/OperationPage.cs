@@ -52,6 +52,28 @@ public class OperationPage
         Count = _operations.Count;
     }
 
+    internal const string CommitStatement = "commit";
+
+    /// <summary>
+    ///     The one page of a save whose <c>COMMIT</c> travels with its writes. The caller has established that
+    ///     PostgreSQL makes every decision: see <see cref="CommitWithBatch" />.
+    /// </summary>
+    internal static OperationPage ThatCommits(IMartenSession session,
+        IReadOnlyList<Weasel.Storage.IStorageOperation> operations)
+    {
+        CommitWithBatch.Prepare(operations);
+
+        var page = new OperationPage(session, operations) { CommitsTransaction = true };
+        page._builder.StartNewCommand();
+        page._builder.Append(CommitStatement);
+        return page;
+    }
+
+    /// <summary>
+    ///     Whether this page's batch ends with the <c>COMMIT</c> of the transaction it runs in.
+    /// </summary>
+    internal bool CommitsTransaction { get; private init; }
+
     public int Count { get; private set; }
     public IReadOnlyList<Weasel.Storage.IStorageOperation> Operations => _operations;
 
@@ -160,6 +182,17 @@ public class OperationPage
         }
         catch (Exception e)
         {
+            // The COMMIT was sent with the writes, so a failure that is Marten's own and not PostgreSQL's does not
+            // roll anything back
+            if (CommitsTransaction && !isServerOrConnectionFailure(e))
+            {
+                await drainAsync(reader).ConfigureAwait(false);
+
+                var committed = new CommittedSaveException(e);
+                markAttributed(committed);
+                throw committed;
+            }
+
             // marten#6502: an operation that read a queued statement's row as its own answer can fail on it, an
             // InvalidCastException over a void column for one. Name the queued SQL rather than the symptom.
             if (watchesResultSets && e is not DbException)
@@ -192,6 +225,28 @@ public class OperationPage
         }
 
         await assertRecordsAffectedAsync(reader, token).ConfigureAwait(false);
+    }
+
+    private static bool isServerOrConnectionFailure(Exception e)
+    {
+        for (var current = e; current != null; current = current.InnerException)
+        {
+            if (current is DbException or System.IO.IOException or TimeoutException) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Read to the end of the batch, so that an error PostgreSQL reported in a later statement surfaces.
+    /// </summary>
+    private static async Task drainAsync(DbDataReader reader)
+    {
+        while (await reader.NextResultAsync(CancellationToken.None).ConfigureAwait(false))
+        {
+        }
+
+        await reader.CloseAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -327,6 +382,13 @@ public class OperationPage
         if (windowStart > windowEnd || windowStart < 0 || windowEnd >= _operations.Count)
         {
             // Nothing was executing: leave it to TransformsFor's fallback
+            return false;
+        }
+
+        // Every write completed, so it is the COMMIT that failed, on a deferred constraint for one. It belongs to no
+        // operation, exactly as when the COMMIT is sent on its own.
+        if (CommitsTransaction && _completionIsReadable && firstIncompleteStatement(0, _operations.Count - 1) < 0)
+        {
             return false;
         }
 

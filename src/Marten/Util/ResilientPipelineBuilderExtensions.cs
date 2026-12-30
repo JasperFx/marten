@@ -246,6 +246,10 @@ internal static class WriteRetryClassifier
                 case SessionTransactionUnusableException:
                     return Outcome.Deterministic;
 
+                // The work is in the database. A replay would write it a second time.
+                case CommittedSaveException:
+                    return Outcome.Unknown;
+
                 // Must precede NpgsqlException -- PostgresException derives from it.
                 case PostgresException pg:
                     sawPostgresError = true;
