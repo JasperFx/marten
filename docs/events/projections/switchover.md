@@ -72,6 +72,9 @@ dotnet run -- projections switchover Trip --abandon
 dotnet run -- projections switchover Trip --drop-old
 ```
 
+`--abandon` and `--drop-old` ask for a confirmation, which `--yes` skips in a script. `--json status.json` writes the status or
+the results to a file.
+
 Or from code:
 
 ```cs
@@ -88,6 +91,10 @@ switch is refused the result has every reason, not only the first, and nothing h
 If you would rather not wait for a person, add `--when-ready`, or change your mind later with `--hold`. In code that is
 `SwitchMode` in the options of `StartAsync()`. Even then the switch waits when there is something that a person should
 look at, such as documents that the switch would bring back.
+
+Every node has to have the projection's definition that the switchover was started with. When you edited the projection in
+the meantime and know that it still makes the same documents, `--accept` takes the definition in this build instead. After
+any other change give up with `--abandon` and start again.
 
 ## Which projections it works for {#which-projections-can-be-switched-over}
 
@@ -154,6 +161,10 @@ A switch reports the replicas that are connected and goes on. Pause long reports
 The switch only moves the tables. Their partitions stay attached to them and are moved to the right schema directly after
 it, two at a time. Reads and writes go through the table, so your application doesn't notice, and the time of a switch
 doesn't grow with the number of tenants.
+
+A foreign key is the exception. When a table outside of the projection refers to one of its tables, PostgreSQL locks every
+partition of that table while the key is moved to the new one, in the same transaction. The switch then needs a lock or more
+for each tenant.
 
 Until the partitions have followed, SQL of your own that names a partition instead of its table reads the old data. Adding
 or removing a tenant finishes the move first, and tells you to try again when a long transaction is in the way. If a node
