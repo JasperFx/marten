@@ -135,6 +135,34 @@ public partial class date_time_regressions: OneOffConfigurationsContext
         projected.SeenAt.Kind.ShouldBe(DateTimeKind.Utc);
     }
 
+    [Theory(DisplayName = "LinqTests.Bugs.Bug_6165_datetime_kind_in_object_projections.a_join_keeps_the_kind_and_ticks_on_both_sides")]
+    [InlineData(SerializerType.SystemTextJson)]
+    [InlineData(SerializerType.Newtonsoft)]
+    public async Task a_join_keeps_the_kind_and_ticks_on_both_sides(SerializerType serializer)
+    {
+        var first = await storeOne(serializer);
+        var second = new Bug6165Doc { Id = Guid.NewGuid(), Name = first.Name, CreatedAt = SeenAt };
+        await using var session = theStore.LightweightSession();
+        session.Store(second);
+        await session.SaveChangesAsync();
+
+        var outer = session.Query<Bug6165Doc>().Where(x => x.Id == first.Id);
+        var inner = session.Query<Bug6165Doc>().Where(x => x.Id == second.Id);
+        var projected = await outer.Join(inner, a => a.Name, b => b.Name,
+            (a, b) => new { a.ClosedAt, b.CreatedAt, b.ReopenedAt }).SingleAsync();
+
+        projected.ClosedAt!.Value.Kind.ShouldBe(DateTimeKind.Utc);
+        projected.ClosedAt.Value.Ticks.ShouldBe(ClosedAt.Ticks);
+        projected.CreatedAt.Kind.ShouldBe(DateTimeKind.Utc);
+        projected.CreatedAt.ShouldBe(second.CreatedAt);
+        projected.ReopenedAt.ShouldBeNull();
+
+        // A bare scalar keeps the typed timestamp, as Select(x => x.CreatedAt) does outside a join
+        var scalar = await outer.Join(inner, a => a.Name, b => b.Name, (a, b) => b.CreatedAt).SingleAsync();
+        scalar.ShouldBe(second.CreatedAt);
+        scalar.Kind.ShouldBe(DateTimeKind.Unspecified);
+    }
+
     [Theory(DisplayName = "LinqTests.Bugs.Bug_6165_datetime_kind_in_object_projections.filtering_and_ordering_on_the_member_still_work")]
     [InlineData(SerializerType.SystemTextJson)]
     [InlineData(SerializerType.Newtonsoft)]
