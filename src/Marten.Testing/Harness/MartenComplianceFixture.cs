@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx;
@@ -229,15 +231,18 @@ public partial class MartenComplianceFixture: EventStoreComplianceFixture<IDocum
     /// The two MultiDatabaseTenancyCompliance classes ask for the same <c>compliance_mdt_*</c> databases, and each
     /// drops them once it has run. CI runs the suite in several worker processes, each with a main database of its
     /// own on one server, so a class in one worker dropped the databases the class in another was using
-    /// ("database compliance_mdt_red does not exist"). These therefore carry the worker's main database in their
-    /// name. Every other name is returned as it is: nothing drops those databases.
+    /// ("database compliance_mdt_red does not exist"). These therefore end in a hash of the worker's main database.
+    /// Not in its name: PostgreSQL cuts an identifier off after 63 characters, and the local gate's lane databases
+    /// are long enough to lose the part that tells one lane from another. Every other name is returned as it is:
+    /// nothing drops those databases.
     /// </summary>
     public static string DatabaseForThisWorker(string databaseName)
     {
         if (!databaseName.StartsWith("compliance_mdt_", StringComparison.Ordinal)) return databaseName;
 
         var main = new NpgsqlConnectionStringBuilder(ConnectionSource.ConnectionString).Database;
-        return $"{databaseName}_{main}".ToLowerInvariant();
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(main ?? string.Empty));
+        return $"{databaseName}_{Convert.ToHexString(hash, 0, 5)}".ToLowerInvariant();
     }
 
     protected override async Task BuildStoreAsync(ComplianceStoreConfig config)
