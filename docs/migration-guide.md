@@ -79,6 +79,20 @@ list of what you get.
 - `opts.RestoreV9Defaults()` puts every changed `StoreOptions` default back in one call, except the daemon's
   transient retries and the per-projection `MaximumHopperSize` ([details](#restoring-v9-defaults)).
 
+## Key Changes in 10.8.0
+
+### A later stage of a composite hears of a document that came and went within one page <Badge type="warning" text="behavior change" /> {#composite-brief-documents-in-10-8-0}
+
+When a document of an earlier stage was created and deleted within one page of the async daemon, the later stages weren't
+told of the deletion ([#6544](https://github.com/JasperFx/marten/issues/6544)). A document that a later stage had made
+from the same events then stayed. That could happen while the daemon caught up, and in every rebuild.
+
+Now the later stage gets `ProjectionDeleted<TDoc, TId>` there too, for a document that is stored already or has other
+events in the same page. The deletion alone never makes a document. If one of your projections creates a document, or counts,
+in response to `ProjectionDeleted`, read
+[Documents that came and went within one page](/events/projections/composite#documents-that-came-and-went-within-one-page).
+Documents that an earlier version left behind go with the next rebuild of the composite.
+
 ## Key Changes in 10.0.0
 
 Several of the changes below add tables or columns to an existing Marten 9 schema. Under `AutoCreate.None`, apply the

@@ -223,6 +223,12 @@ A document that was deleted and created again is handed to later stages as delet
 last deletion is kept. A projection that counts deletions, or that keeps something across one, must not set
 `UpstreamStateIsEnough`.
 
+A rebuild by identity also tells a member of the deletion of a document that was created and deleted within one page. A
+running composite [never makes a document from such a deletion alone](/events/projections/composite#documents-that-came-and-went-within-one-page),
+but a rebuild can't tell where the pages ended. Take a status document per order that says "there" or "gone": an order
+that was placed and cancelled within one page has no status while the composite runs. After a rebuild by identity it is
+"gone", as every other cancelled order is.
+
 A document that is only made from documents of earlier stages has a revision that counts how often it was stored, so after
 a rebuild it starts again at 1. A client that still holds an older, higher revision of such a document passes the revision
 check with it. Have clients load it again after a rebuild.

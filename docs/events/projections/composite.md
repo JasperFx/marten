@@ -362,6 +362,25 @@ The `ProjectionDeleted<TDoc,TId>` also implements some simpler interfaces `Proje
 just as conveniences to avoid the proliferation of ugly generics in your code.
 :::
 
+### Documents that came and went within one page
+
+<Badge type="tip" text="10.8" />
+
+The daemon works through the events in pages. When a document of an earlier stage is created and deleted within one page,
+Marten never stores it. A later stage still gets `ProjectionDeleted<TDoc, TId>` for it, as long as there is something to
+delete: its own document is stored already, or has other events in the same page. So it doesn't matter for
+`AppointmentDetails` above whether an appointment was requested and cancelled in one page or in two.
+
+* The deletion alone never makes a document. A projection that only counts deletions, with one document for each deleted
+  one, gets nothing for a document that was never stored.
+* Event projections and your own `IProjection` classes don't hear of it.
+* Your projection can hear of the deletion of a document it was never handed. Check that there is something to change
+  before you create a document in response to a deletion.
+* **A known gap:** a document that collects many others, such as a daily total, can count a deletion whose creation it
+  never saw. Count the events themselves if the number has to be exact.
+
+A [rebuild by identity](/events/projections/rebuilding-by-identity#composite-projections) tells of every deletion.
+
 And also the definition for the downstream `BoardSummary` view:
 
 <!-- snippet: sample_boardsummaryprojection -->
