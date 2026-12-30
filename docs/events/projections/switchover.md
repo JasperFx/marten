@@ -37,12 +37,15 @@ It can't damage anything, because its writes are refused, but the switch is refu
 :::
 
 ::: warning
-Leave it on after the first switch. A store that has it turned off doesn't name the generation of the tables it writes to,
-and the trigger refuses its progress, so the projection stops.
+Leave it on after the first switch, and don't go back to a version of Marten before 10.8 without the step below. A store
+that has it turned off, or doesn't know it, doesn't name the generation of the tables it writes to. The trigger refuses its
+progress, so the projection stops. A rebuild or a rewind from such a node is refused as well, and changes nothing. This stays
+so when you have gone back to the old tables or dropped them.
 :::
 
-To turn it off for good, drop the old tables of every projection with `--drop-old`, deploy without the setting, and then
-remove the trigger, which Marten leaves alone. With the schema of your event store:
+To turn it off for good, or to go back to an older version of Marten, give up every copy with `--abandon` and drop the old
+tables with `--drop-old`. Deploy without the setting or with the older version, and then remove the trigger, which Marten
+leaves alone. With the schema of your event store:
 
 ```sql
 drop trigger if exists mt_guard_projection_progress on your_schema.mt_event_progression;
@@ -228,6 +231,6 @@ go on.
 
 ## Finish the deployment first {#finish-the-deployment-before-a-switch}
 
-The copy is built by the code of one version, and every node that takes part has to run it. A node with an older version
-that starts after a switch is not refused. It writes into the new tables with the old code, as in any deployment. So
-switch when no older node is left.
+The copy is built by the code of one version of your application, and every node that takes part has to run it. A node with
+an older version of the application, on Marten 10.8 and with the setting, is not refused when it starts after a switch. It
+writes into the new tables with the old code, as in any deployment. So switch when no older node is left.
