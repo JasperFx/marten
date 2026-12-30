@@ -548,16 +548,42 @@ Npgsql can prepare statements automatically, and it is enabled purely through th
 so it needs nothing from Marten:
 
 ```text
-Host=localhost;Database=marten;Username=postgres;Password=...;Max Auto Prepare=50;Auto Prepare Min Usages=2
+Host=localhost;Database=marten;Username=postgres;Password=...;Max Auto Prepare=50
 ```
+
+Turn it on for a service whose main work is command handlers that append events: that is where it pays, see
+[below](#command-handlers-that-append-events). Do not expect it to make queries faster. Check
+[why it is not on by default](#why-it-is-not-on-by-default) first, above all if you connect through PgBouncer or use
+conjoined multi-tenancy.
 
 Nothing in Marten blocks the mechanism. Marten binds values as parameters throughout — including
 `LIMIT` and `OFFSET` — so the generated SQL text is stable across calls and pages, and auto-prepare
 will genuinely reuse plans rather than thrash.
 
-### Set your expectations low
+### Command handlers that append events {#command-handlers-that-append-events}
 
-We measured it. On a warm connection, past the minimum-usage threshold:
+A command handler runs the same few statements every time, and each one is cheap to execute, so PostgreSQL's parsing and
+planning is a large share of the work. We measured handlers that load an aggregate, decide, and append one to three
+events, against a PostgreSQL server 0.75 ms away:
+
+| handler | 1 writer, default | 1 writer, `Max Auto Prepare=50` | 16 writers, default | 16 writers, `Max Auto Prepare=50` |
+| --- | --- | --- | --- | --- |
+| `FetchForWriting()` and append | 154/s | 167/s | 1,157/s | 1,591/s |
+| the same, with an `Inline` snapshot | 147/s | 175/s | 994/s | 1,591/s |
+| `FetchForWritingByTags()` ([DCB](/events/dcb)) | 123/s | 150/s | 712/s | 940/s |
+| Wolverine aggregate handler with an `Inline` snapshot and a durable local message | 126/s | 150/s | 919/s | 1,250/s |
+
+That is 8 to 22% more commands per second for one writer and 32 to 60% more for 16, because planning is PostgreSQL CPU
+time that concurrent writers compete for. PostgreSQL and the application shared four cores in this test, so the numbers
+for 16 writers show the gain on a busy server. An idle one gains less.
+
+`50` was enough for every statement in these handlers. If a service has many more aggregate, projection and document
+types than that, raise the number: once the statements in use exceed it, Npgsql drops the least recently used one and
+prepares it again later.
+
+### Do not expect faster queries {#set-your-expectations-low}
+
+Queries are a different story. On a warm connection, past the minimum-usage threshold:
 
 | query | default | `Max Auto Prepare=50` |
 | --- | --- | --- |
@@ -609,8 +635,8 @@ The reasons to be careful are more specific than the reasons to be hopeful:
   PgBouncer hands that connection to another client between transactions, so only turn this on
   behind PgBouncer 1.21 or later with `max_prepared_statements` set, or with session pooling.
 
-If you do turn it on, treat it as a per-deployment tuning decision, measure it against your own
-workload, and watch for plan regressions on your most skewed columns rather than assuming a win.
+Treat it as a per-deployment tuning decision: measure it against your own workload and watch for plan
+regressions on your most skewed columns rather than assuming a win.
 
 ## Translating Database Errors into Your Own Exceptions
 

@@ -57,6 +57,31 @@ about the `UseIdentityMapForAggregates` option.
 
 For a tour of these options and when to reach for each one, see [Every Lever Marten Gives You for Scaling a Big Event Sourcing System](https://jasperfx.net/news/scaling-event-sourcing-with-marten). [Tenants Taking Turns](https://jasperfx.net/news/tenants-taking-turns) is a worked example from a system with thousands of tenants.
 
+## Fewer Network Trips per Save <Badge type="tip" text="10.8" /> {#fewer-network-trips-per-save}
+
+A command handler that loads an aggregate, decides, and appends one to three events spends most of its time waiting
+on the network and on PostgreSQL's commit, so each round trip counts. Marten sends the `COMMIT` in the same batch as the
+writes when PostgreSQL alone decides whether the save succeeds. PostgreSQL skips the rest of a batch after an error, so
+the `COMMIT` only runs when every write before it succeeded. There is nothing to configure.
+
+This covers the usual command handler:
+
+* events appended in the default `Quick` append modes, with or without `FetchForWriting()`
+* [DCB](/events/dcb) boundary saves
+* aggregates written by `Inline` projections, plus `Store()` and `Delete()` of documents without optimistic concurrency
+
+Marten keeps the separate `COMMIT`, and its extra round trip, when its own code still has to accept the save after
+reading PostgreSQL's answers, or when something has to run between the writes and the commit:
+
+* `EventAppendMode.Rich`
+* `Insert()` and `Update()` of documents, and documents saved with an expected version or revision
+* a transaction participant, such as an Entity Framework Core projection
+* a session on a transaction you own
+* a save with more operations than `UpdateBatchSize`
+
+The next largest saving for this kind of handler is usually
+[`Max Auto Prepare`](/configuration/storeoptions#command-handlers-that-append-events) in the connection string.
+
 ## Caching for Asynchronous Projections
 
 You may be able to wring out more throughput for aggregated projections (`SingleStreamProjection`, `MultiStreamProjection`)
