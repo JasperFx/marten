@@ -22,6 +22,14 @@ public class SubClasses: IEnumerable<SubClassMapping>
         _options = options;
     }
 
+    /// <summary>marten#6519: the same sub classes under another copy of the parent.</summary>
+    internal SubClasses For(DocumentMapping parent)
+    {
+        var copy = new SubClasses(parent, _options);
+        foreach (var subClass in _subClasses) copy._subClasses.Add(subClass.For(parent));
+        return copy;
+    }
+
     public IEnumerator<SubClassMapping> GetEnumerator()
     {
         return _subClasses.GetEnumerator();

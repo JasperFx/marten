@@ -33,6 +33,9 @@ public partial class QuerySession: IMartenSession, IQuerySession, ITenantedQuery
     internal const char DefaultParameterPlaceholder = '?';
 
     private readonly DocumentStore _store;
+
+    /// <summary>marten#6519: the tables of a projection's copy, when this session belongs to one.</summary>
+    internal Marten.Events.Daemon.Switchover.CopyTables? CopyTables => _store.CopyTables;
     private readonly ResiliencePipeline _resilience;
 
     internal virtual DocumentTracking TrackingMode => DocumentTracking.QueryOnly;
@@ -144,7 +147,7 @@ public partial class QuerySession: IMartenSession, IQuerySession, ITenantedQuery
         }
 
         Listeners.AddRange(sessionOptions.Listeners);
-        _providers = sessionOptions.Tenant.Database.Providers ??
+        _providers = store.CopyTables ?? sessionOptions.Tenant.Database.Providers ??
                      throw new ArgumentNullException(nameof(IMartenDatabase.Providers));
 
         ConnectionLifetime = connection;

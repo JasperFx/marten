@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ImTools;
+using Marten.Events.Daemon.Switchover;
 using Marten.Storage.Metadata;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -254,6 +255,9 @@ public class DatabaseScopedTenantPartitions: ManagedListPartitions, IListPartiti
     public new async Task<TablePartitionStatus[]> AddPartitionToAllTables(ILogger logger,
         PostgresqlDatabase database, Dictionary<string, string> values, CancellationToken token)
     {
+        // marten#6519: the partitions of a projection that was just switched are found by name only when they have followed
+        await using var change = await TenantChange.BeginAsync(database, token).ConfigureAwait(false);
+
         // Force-refresh so the expected set converges on the authoritative registry even when
         // another node registered tenants on this database since we last looked.
         await hydrateWithFreshConnectionAsync(database, token, force: true).ConfigureAwait(false);
@@ -271,6 +275,8 @@ public class DatabaseScopedTenantPartitions: ManagedListPartitions, IListPartiti
             var swept = await sweepTablesDiscoveredInDatabaseAsync(logger, database, recorded, statuses, token)
                 .ConfigureAwait(false);
 
+            if (change != null) await change.AddedAsync(token).ConfigureAwait(false);
+
             return swept.Count == 0 ? statuses : statuses.Concat(swept).ToArray();
         }
         finally
@@ -285,6 +291,7 @@ public class DatabaseScopedTenantPartitions: ManagedListPartitions, IListPartiti
     public new async Task AddPartitionToAllTables(PostgresqlDatabase database, string value, string? suffix,
         CancellationToken token)
     {
+        await using var change = await TenantChange.BeginAsync(database, token).ConfigureAwait(false);
         await hydrateWithFreshConnectionAsync(database, token, force: true).ConfigureAwait(false);
 
         var resolvedSuffix = string.IsNullOrEmpty(suffix) ? value.ToLowerInvariant() : suffix!;
@@ -301,6 +308,8 @@ public class DatabaseScopedTenantPartitions: ManagedListPartitions, IListPartiti
 
             await sweepTablesDiscoveredInDatabaseAsync(NullLogger.Instance, database, recorded, [], token)
                 .ConfigureAwait(false);
+
+            if (change != null) await change.AddedAsync(token).ConfigureAwait(false);
         }
         finally
         {
@@ -509,6 +518,7 @@ public class DatabaseScopedTenantPartitions: ManagedListPartitions, IListPartiti
     public new async Task DropPartitionFromAllTables(PostgresqlDatabase database, ILogger logger,
         string[] suffixNames, CancellationToken token)
     {
+        await using var change = await TenantChange.BeginAsync(database, token).ConfigureAwait(false);
         await hydrateWithFreshConnectionAsync(database, token, force: true).ConfigureAwait(false);
 
         var prior = TenantPartitionDatabaseScope.Current;
@@ -516,6 +526,7 @@ public class DatabaseScopedTenantPartitions: ManagedListPartitions, IListPartiti
         try
         {
             await base.DropPartitionFromAllTables(database, logger, suffixNames, token).ConfigureAwait(false);
+            if (change != null) await change.RemovedAsync(token).ConfigureAwait(false);
         }
         finally
         {
@@ -553,7 +564,14 @@ public class DatabaseScopedTenantPartitions: ManagedListPartitions, IListPartiti
             // Other tenants share this partition ("bucketing"). Dropping by suffix would drop their rows and
             // registry entries too, so let Weasel take just this value out of the bucket (weasel#391/#891). The
             // base method works from the store-wide map, so load that from this database's registry first.
+            await using var change = await TenantChange.BeginAsync(database, token).ConfigureAwait(false);
             await dropValueFromSharedPartitionAsync(database, logger, value, token).ConfigureAwait(false);
+            if (change != null)
+            {
+                await change.DeleteDocumentsAsync(value, false, token).ConfigureAwait(false);
+                await change.AddedAsync(token).ConfigureAwait(false);
+            }
+
             return;
         }
 

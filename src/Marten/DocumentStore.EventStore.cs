@@ -678,6 +678,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         CancellationToken token)
     {
         await database.EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
+        await addMissingPartitionsOnceAsync(token).ConfigureAwait(false);
         var sessionOptions = SessionOptions.ForDatabase((IMartenDatabase)database);
 
         // This can only cause problems, so shut this down!
@@ -720,7 +721,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         // ProjectionBatch.SessionForTenant returns a ProjectionDocumentSession whose work-tracker
         // IS the ProjectionUpdateBatch, so the operations flush alongside the rebuilt snapshots
         // inside the same batch transaction.
-        if (mode == ShardExecutionMode.Rebuild && range.Events.Any())
+        // marten#6519: not for a copy of the projection's tables. The keys are the live projection's, and it writes them.
+        if (mode == ShardExecutionMode.Rebuild && range.Events.Any() && CopyTables == null)
         {
             var naturalKeySource = Options.Projections.All
                 .FirstOrDefault(s => s.Name.EqualsIgnoreCase(range.ShardName.Name))
@@ -885,6 +887,9 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
     ErrorHandlingOptions IEventStore<IDocumentOperations, IQuerySession>.ErrorHandlingOptions(ShardExecutionMode mode)
     {
+        // A copy is built in rebuild mode, but it follows a live projection, and has to skip what that one skips
+        if (CopyTables != null) return Options.Projections.Errors.ForCopy();
+
         return mode == ShardExecutionMode.Rebuild ? Options.Projections.RebuildErrors : Options.Projections.Errors;
     }
 

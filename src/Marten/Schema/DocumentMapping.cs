@@ -142,7 +142,7 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
     internal static readonly Type[] ValidIdTypes =
         [typeof(int), typeof(Guid), typeof(long), typeof(string), typeof(DateOnly)];
     private readonly List<DuplicatedField> _duplicates = [];
-    private readonly Lazy<DocumentSchema> _schema;
+    private Lazy<DocumentSchema> _schema;
 
     private string _alias;
     private string _databaseSchemaName;
@@ -182,6 +182,22 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
         {
             Partitioning = null;
         }
+    }
+
+    /// <summary>
+    ///     marten#6519: the same mapping for a second copy of the table in another schema. A clone and not a mapping that is
+    ///     configured again, because projections and policies change a mapping after it was built.
+    /// </summary>
+    internal DocumentMapping StoredIn(string schema)
+    {
+        // The table adds columns to the mapping the first time it is asked for, and both have to have them
+        _ = _schema.Value;
+
+        var copy = (DocumentMapping)MemberwiseClone();
+        copy._databaseSchemaName = schema;
+        copy._schema = new Lazy<DocumentSchema>(() => new DocumentSchema(copy));
+        copy.SubClasses = SubClasses.For(copy);
+        return copy;
     }
 
     public PrimaryKeyTenancyOrdering PrimaryKeyTenancyOrdering { get; set; } =
@@ -383,7 +399,7 @@ public partial class DocumentMapping: IDocumentMapping, IDocumentType
     public IList<ForeignKey> ForeignKeys { get; } = new List<ForeignKey>();
 
     [IgnoreDescription]
-    public SubClasses SubClasses { get; }
+    public SubClasses SubClasses { get; private set; }
 
     public string SubClassTypes => SubClasses.Any() ? SubClasses.Select(x => x.DocumentType.FullNameInCode()).Join(", ") : "None";
 

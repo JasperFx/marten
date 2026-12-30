@@ -51,6 +51,8 @@ WHERE  s.sequence_name like 'mt_%' and s.sequence_schema = ANY(:schemas);";
 
     public async Task DeleteAllDocumentsAsync(CancellationToken ct = default)
     {
+        await TenantChange.RemoveAllCopiesAsync(this, ct).ConfigureAwait(false);
+
         await using var conn = CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
 
@@ -68,6 +70,8 @@ WHERE  s.sequence_name like 'mt_%' and s.sequence_schema = ANY(:schemas);";
             // tenant of a partitioned store while their partitions stayed behind. Removing a tenant is
             // RemoveMartenManagedTenantsAsync's job; CompletelyRemoveAllAsync still drops the table.
             .Where(x => !x.Name.EqualsIgnoreCase(MartenManagedTenantListPartitions.TableName))
+            // marten#6519: a node that runs through this still knows the number, and a lower one would let it write
+            .Where(x => !x.Name.EqualsIgnoreCase(ProjectionGenerationsTable.Name))
             .ToList();
 
         if (!tables.Any())
@@ -126,6 +130,7 @@ WHERE  s.sequence_name like 'mt_%' and s.sequence_schema = ANY(:schemas);";
     {
         // #5688: see DeleteAllEventDataAsync
         await Options.EventGraph.WaitForPendingTombstonesAsync().ConfigureAwait(false);
+        await TenantChange.RemoveAllCopiesAsync(this, ct).ConfigureAwait(false);
 
         await using var conn = CreateConnection();
         await conn.OpenAsync(ct).ConfigureAwait(false);
@@ -171,6 +176,7 @@ WHERE  s.sequence_name like 'mt_%' and s.sequence_schema = ANY(:schemas);";
         await Options.EventGraph.WaitForPendingTombstonesAsync().ConfigureAwait(false);
 
         await EnsureStorageExistsAsync(typeof(IEvent), ct).ConfigureAwait(false);
+        await TenantChange.RemoveAllCopiesAsync(this, ct).ConfigureAwait(false);
 
         await using var connection = CreateConnection();
         await connection.OpenAsync(ct).ConfigureAwait(false);

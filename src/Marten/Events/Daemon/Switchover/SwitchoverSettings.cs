@@ -11,11 +11,11 @@ namespace Marten.Events.Daemon.Switchover;
 /// </summary>
 /// <remarks>
 ///     Every limit ends the same way: the switch gives up, says why, and the live table is as it was. These are upper
-///     limits. The switch divides the time it is given for all of it (<c>ProjectionCopyOptions.SwitchTimeout</c>): half for
+///     limits. The switch divides the time it is given for all of it (<c>SwitchTimeout</c>, 60 seconds by default): half for
 ///     older transactions, up to three quarters for the locks, and the rest for moving the tables. So a shorter time there
 ///     shortens these as well.
 /// </remarks>
-public class SwitchoverOptions
+public class SwitchoverSettings
 {
     private int _lockAttempts = 20;
     private TimeSpan _lockTimeout = 200.Milliseconds();
@@ -85,10 +85,10 @@ public class SwitchoverOptions
     ///     copy could end up with wrong documents and nobody would notice. Only for a projection that doesn't read its own
     ///     documents, or those of another member of its composite, through it.
     /// </summary>
-    public SwitchoverOptions AllowOwnSessions<TProjection>() => AllowOwnSessions(typeof(TProjection));
+    public SwitchoverSettings AllowOwnSessions<TProjection>() => AllowOwnSessions(typeof(TProjection));
 
     /// <inheritdoc cref="AllowOwnSessions{TProjection}" />
-    public SwitchoverOptions AllowOwnSessions(Type projectionType)
+    public SwitchoverSettings AllowOwnSessions(Type projectionType)
     {
         ArgumentNullException.ThrowIfNull(projectionType);
         _ownSessions = _ownSessions.AddOrUpdate(projectionType, true);

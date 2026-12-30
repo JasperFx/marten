@@ -54,7 +54,7 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
         // path is unchanged there by design.
         if (settings.RebuildWithBulkCopy && mode == ShardExecutionMode.Rebuild)
         {
-            _bulkCopy = new RebuildBulkCopyBuffer(session.Database, ((IMartenSession)session).Serializer);
+            _bulkCopy = new RebuildBulkCopyBuffer(session.Database, session.Providers, ((IMartenSession)session).Serializer);
         }
 
         Queue = new Block<Weasel.Storage.IStorageOperation>(processOperationAsync);

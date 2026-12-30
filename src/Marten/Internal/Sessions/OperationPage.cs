@@ -74,6 +74,9 @@ public class OperationPage
     /// </summary>
     internal bool CommitsTransaction { get; private init; }
 
+    /// <summary>marten#6519: set for a page of a projection's copy, which may write its own tables only.</summary>
+    internal Marten.Events.Daemon.Switchover.CopyTables? CopyTables { get; set; }
+
     public int Count { get; private set; }
     public IReadOnlyList<Weasel.Storage.IStorageOperation> Operations => _operations;
 
@@ -100,6 +103,11 @@ public class OperationPage
         // back on the same instance (see TransactionalConnection.ExecuteBatchPagesAsync and its
         // three siblings), so this is the same batch the reader was opened over.
         _compiled = _builder.Compile();
+
+        if (CopyTables != null)
+        {
+            foreach (var command in _compiled.BatchCommands) CopyTables.AssertOnlyOwnTables(command.CommandText);
+        }
 
         // #5914: Npgsql records each statement's StatementType as its CommandComplete arrives and never
         // resets it, so it can only say which statements completed on a batch that has not run before. The

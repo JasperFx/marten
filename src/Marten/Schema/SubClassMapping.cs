@@ -48,13 +48,21 @@ public class SubClassMapping: IDocumentMapping
             .Select(GetTypeMartenAlias).Concat(Aliases).ToArray();
     }
 
+    /// <summary>marten#6519: the same sub class under another copy of the parent.</summary>
+    internal SubClassMapping For(DocumentMapping parent)
+    {
+        var copy = (SubClassMapping)MemberwiseClone();
+        copy.Parent = parent;
+        return copy;
+    }
+
     public PropertySearching PropertySearching => Parent.PropertySearching;
 
     public IQueryableMemberCollection QueryMembers { get; }
 
     public DocumentMapping Inner { get; }
 
-    public DocumentMapping Parent { get; }
+    public DocumentMapping Parent { get; private set; }
 
     public string[] Aliases { get; }
     public string Alias { get; set; }

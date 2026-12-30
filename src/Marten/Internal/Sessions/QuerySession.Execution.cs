@@ -63,12 +63,14 @@ public partial class QuerySession
     public Task<int> ExecuteAsync(NpgsqlCommand command, CancellationToken token = new())
     {
         RequestCount++;
+        _store.CopyTables?.AssertOnlyOwnTables(command.CommandText);
         return _resilience.ExecuteAsync(static (e, t) => new ValueTask<int>(e.Lifetime.ExecuteAsync(e.Command, t)), new CommandExecution(command, ConnectionLifetime), token).AsTask();
     }
 
     public Task<DbDataReader> ExecuteReaderAsync(NpgsqlCommand command, CancellationToken token = default)
     {
         RequestCount++;
+        _store.CopyTables?.AssertOnlyOwnTables(command.CommandText);
         return _resilience.ExecuteAsync(static (e, t) => new ValueTask<DbDataReader>(e.Lifetime.ExecuteReaderAsync(e.Command, t)), new CommandExecution(command, ConnectionLifetime), token).AsTask();
     }
 
@@ -83,6 +85,10 @@ public partial class QuerySession
     public Task<DbDataReader> ExecuteReaderAsync(NpgsqlBatch batch, CancellationToken token = default)
     {
         RequestCount++;
+        if (_store.CopyTables is { } copy)
+        {
+            foreach (var command in batch.BatchCommands) copy.AssertOnlyOwnTables(command.CommandText);
+        }
 
         // This is executing via Polly
         return _resilience.ExecuteAsync(static (e, t)

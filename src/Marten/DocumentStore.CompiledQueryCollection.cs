@@ -119,10 +119,10 @@ internal class CompiledQueryCollection
 
 public partial class DocumentStore
 {
-    private readonly CompiledQueryCollection _dirtyTrackedCompiledQueries;
-    private readonly CompiledQueryCollection _identityMapCompiledQueries;
-    private readonly CompiledQueryCollection _lightweightCompiledQueries;
-    private readonly CompiledQueryCollection _queryOnlyCompiledQueries;
+    private CompiledQueryCollection _dirtyTrackedCompiledQueries;
+    private CompiledQueryCollection _identityMapCompiledQueries;
+    private CompiledQueryCollection _lightweightCompiledQueries;
+    private CompiledQueryCollection _queryOnlyCompiledQueries;
 
     internal ICompiledQuerySource GetCompiledQuerySourceFor<TDoc, TOut>(ICompiledQuery<TDoc, TOut> query,
         QuerySession session) where TDoc : notnull

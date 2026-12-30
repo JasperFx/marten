@@ -50,6 +50,14 @@ public abstract class SchemaSwapContext: OneOffConfigurationsContext
 
     public override async ValueTask InitializeAsync()
     {
+        // A few at a time: dropping a schema locks every table and index in it, and a test can leave thousands
+        while (await ListAsync(
+                   $"select c.oid::regclass::text from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relispartition and c.relkind = 'r' and n.nspname in ('{Live}', '{Shadow}', '{Retired}') limit 200")
+               is { Count: > 0 } partitions)
+        {
+            await ExecuteAsync($"drop table {string.Join(", ", partitions)} cascade");
+        }
+
         await ExecuteAsync(
             $"drop schema if exists {Live} cascade; drop schema if exists {Shadow} cascade; drop schema if exists {Retired} cascade; create schema {Retired};");
     }

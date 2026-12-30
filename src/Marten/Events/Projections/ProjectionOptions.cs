@@ -230,7 +230,7 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     /// <summary>
     ///     marten#6519: the limits of a switch, used when <see cref="EnableSwitchover" /> is on.
     /// </summary>
-    public SwitchoverOptions Switchover { get; } = new();
+    public SwitchoverSettings Switchover { get; } = new();
 
     private readonly List<long> _ignoredGapDetectionLockKeys = new();
 

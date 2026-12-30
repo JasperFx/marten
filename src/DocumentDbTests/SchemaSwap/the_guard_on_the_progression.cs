@@ -221,6 +221,23 @@ public class the_guard_on_the_progression: SchemaSwapContext
     }
 
     [Fact]
+    public async Task turning_it_off_for_good_takes_a_drop_of_the_trigger()
+    {
+        await guardedStoreAsync();
+        await insertAsync(Shard, 10);
+        await ExecuteAsync(raise());
+
+        // As the documentation says it
+        var without = SeparateStore(opts => opts.Projections.Add(new SwapScoreProjection(1), ProjectionLifecycle.Async));
+        await without.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        await shouldBeRefusedAsync(() => ExecuteAsync(string.Format(Update, Live, Shard)));
+        await ExecuteAsync($"drop trigger if exists mt_guard_projection_progress on {Rows}");
+        await ExecuteAsync(string.Format(Update, Live, Shard));
+        (await positionAsync()).ShouldBe(20);
+        await without.Storage.Database.AssertDatabaseMatchesConfigurationAsync();
+    }
+
+    [Fact]
     public async Task a_store_without_the_option_gets_none_of_it()
     {
         var store = SeparateStore(opts => opts.Projections.Add(new SwapScoreProjection(1), ProjectionLifecycle.Async));
@@ -245,6 +262,86 @@ public class the_guard_on_the_progression: SchemaSwapContext
         await ExecuteAsync($"begin; {ProgressionGuard.NameAnyone()}; insert into {Rows} (name, last_seq_id) values ('SwapScore:All', 7); commit");
         await store.Advanced.Clean.DeleteAllEventDataAsync();
         (await ScalarAsync<long>($"select count(*) from {Rows}")).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task only_a_lower_number_than_the_stored_one_is_refused()
+    {
+        await guardedStoreAsync();
+        await insertAsync(Shard, 10);
+        await ExecuteAsync(raise());
+        await ExecuteAsync(raise());
+
+        await shouldBeRefusedAsync(() => ExecuteAsync(naming(1)));
+
+        // A member of a composite names the composite's number, which can be ahead of what is stored for the member alone
+        await ExecuteAsync(naming(3));
+        (await positionAsync()).ShouldBe(20);
+
+        string naming(long generation)
+            => $"begin; {ProgressionGuard.NameGeneration(Shard, generation)}; {string.Format(Update, Live, Shard)}; commit";
+    }
+
+    [Fact]
+    public async Task what_was_named_is_gone_after_the_transaction()
+    {
+        await guardedStoreAsync();
+        await insertAsync(Shard, 10);
+        await ExecuteAsync(raise());
+
+        // The same connection, as the pool hands it out again: PostgreSQL leaves an empty string where the setting was
+        await using var conn = await OpenAsync();
+        await ExecuteAsync(conn, $"begin; {ProgressionGuard.NameGeneration(Shard, 1)}; update {Rows} set last_seq_id = 11 where name = '{Shard}'; commit");
+        await shouldBeRefusedAsync(() => ExecuteAsync(conn, $"update {Rows} set last_seq_id = 12 where name = '{Shard}'"));
+        (await positionAsync()).ShouldBe(11);
+    }
+
+    [Fact]
+    public async Task the_rows_of_a_composite_are_guarded_each_by_its_own_projection()
+    {
+        await guardedStoreAsync();
+        var shards = new[] { "Fleet:All:t1", "Trip:All:t1", "Driver:All:t1" };
+        foreach (var shard in shards) await insertAsync(shard, 10);
+        await insertAsync("Other:All:t1", 10);
+
+        await ExecuteAsync(string.Join(";", raise("Fleet"), raise(), raise("Driver")));
+
+        // A batch of the composite writes all of them, and one that names nothing for a member loses the whole batch
+        await shouldBeRefusedAsync(() => ExecuteAsync(batch(shards[..2]) + string.Format(Update, Live, shards[2]) + ";commit"));
+        foreach (var shard in shards) (await positionAsync(shard)).ShouldBe(10);
+
+        await ExecuteAsync(batch(shards) + "commit");
+        foreach (var shard in shards) (await positionAsync(shard)).ShouldBe(20);
+
+        await ExecuteAsync(string.Format(Update, Live, "Other:All:t1"));
+
+        string batch(string[] named)
+        {
+            var sql = "begin;";
+            foreach (var shard in named) sql += $"{ProgressionGuard.NameGeneration(shard, 1)};{string.Format(Update, Live, shard)};";
+            return sql;
+        }
+    }
+
+    [Fact]
+    public async Task batches_of_other_shards_do_not_wait_for_each_other()
+    {
+        await guardedStoreAsync();
+        await ExecuteAsync(raise());
+
+        // Two first commits hold the generation at the same time, and an update beside them doesn't need it at all
+        await insertAsync("Other:All", 10);
+        await using var first = await OpenAsync();
+        await using var firstTx = await first.BeginTransactionAsync();
+        await ExecuteAsync(first, $"{ProgressionGuard.NameGeneration("Trip:All:t1", 1)}; insert into {Rows} (name, last_seq_id) values ('Trip:All:t1', 5)", firstTx);
+
+        await ExecuteAsync(
+            $"set lock_timeout = '2s'; begin; {ProgressionGuard.NameGeneration("Trip:All:t2", 1)}; insert into {Rows} (name, last_seq_id) values ('Trip:All:t2', 5); commit; " +
+            $"begin; {ProgressionGuard.NameGeneration("Trip:All:t2", 1)}; update {Rows} set last_seq_id = 6 where name = 'Trip:All:t2'; commit");
+        await firstTx.CommitAsync();
+
+        (await positionAsync("Trip:All:t1")).ShouldBe(5);
+        (await positionAsync("Trip:All:t2")).ShouldBe(6);
     }
 
     private async Task guardShouldBeInPlaceAsync(bool expected)

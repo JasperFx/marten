@@ -17,6 +17,9 @@ public partial class QuerySession
 {
     protected readonly IProviderGraph _providers;
 
+    /// <summary>The storage of the document types this session reads and writes. Not always the database's, see marten#6519.</summary>
+    internal IProviderGraph Providers => _providers;
+
     private ImHashMap<Type, IDocumentStorage> _byType = ImHashMap<Type, IDocumentStorage>.Empty;
 
     [UnconditionalSuppressMessage("AOT", "IL3050",
