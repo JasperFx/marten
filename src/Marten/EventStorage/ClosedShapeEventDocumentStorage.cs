@@ -50,6 +50,10 @@ namespace Marten.EventStorage;
 internal sealed class ClosedShapeEventDocumentStorage: EventDocumentStorage
 {
     private readonly object _storage;
+
+    // marten#6549: for the events that an asynchronous projection raises. Their versions come from the database, in every
+    // append mode.
+    private readonly object _raisedEventStorage;
     private readonly IReadOnlyList<IEventTableColumn> _readerColumns;
     private readonly ISerializer _serializer;
     private readonly bool _traceAppendedEvents;
@@ -66,6 +70,11 @@ internal sealed class ClosedShapeEventDocumentStorage: EventDocumentStorage
         _storage = Events.StreamIdentity == StreamIdentity.AsGuid
             ? EventStorageBuilder.Build<Guid>(dialect, Events.AppendMode, Events, _serializer)
             : EventStorageBuilder.Build<string>(dialect, Events.AppendMode, Events, _serializer);
+
+        var raisedEventDialect = new Dialects.PostgresEventStoreDialect(forRaisedEvents: true);
+        _raisedEventStorage = Events.StreamIdentity == StreamIdentity.AsGuid
+            ? EventStorageBuilder.Build<Guid>(raisedEventDialect, EventAppendMode.Quick, Events, _serializer)
+            : EventStorageBuilder.Build<string>(raisedEventDialect, EventAppendMode.Quick, Events, _serializer);
 
         // Read-side column list for ApplyReaderDataToEvent (#4411). Built off
         // EventsTable.SelectColumns() with positions 0/1/2/3 stripped:
@@ -102,10 +111,23 @@ internal sealed class ClosedShapeEventDocumentStorage: EventDocumentStorage
 
     public override Weasel.Storage.IStorageOperation QuickAppendEventWithVersion(StreamAction stream, IEvent e)
     {
-        var op = Events.StreamIdentity == StreamIdentity.AsGuid
-            ? GuidStorage.QuickAppendEventWithVersion(stream, e)
-            : StringStorage.QuickAppendEventWithVersion(stream, e);
+        return traced(quickAppendEventWithVersion(_storage, stream, e), stream, e);
+    }
 
+    /// <summary>
+    /// marten#6549: appends an event that an asynchronous projection raised in a stream that exists, behind whatever the
+    /// stream holds by then. The stream's row moves on in the same statement, so there is nothing else to do.
+    /// </summary>
+    public Weasel.Storage.IStorageOperation AppendRaisedEvent(StreamAction stream, IEvent e)
+        => traced(quickAppendEventWithVersion(_raisedEventStorage, stream, e), stream, e);
+
+    private Weasel.Storage.IStorageOperation quickAppendEventWithVersion(object storage, StreamAction stream, IEvent e)
+        => Events.StreamIdentity == StreamIdentity.AsGuid
+            ? ((Weasel.Storage.EventStorage<Guid>)storage).QuickAppendEventWithVersion(stream, e)
+            : ((Weasel.Storage.EventStorage<string>)storage).QuickAppendEventWithVersion(stream, e);
+
+    private Weasel.Storage.IStorageOperation traced(Weasel.Storage.IStorageOperation op, StreamAction stream, IEvent e)
+    {
         // #5772: the variant that reads its seq_id back is not an AppendEventOperationBase, so verbose tracing
         // could not see which event it appends. See TracedQuickAppendEventOperation.
         // #5730: the wrapper is only ever read by EventTracingConnectionLifetime, which SessionOptions only
@@ -119,9 +141,13 @@ internal sealed class ClosedShapeEventDocumentStorage: EventDocumentStorage
 
     public override Weasel.Storage.IStorageOperation QuickAppendEvents(StreamAction stream)
     {
+        // RichEventAppender never asks for a batched append, and the Rich storage has none. The events that a projection
+        // raises in a stream it didn't start have no version yet, so they need the function under Rich too (marten#6549).
+        var storage = Events.AppendMode == EventAppendMode.Rich ? _raisedEventStorage : _storage;
+
         return Events.StreamIdentity == StreamIdentity.AsGuid
-            ? GuidStorage.QuickAppendEvents(stream)
-            : StringStorage.QuickAppendEvents(stream);
+            ? ((Weasel.Storage.EventStorage<Guid>)storage).QuickAppendEvents(stream)
+            : ((Weasel.Storage.EventStorage<string>)storage).QuickAppendEvents(stream);
     }
 
     // #4968: route stream archive through the shared Weasel seam; the dialect's factory builds the Postgres

@@ -193,6 +193,9 @@ A couple important facts about this functionality:
 - You _can_ alter the aggregate value or replace it yourself in this side effect method to reflect new events, but the onus
   is on you the user to apply idempotent updates to the aggregate based on these new events in the actual handlers for
   the new events when those events are handled by the daemon in a later batch
+- An emitted event goes to the end of its stream, behind any event that others have appended in the meantime. Its version
+  comes from the database when the batch is saved. Since Marten 10.8, that also works with `EventAppendMode.Rich` for a
+  stream that started before the current batch
 - There is a [Wolverine](https://wolverinefx.net) integration (of course) to publish the messages through Wolverine if using the `AddMarten().IntegrateWithWolverine()` option.
   Without Wolverine or an outbox of your own, published messages are discarded. See [Where Published Messages Go](#where-published-messages-go)
 

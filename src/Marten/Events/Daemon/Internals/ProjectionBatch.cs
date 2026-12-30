@@ -8,6 +8,7 @@ using JasperFx;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
+using Marten.EventStorage;
 using Marten.Events.Daemon.Parking;
 using Marten.Events.Daemon.Rebuilds;
 using Marten.Events.Operations;
@@ -94,11 +95,13 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
         await _session.ExecuteBatchAsync(_batch, token).ConfigureAwait(true);
     }
 
-    // marten#6395: a side effect that appends to the stream its slice started comes here, one call per event and then
-    // UpdateStreamVersion. The per-event insert draws its seq_id from the global mt_events_sequence, which under
-    // UseTenantPartitionedEvents is not the tenant's sequence, so those appends never arrived. Partitioning sends every
-    // append through mt_quick_append_events (as QuickEventAppender does), so there the events wait for
-    // UpdateStreamVersion and go through the function together, which also checks the version the slice expects.
+    // The events that a slice raises in a stream it started come here one by one, and UpdateStreamVersion always follows,
+    // also for a single event. JasperFx.Events numbered them from the count of events in the slice. But a slice leaves out
+    // the events its projection doesn't take, skipped ones and those behind the page (marten#6549), so that count is thrown
+    // away and the version comes from the stream's row.
+    //
+    // marten#6395: under UseTenantPartitionedEvents the seq_id has to come from the tenant's own sequence, which only
+    // mt_quick_append_events knows. There the events wait for UpdateStreamVersion and go through the function together.
     private bool appendsThroughTheFunction =>
         ((IMartenSession)_session).Options.EventGraph.UseTenantPartitionedEvents;
 
@@ -106,20 +109,16 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
     {
         if (appendsThroughTheFunction) return;
 
-        var op = _eventStorage.QuickAppendEventWithVersion(action, @event);
-        _batch.Queue.Post(op);
+        _batch.Queue.Post(((ClosedShapeEventDocumentStorage)_eventStorage).AppendRaisedEvent(action, @event));
     }
 
     public void UpdateStreamVersion(StreamAction action)
     {
-        if (appendsThroughTheFunction)
-        {
-            QuickAppendEvents(action);
-            return;
-        }
+        // Otherwise the insert of each event moved the stream's version already
+        if (!appendsThroughTheFunction) return;
 
-        var op = _eventStorage.UpdateStreamVersion(action);
-        _batch.Queue.Post(op);
+        action.ExpectedVersionOnServer = null;
+        QuickAppendEvents(action);
     }
 
     public void QuickAppendEvents(StreamAction action)
