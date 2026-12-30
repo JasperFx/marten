@@ -647,6 +647,14 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         foreach (var projectionSource in composite.AllProjections())
         {
             projectionSource.OverwriteVersion(composite.Version);
+
+            // As for every other projection. Without it an event whose class was moved or renamed can't be found by its
+            // alias, and the daemon skips it
+            if (projectionSource is not EventFilterable filterable) continue;
+            foreach (var eventType in filterable.IncludedEventTypes)
+            {
+                _options.EventGraph.AddEventType(eventType);
+            }
         }
     }
 
