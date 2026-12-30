@@ -49,9 +49,14 @@ internal class HighWaterDetector: IHighWaterDetector
     // #6528: and the mark it was made at. Another daemon or an operator can move the persisted mark between two
     // polls of this detector, and the gap above the new mark is a different gap. With the clock and the fence of the
     // old one it would be stale at once, and the append that is filling it too young for the probe to count.
+    // MarkEvent is the id of the event at that mark, null when there is none. A removed and re-added tenant restarts
+    // its sequence at 1 and can be stuck at the same mark again, over a different event.
     private readonly ConcurrentDictionary<string, TenantStaleObservation> _tenantStaleSince = new();
 
-    private sealed record TenantStaleObservation(long Mark, DateTimeOffset Since, long Xmax);
+    private sealed record TenantStaleObservation(long Mark, Guid? MarkEvent, DateTimeOffset Since, long Xmax)
+    {
+        public bool IsSameGapAs(TenantStaleObservation other) => Mark == other.Mark && MarkEvent == other.MarkEvent;
+    }
 
     // #4953: bookkeeping for the store-global sequence gap the mark is currently stuck under. Records
     // WHEN the detector first saw the mark pinned at this position, plus the snapshot xmax and the
@@ -747,7 +752,7 @@ left join lateral (
         try
         {
             var results = new List<HighWaterStatistics>(tenantIds.Count);
-            var staleTenants = new List<(HighWaterStatistics Statistics, TenantStaleObservation Observation)>();
+            var stuckTenants = new List<MartenHighWaterStatistics>();
 
             await using (var cmd = conn.CreateCommand(sql)
                              .With("tenants", tenantIds.ToArray())
@@ -813,23 +818,29 @@ left join lateral (
                         // once the tenant has been stuck past StaleSequenceThreshold, skip the gap
                         // below — the per-tenant mirror of the store-global DetectInSafeZone wait.
                         statistics.CurrentMark = statistics.SafeStartMark = lastSeqId;
-                        var observation = _tenantStaleSince.AddOrUpdate(tenantId,
-                            static (_, sighting) => sighting,
-                            static (_, existing, sighting) => existing.Mark == sighting.Mark ? existing : sighting,
-                            new TenantStaleObservation(lastSeqId, timestamp, currentXmax));
-                        if (timestamp.Subtract(observation.Since) > _settings.StaleSequenceThreshold)
-                        {
-                            staleTenants.Add((statistics, observation));
-                        }
+                        stuckTenants.Add(statistics);
                     }
 
                     results.Add(statistics);
                 }
             }
 
-            foreach (var (statistics, observation) in staleTenants)
+            if (stuckTenants.Count > 0)
             {
-                await trySkipStaleTenantGapAsync(conn, statistics, observation, token).ConfigureAwait(false);
+                var markEvents = await readMarkEventsAsync(conn, stuckTenants, token).ConfigureAwait(false);
+                foreach (var statistics in stuckTenants)
+                {
+                    var observation = _tenantStaleSince.AddOrUpdate(statistics.TenantId!,
+                        static (_, sighting) => sighting,
+                        static (_, existing, sighting) => existing.IsSameGapAs(sighting) ? existing : sighting,
+                        new TenantStaleObservation(statistics.LastMark, markEvents[statistics.TenantId!],
+                            statistics.Timestamp, statistics.CurrentXmax));
+
+                    if (statistics.Timestamp.Subtract(observation.Since) > _settings.StaleSequenceThreshold)
+                    {
+                        await trySkipStaleTenantGapAsync(conn, statistics, observation, token).ConfigureAwait(false);
+                    }
+                }
             }
 
             return results;
@@ -838,6 +849,37 @@ left join lateral (
         {
             await conn.CloseAsync().ConfigureAwait(false);
         }
+    }
+
+    // #6528: the id of the event at each stuck tenant's mark. A query of its own, so a poll that finds no tenant under
+    // a gap does not pay for another look at every tenant's partition.
+    private async Task<Dictionary<string, Guid?>> readMarkEventsAsync(NpgsqlConnection conn,
+        IReadOnlyList<MartenHighWaterStatistics> stuckTenants, CancellationToken token)
+    {
+        var sql = $@"
+select s.tenant_id,
+       (select e.id
+        from {_graph.DatabaseSchemaName}.mt_events e
+        where e.tenant_id = s.tenant_id
+          and e.seq_id = s.mark
+        limit 1)
+from unnest(:tenants, :marks) as s(tenant_id, mark);";
+
+        var markEvents = new Dictionary<string, Guid?>(stuckTenants.Count);
+
+        await using var cmd = conn.CreateCommand(sql)
+            .With("tenants", stuckTenants.Select(x => x.TenantId!).ToArray())
+            .With("marks", stuckTenants.Select(x => x.LastMark).ToArray());
+        await using var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            markEvents[await reader.GetFieldValueAsync<string>(0, token).ConfigureAwait(false)] =
+                await reader.IsDBNullAsync(1, token).ConfigureAwait(false)
+                    ? null
+                    : await reader.GetFieldValueAsync<Guid>(1, token).ConfigureAwait(false);
+        }
+
+        return markEvents;
     }
 
     // #4867: safe-harbor skip for one tenant that has been stale past StaleSequenceThreshold. Walks the
