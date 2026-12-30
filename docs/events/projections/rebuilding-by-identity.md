@@ -204,6 +204,14 @@ What the members hand to later stages is kept in two tables, `mt_rebuild_output`
 them only for a store that has a composite projection with this strategy. Under `AutoCreate.None`, apply the migration
 before you deploy the first one.
 
+A document that was deleted and created again is handed to later stages as deleted and then in its final state. Only its
+last deletion is kept. A projection that counts deletions, or that keeps something across one, must not set
+`UpstreamStateIsEnough`.
+
+A document that is only made from documents of earlier stages has a revision that counts how often it was stored, so after
+a rebuild it starts again at 1. A client that still holds an older, higher revision of such a document passes the revision
+check with it. Have clients load it again after a rebuild.
+
 Members of a composite don't park. A failing event stops the rebuild, or is skipped if the rebuild error options say so.
 
 ## What happens

@@ -22,6 +22,8 @@ internal sealed partial class RebuildByIdentitySource
 
     private string inputTable => $"{_events.DatabaseSchemaName}.{RebuildInputTable.Name}";
 
+    public bool KeepsDeletedBefore => true;
+
     public void EnlistOutputs(IProjectionBatch batch, RebuildByIdentityPlan plan, IReadOnlyList<RebuildOutput> outputs)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -37,7 +39,7 @@ internal sealed partial class RebuildByIdentitySource
 
         // A range of the primary key, by the columns' own collation in the filter and in the order
         await using var command = new NpgsqlCommand(
-            $"select tenant_id, identity, position, deleted from {outputTable} where shard_name = :shard" +
+            $"select tenant_id, identity, position, deleted, deleted_before from {outputTable} where shard_name = :shard" +
             (after == null ? "" : " and (tenant_id, identity) > (:tenant, :identity)") +
             " order by tenant_id, identity limit :count");
         command.Parameters.AddWithValue("shard", NpgsqlDbType.Varchar, RebuildByIdentityStorage.ShardKeyFor(member));
@@ -56,7 +58,7 @@ internal sealed partial class RebuildByIdentitySource
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
                 outputs.Add(new RebuildOutput(member, reader.GetString(0), reader.GetString(1), reader.GetInt64(2),
-                    reader.GetBoolean(3)));
+                    reader.GetBoolean(3)) { DeletedBefore = deletedBefore(reader.GetInt64(4), outputTable, member) });
             }
         }, token).ConfigureAwait(false);
 
@@ -70,8 +72,8 @@ internal sealed partial class RebuildByIdentitySource
         if (inputs.Count == 0) return Task.CompletedTask;
 
         var command = new NpgsqlCommand(
-            $"insert into {inputTable} (shard_name, tenant_id, identity, from_shard, from_tenant_id, from_identity, position, deleted) " +
-            "select :shard, x.* from unnest(:tenants, :identities, :shards, :from_tenants, :from_identities, :positions, :deleted) as x on conflict do nothing");
+            $"insert into {inputTable} (shard_name, tenant_id, identity, from_shard, from_tenant_id, from_identity, position, deleted, deleted_before) " +
+            "select :shard, x.* from unnest(:tenants, :identities, :shards, :from_tenants, :from_identities, :positions, :deleted, :deleted_before) as x on conflict do nothing");
         command.Parameters.AddWithValue("shard", NpgsqlDbType.Varchar, RebuildByIdentityStorage.ShardKeyFor(reader));
         addTexts("tenants", x => x.TenantId);
         addTexts("identities", x => x.Identity);
@@ -82,6 +84,8 @@ internal sealed partial class RebuildByIdentitySource
             inputs.Select(x => x.Output.Position).ToArray());
         command.Parameters.AddWithValue("deleted", NpgsqlDbType.Boolean | NpgsqlDbType.Array,
             inputs.Select(x => x.Output.Deleted).ToArray());
+        command.Parameters.AddWithValue("deleted_before", NpgsqlDbType.Bigint | NpgsqlDbType.Array,
+            inputs.Select(x => x.Output.DeletedBefore ?? RebuildOutputTable.NeverDeleted).ToArray());
 
         return executeNonQueryAsync(command, token);
 
@@ -98,7 +102,7 @@ internal sealed partial class RebuildByIdentitySource
         if (page.Count == 0) return [];
 
         await using var command = new NpgsqlCommand(
-            $"select identity, from_shard, from_tenant_id, from_identity, position, deleted from {inputTable} where shard_name = :shard and tenant_id = :tenant and identity = any(:identities)");
+            $"select identity, from_shard, from_tenant_id, from_identity, position, deleted, deleted_before from {inputTable} where shard_name = :shard and tenant_id = :tenant and identity = any(:identities)");
         command.Parameters.AddWithValue("shard", NpgsqlDbType.Varchar,
             RebuildByIdentityStorage.ShardKeyFor(plan.Shard));
         command.Parameters.AddWithValue("tenant", NpgsqlDbType.Varchar, plan.TenantId);
@@ -115,7 +119,10 @@ internal sealed partial class RebuildByIdentitySource
             {
                 inputs.Add(new RebuildInput(plan.TenantId, reader.GetString(0),
                     new RebuildOutput(memberOf(reader.GetString(1)), reader.GetString(2), reader.GetString(3),
-                        reader.GetInt64(4), reader.GetBoolean(5))));
+                        reader.GetInt64(4), reader.GetBoolean(5))
+                    {
+                        DeletedBefore = deletedBefore(reader.GetInt64(6), inputTable, plan.Shard)
+                    }));
             }
         }, token).ConfigureAwait(false);
 
@@ -133,6 +140,16 @@ internal sealed partial class RebuildByIdentitySource
             return members[text] = parsed!;
         }
     }
+
+    // A row from before the column says nothing about an earlier deletion, and the later stage would be wrong without it
+    private static long? deletedBefore(long stored, string table, ShardName shard)
+        => stored switch
+        {
+            RebuildOutputTable.NeverDeleted => null,
+            RebuildOutputTable.Unknown => throw new InvalidOperationException(
+                $"The rebuild of '{shard.Identity}' began with a version of Marten that didn't record in {table} when a document had been deleted before. It can't be resumed, because documents of later stages could be wrong. Start the rebuild of the composite again with RebuildProjectionAsync()."),
+            _ => stored
+        };
 
     public Task DeleteInputsAndOutputsAsync(IReadOnlyList<ShardName> outputsOf, IReadOnlyList<ShardName> inputsOf,
         CancellationToken token)
