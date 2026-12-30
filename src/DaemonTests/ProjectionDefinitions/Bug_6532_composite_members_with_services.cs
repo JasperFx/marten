@@ -226,6 +226,31 @@ public class Bug_6532_composite_members_with_services: IAsyncLifetime
         (members[2] is IHasIdentityAccess).ShouldBeFalse();
     }
 
+    // marten#6533: an event whose class was moved is found through the event types of the member
+    [Theory]
+    [InlineData(ServiceLifetime.Scoped)]
+    [InlineData(ServiceLifetime.Singleton)]
+    public void knows_the_event_types_of_the_projection(ServiceLifetime lifetime)
+    {
+        var store = theNode(composite =>
+        {
+            composite.AddProjectionWithServices<DefTripCostProjection>(lifetime);
+            composite.AddProjectionWithServices<DefNameCountProjection>(lifetime);
+            composite.AddProjectionWithServices<DefTripEventProjection>(lifetime);
+        });
+        var rate = new DefMileRate();
+        ProjectionBase[] direct = [new DefTripCostProjection(rate), new DefNameCountProjection(rate), new DefTripEventProjection(rate)];
+        foreach (var projection in direct) projection.AssembleAndAssertValidity();
+
+        var members = store.Options.Projections.All.OfType<CompositeProjection>().Single().AllProjections()
+            .Cast<ProjectionBase>().ToArray();
+        for (var i = 0; i < direct.Length; i++)
+        {
+            direct[i].IncludedEventTypes.ShouldNotBeEmpty();
+            members[i].IncludedEventTypes.ShouldBe(direct[i].IncludedEventTypes, ignoreOrder: true);
+        }
+    }
+
     [Fact]
     public async Task a_change_is_reported_when_the_projection_starts()
     {

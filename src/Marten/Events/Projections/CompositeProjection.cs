@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using JasperFx.Core;
 using JasperFx.Core.Reflection;
 using JasperFx.Events;
 using JasperFx.Events.Aggregation;
@@ -333,6 +334,14 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
             // Options.CleanUps -- queues NOTHING for this member. The rebuild then restarts from zero
             // against a table that still holds the previous run's documents.
             replaceOptions(projection.Options);
+
+            // marten#6533: the event types too. They are how an event is found whose class was moved, and
+            // nobody sees the built projection. Nothing is registered here, because that would settle the alias of an
+            // event before the application is done configuring
+            // An aggregation that is a singleton isn't validated, and has the list only after that. It knows its types before
+            IncludedEventTypes.Fill(projection is IAggregateProjection aggregation
+                ? aggregation.AllEventTypes
+                : projection.IncludedEventTypes);
 
             foreach (var publishedType in projection.PublishedTypes())
             {

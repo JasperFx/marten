@@ -112,6 +112,14 @@ var store = new DocumentStore(options);
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/SchemaChange/NamespaceChange.cs#L73-L79' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_event_namespace_migration_options' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+A projection that you add with `Projections.Add()` or `Projections.Snapshot()` registers the event types it uses, so you
+don't have to do it for them. The members of a [composite projection](/events/projections/composite) don't register theirs,
+because that would settle their event type names before you set `EventNamingStyle`. From 10.8 on, Marten looks among the
+event types of the members when the stored class of an event can't be loaded, so a moved class is found there too. Event
+types that you register yourself always win. If event types of several members share an event type name, Marten can't tell
+which one is meant: the daemon still skips the event, and logs a warning that names those types. Register the right one with
+`AddEventType` in that case.
+
 After that, Marten can do automatic mapping based on the class name (as it didn't change).
 
 ## Event Type Name Migration
