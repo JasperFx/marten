@@ -6,14 +6,10 @@ using JasperFx.Core;
 using JasperFx.Events.Daemon.HighWater;
 using Marten;
 using Marten.Events.Daemon.HighWater;
-using Marten.Services;
 using Marten.Storage;
-using Marten.Testing.Harness;
 using Microsoft.Extensions.Logging.Abstractions;
-using Npgsql;
 using Shouldly;
 using TenantPartitionedEventsTests.Fixtures;
-using Weasel.Postgresql;
 using Xunit;
 
 namespace TenantPartitionedEventsTests.Regressions;
@@ -135,7 +131,7 @@ public class Bug_6528_live_tenant_gap_after_the_mark_moved
         await _fixture.AppendNEventsAsync(tenant, 5);
         await newDetector().MarkHighWaterForTenantAsync(tenant, 5, CancellationToken.None);
 
-        await using var open = await OpenAppend.StartAsync(_fixture, tenant, 2); // 6 and 7
+        await using var open = await OpenAppend.StartAsync(_fixture.Store, tenant, 2); // 6 and 7
         await _fixture.AppendNEventsAsync(tenant, 1); // 8
 
         var held = await detectAsync(detector, tenant);
@@ -161,7 +157,7 @@ public class Bug_6528_live_tenant_gap_after_the_mark_moved
     // The mark is at 7 and the detector last saw it at 5
     private async Task assertHoldsTheNextLiveGapAsync(HighWaterDetector detector, string tenant)
     {
-        await using (var open = await OpenAppend.StartAsync(_fixture, tenant, 2)) // 8 and 9
+        await using (var open = await OpenAppend.StartAsync(_fixture.Store, tenant, 2)) // 8 and 9
         {
             await _fixture.AppendNEventsAsync(tenant, 1); // 10
 
@@ -199,50 +195,6 @@ public class Bug_6528_live_tenant_gap_after_the_mark_moved
 
     private async Task rollBackAnAppendAsync(string tenant, int count)
     {
-        await using var open = await OpenAppend.StartAsync(_fixture, tenant, count);
-    }
-
-    // An append whose transaction stays open: its sequence numbers are drawn and its rows are written, and nobody
-    // else can see them. Rolled back when disposed without a commit.
-    private sealed class OpenAppend: IAsyncDisposable
-    {
-        private readonly NpgsqlConnection _conn;
-        private readonly NpgsqlTransaction _tx;
-
-        private OpenAppend(NpgsqlConnection conn, NpgsqlTransaction tx)
-        {
-            _conn = conn;
-            _tx = tx;
-        }
-
-        public static async Task<OpenAppend> StartAsync(GuidPartitionedFixture fixture, string tenant, int count)
-        {
-            var conn = new NpgsqlConnection(ConnectionSource.ConnectionString);
-            await conn.OpenAsync();
-            var tx = await conn.BeginTransactionAsync();
-
-            var options = SessionOptions.ForTransaction(tx);
-            options.TenantId = tenant;
-            await using var session = fixture.Store.LightweightSession(options);
-
-            var streamId = Guid.NewGuid();
-            session.Events.StartStream<TripSnapshot>(streamId, new TripStarted(streamId));
-            for (var i = 1; i < count; i++)
-            {
-                session.Events.Append(streamId, new TripLeg(1.0));
-            }
-
-            await session.SaveChangesAsync();
-
-            return new OpenAppend(conn, tx);
-        }
-
-        public Task CommitAsync() => _tx.CommitAsync();
-
-        public async ValueTask DisposeAsync()
-        {
-            await _tx.DisposeAsync();
-            await _conn.DisposeAsync();
-        }
+        await using var open = await OpenAppend.StartAsync(_fixture.Store, tenant, count);
     }
 }
