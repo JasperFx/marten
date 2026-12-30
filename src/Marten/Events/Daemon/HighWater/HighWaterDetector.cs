@@ -406,7 +406,7 @@ internal class HighWaterDetector: IHighWaterDetector
 
         // #5109: publish the sighting so the NEXT detector generation inherits this gap's clock. The
         // upsert only restamps when the mark differs, so repeated polls preserve the original moment.
-        await persistStuckGapAsync(observed.Mark, token).ConfigureAwait(false);
+        observed = await persistStuckGapAsync(observed, token).ConfigureAwait(false);
 
         var age = statistics.Timestamp.Subtract(observed.Since);
         if (age < _settings.StaleSequenceThreshold)
@@ -584,18 +584,22 @@ internal class HighWaterDetector: IHighWaterDetector
             return;
         }
 
-        var current = _stuckGap;
-        if (current == null || current.Mark != statistics.CurrentMark)
-        {
-            // #5109: the cap is meant to bound how long the GAP has been stuck, not how long THIS
-            // detector has watched it. A durable record of the first sighting — keyed on the pinned
-            // mark, so it only applies while the mark has not moved — is what makes daemon restarts
-            // and managed-distribution agent churn stop resetting the clock.
-            var durableSince = statistics is MartenHighWaterStatistics { PersistedStuckGap: { } stuck }
-                               && stuck.Mark == statistics.CurrentMark
-                ? stuck.FirstObservedAt
-                : (DateTimeOffset?)null;
+        // #5109: the cap is meant to bound how long the GAP has been stuck, not how long THIS
+        // detector has watched it. A durable record of the first sighting — keyed on the pinned
+        // mark, so it only applies while the mark has not moved — is what makes daemon restarts
+        // and managed-distribution agent churn stop resetting the clock.
+        var durableSince = statistics is MartenHighWaterStatistics { PersistedStuckGap: { } stuck }
+                           && stuck.Mark == statistics.CurrentMark
+            ? stuck.FirstObservedAt
+            : (DateTimeOffset?)null;
 
+        // #6528: deleting all event data restarts the sequence, so the mark can be pinned at the same number again,
+        // over a different gap. The durable record went with the event data, so when it is gone, or is a later one,
+        // the observation in memory is about the gap from before.
+        var current = _stuckGap;
+        if (current == null || current.Mark != statistics.CurrentMark
+                            || (current.DurableSince != null && current.DurableSince != durableSince))
+        {
             _stuckGap = new StuckGapObservation(
                 statistics.CurrentMark,
                 statistics.Timestamp,
@@ -618,7 +622,7 @@ internal class HighWaterDetector: IHighWaterDetector
         trackStuckGap(statistics);
         if (_stuckGap is { } polled)
         {
-            await persistStuckGapAsync(polled.Mark, token).ConfigureAwait(false);
+            await persistStuckGapAsync(polled, token).ConfigureAwait(false);
         }
 
         return statistics;
@@ -1219,20 +1223,40 @@ select coalesce(
     // append mode (the default) and skewed by the server's UTC offset in Quick mode (#5136), so a
     // behind-clock client or a non-UTC server could age a gap past the cap and drop a live append's
     // events.
-    private async Task persistStuckGapAsync(long mark, CancellationToken token)
+    private async Task<StuckGapObservation> persistStuckGapAsync(StuckGapObservation observed, CancellationToken token)
     {
         try
         {
-            await using var cmd = new NpgsqlCommand($@"
+            // Returns the first sighting on record, this one or the one that was already there
+            await using var conn = _database.CreateConnection();
+            await conn.OpenAsync(token).ConfigureAwait(false);
+            await using var cmd = conn.CreateCommand($@"
+with written as (
 insert into {_graph.DatabaseSchemaName}.mt_event_progression(name, last_seq_id, last_updated)
 values (:name, :mark, transaction_timestamp())
 on conflict (name) do update
    set last_seq_id = excluded.last_seq_id, last_updated = excluded.last_updated
- where {_graph.DatabaseSchemaName}.mt_event_progression.last_seq_id <> excluded.last_seq_id")
+ where {_graph.DatabaseSchemaName}.mt_event_progression.last_seq_id <> excluded.last_seq_id
+returning last_updated)
+select last_updated from written
+union all
+select last_updated from {_graph.DatabaseSchemaName}.mt_event_progression where name = :name and last_seq_id = :mark
+limit 1")
                 .With("name", HighWaterStuckGap.ProgressionName)
-                .With("mark", mark);
+                .With("mark", observed.Mark);
 
-            await _runner.SingleCommit(cmd, token).ConfigureAwait(false);
+            await using var reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false);
+            if (observed.DurableSince == null && await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                var recorded = observed with
+                {
+                    DurableSince = await reader.GetFieldValueAsync<DateTimeOffset>(0, token).ConfigureAwait(false)
+                };
+
+                // Unless another poll has replaced it in the meantime
+                Interlocked.CompareExchange(ref _stuckGap, recorded, observed);
+                return recorded;
+            }
         }
         catch (Exception e) when (!token.IsCancellationRequested)
         {
@@ -1241,6 +1265,8 @@ on conflict (name) do update
             _logger.LogDebug(e, "Unable to record the stuck gap observation for database {Database}",
                 DatabaseIdentity);
         }
+
+        return observed;
     }
 
     // #5108: the in-memory allocation history above dies with the detector instance, and a daemon that
