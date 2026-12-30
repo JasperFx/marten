@@ -29,6 +29,7 @@ public class StatementMap<T>: IEventHandler
     private FlatTableStatement? _statement;
     private FlatTableEventKind _kind = FlatTableEventKind.Update;
     private readonly bool _streamIdentified;
+    private readonly LambdaExpression? _computedKey;
 
     public StatementMap(FlatTableProjection parent, MemberInfo[] pkMembers)
     {
@@ -38,6 +39,12 @@ public class StatementMap<T>: IEventHandler
         _streamIdentified = pkMembers.IsEmpty();
     }
 
+    internal StatementMap(FlatTableProjection parent, MemberInfo[] pkMembers, LambdaExpression? computedKey)
+        : this(parent, pkMembers)
+    {
+        _computedKey = computedKey;
+    }
+
     Type IEventHandler.EventType => typeof(T);
 
     FlatTableEventKind IEventHandler.Kind => _kind;
@@ -45,6 +52,8 @@ public class StatementMap<T>: IEventHandler
     IParameterSetter<IEvent> IEventHandler.KeySetter => _setters[0];
 
     MemberInfo[] IEventHandler.KeyMembers => _pkMembers;
+
+    LambdaExpression? IEventHandler.ComputedKey => _computedKey;
 
     IReadOnlyList<FlatTableColumnOp> IEventHandler.Ops => _ops;
 
@@ -61,7 +70,11 @@ public class StatementMap<T>: IEventHandler
         var setters = new List<IParameterSetter<IEvent>>(_ops.Count + 1);
 
         // Primary-key setter is always at column index 0.
-        if (_streamIdentified)
+        if (_computedKey != null)
+        {
+            setters.Add(ComputedValue.BuildSetter<T>(_computedKey, storeOptions));
+        }
+        else if (_streamIdentified)
         {
             var setter = events.StreamIdentity == StreamIdentity.AsGuid
                 ? (IParameterSetter<IEvent>)new ParameterSetter<IEvent, Guid>(e => e.StreamId)
@@ -77,9 +90,11 @@ public class StatementMap<T>: IEventHandler
         // That is the order Weasel's statement builder numbers them in.
         foreach (var op in _ops)
         {
-            if (op.Members.Length == 0) continue;
+            if (op.Computed == null && op.Members.Length == 0) continue;
 
-            op.Setter = FlatTableProjection.BuildSetterForMembers<T>(op.Members, storeOptions);
+            op.Setter = op.Computed != null
+                ? ComputedValue.BuildSetter<T>(op.Computed, storeOptions)
+                : FlatTableProjection.BuildSetterForMembers<T>(op.Members, storeOptions);
             setters.Add(op.Setter);
         }
 
@@ -145,7 +160,7 @@ public class StatementMap<T>: IEventHandler
     /// <summary>
     ///     Map a single value in the event data to a column in the table
     /// </summary>
-    /// <param name="members"></param>
+    /// <param name="members">A member of the event, or an expression over the event such as x => x.Miles * 2</param>
     /// <param name="columnName">Explicitly define the column name, otherwise this will be derived from the members</param>
     /// <typeparam name="TValue"></typeparam>
     /// <returns></returns>
@@ -155,7 +170,7 @@ public class StatementMap<T>: IEventHandler
         var name = columnNameFor(path, columnName);
 
         return add<TValue>(new MemberMap(name, typeof(TValue)),
-            new FlatTableColumnOp(name, true) { Members = path });
+            new FlatTableColumnOp(name, true) { Members = path, Computed = ComputedValue.From(members) });
     }
 
 
@@ -172,7 +187,7 @@ public class StatementMap<T>: IEventHandler
         var name = columnNameFor(path, columnName);
 
         return add<TValue>(new IncrementMemberMap(name, typeof(TValue)),
-            new FlatTableColumnOp(name, false) { Members = path });
+            new FlatTableColumnOp(name, false) { Members = path, Computed = ComputedValue.From(members) });
     }
 
     /// <summary>
@@ -198,7 +213,7 @@ public class StatementMap<T>: IEventHandler
         var name = columnNameFor(path, columnName);
 
         return add<TValue>(new DecrementMemberMap(name, typeof(TValue)),
-            new FlatTableColumnOp(name, false) { Members = path, Subtract = true });
+            new FlatTableColumnOp(name, false) { Members = path, Computed = ComputedValue.From(members), Subtract = true });
     }
 
     /// <summary>
