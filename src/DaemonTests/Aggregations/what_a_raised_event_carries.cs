@@ -8,6 +8,7 @@ using JasperFx.Core;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
+using JasperFx.Events.Tags;
 using Marten;
 using Marten.Events;
 using Marten.Events.Aggregation;
@@ -31,6 +32,8 @@ public record LampSeen(string Name);
 
 [JasperFx.Events.BinaryEvent]
 public record LampPictured(string Name);
+
+public record LampTag(string Value);
 
 public class Lamp
 {
@@ -166,6 +169,60 @@ public class what_a_raised_event_carries: OneOffConfigurationsContext
         });
 
         raised[^1].Data.ShouldBe(new LampPictured("a"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Streams))]
+    public Task its_tags_in_tag_tables(EventAppendMode mode, bool newStream)
+        => tagsAsync(mode, newStream, DcbStorageMode.TagTables);
+
+    [Theory]
+    [MemberData(nameof(Streams))]
+    public Task its_tags_in_hstore(EventAppendMode mode, bool newStream)
+        => tagsAsync(mode, newStream, DcbStorageMode.HStore);
+
+    private async Task tagsAsync(EventAppendMode mode, bool newStream, DcbStorageMode storage)
+    {
+        var tag = new LampTag(Guid.NewGuid().ToString());
+        // HStore holds one tag of each type
+        LampTag[] all = storage == DcbStorageMode.HStore ? [tag] : [tag, new LampTag(Guid.NewGuid().ToString())];
+        var raised = await raiseAsync(mode, newStream, slice =>
+        {
+            slice.AppendEvent(new LampSeen("a"));
+            slice.RaisedEvents().Last().WithTag([.. all]);
+        }, opts =>
+        {
+            opts.Events.DcbStorageMode = storage;
+            opts.Events.RegisterTagType<LampTag>("lamp");
+        });
+        raised.ShouldNotBeEmpty();
+
+        await using var session = theStore.LightweightSession();
+        foreach (var each in all)
+        {
+            var tagged = await session.Events.QueryByTagsAsync(new EventTagQuery().Or<LampTag>(each),
+                TestContext.Current.CancellationToken);
+            tagged.Select(x => x.Id).ShouldBe(raised.Select(x => x.Id));
+        }
+    }
+
+    // mt_quick_append_events takes one tag of each type for an event
+    [Theory]
+    [InlineData(EventAppendMode.Rich)]
+    [InlineData(EventAppendMode.Quick)]
+    [InlineData(EventAppendMode.QuickWithServerTimestamps)]
+    public async Task its_second_tag_of_a_type_in_an_older_stream(EventAppendMode mode)
+    {
+        var second = new LampTag(Guid.NewGuid().ToString());
+        var raised = await raiseAsync(mode, false, slice =>
+        {
+            slice.AppendEvent(new LampSeen("a"));
+            slice.RaisedEvents().Last().WithTag(new LampTag(Guid.NewGuid().ToString()), second);
+        }, opts => opts.Events.RegisterTagType<LampTag>("lamp"));
+
+        await using var session = theStore.LightweightSession();
+        (await session.Events.QueryByTagsAsync(new EventTagQuery().Or<LampTag>(second),
+            TestContext.Current.CancellationToken)).Select(x => x.Id).ShouldContain(raised[^1].Id);
     }
 
     [Theory]

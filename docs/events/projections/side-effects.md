@@ -196,6 +196,8 @@ A couple important facts about this functionality:
 - An emitted event goes to the end of its stream, behind any event that others have appended in the meantime. Its version
   comes from the database when the batch is saved. Since Marten 10.8, that also works with `EventAppendMode.Rich` for a
   stream that started before the current batch
+- An emitted event can carry tags: `slice.RaisedEvents().Last().WithTag(tag)` after `slice.AppendEvent()`. Before
+  Marten 10.8, those tags were lost when the event's stream started in the same batch
 - There is a [Wolverine](https://wolverinefx.net) integration (of course) to publish the messages through Wolverine if using the `AddMarten().IntegrateWithWolverine()` option.
   Without Wolverine or an outbox of your own, published messages are discarded. See [Where Published Messages Go](#where-published-messages-go)
 

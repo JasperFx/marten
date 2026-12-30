@@ -106,6 +106,14 @@ internal static class EventTagOperations
     /// Queue tag inserts using event id lookup (Quick append mode where sequences aren't pre-assigned).
     /// </summary>
     public static void QueueTagOperationsByEventId(EventGraph eventGraph, DocumentSessionBase session, StreamAction stream)
+        => QueueTagOperationsByEventId(eventGraph, stream, TenantOf(session, stream), session.QueueOperation);
+
+    /// <summary>
+    /// For the events that an asynchronous projection raises. Their operations go into the batch of the page and not into a
+    /// session (marten#6553).
+    /// </summary>
+    public static void QueueTagOperationsByEventId(EventGraph eventGraph, StreamAction stream, string tenantId,
+        Action<Weasel.Storage.IStorageOperation> queue)
     {
         if (eventGraph.TagTypes.Count == 0) return;
 
@@ -114,7 +122,6 @@ internal static class EventTagOperations
         var useArchived = eventGraph.UseArchivedStreamPartitioning;
         var isHStore = eventGraph.DcbStorageMode == DcbStorageMode.HStore;
         var streamIdentity = StreamIdentityOf(eventGraph, stream);
-        var tenantId = TenantOf(session, stream);
 
         foreach (var @event in stream.Events)
         {
@@ -126,7 +133,7 @@ internal static class EventTagOperations
                 var hstore = BuildHstore(eventGraph, tags);
                 if (hstore.Count == 0) continue;
 
-                session.QueueOperation(new SetEventTagsHstoreByEventIdOperation(schema, @event.Id, streamIdentity, hstore, isConjoined, tenantId));
+                queue(new SetEventTagsHstoreByEventIdOperation(schema, @event.Id, streamIdentity, hstore, isConjoined, tenantId));
                 continue;
             }
 
@@ -135,7 +142,7 @@ internal static class EventTagOperations
                 var registration = eventGraph.FindTagType(tag.TagType);
                 if (registration == null) continue;
 
-                session.QueueOperation(new InsertEventTagByEventIdOperation(schema, registration, @event.Id, streamIdentity, tag.Value, isConjoined, useArchived, tenantId));
+                queue(new InsertEventTagByEventIdOperation(schema, registration, @event.Id, streamIdentity, tag.Value, isConjoined, useArchived, tenantId));
             }
         }
     }
@@ -154,8 +161,15 @@ internal static class EventTagOperations
     /// (value, [tenant_id], seq_id[, is_archived]), so distinct values on one event are distinct
     /// rows and the operation's <c>on conflict do nothing</c> never fires for them.
     /// </summary>
-    public static void QueueSurplusTagOperationsByEventId(EventGraph eventGraph, DocumentSessionBase session,
-        StreamAction stream)
+    public static void QueueSurplusTagOperationsByEventId(EventGraph eventGraph, DocumentSessionBase session, StreamAction stream)
+        => QueueSurplusTagOperationsByEventId(eventGraph, stream, TenantOf(session, stream), session.QueueOperation);
+
+    /// <summary>
+    /// For the events that an asynchronous projection raises. Their operations go into the batch of the page and not into a
+    /// session (marten#6553).
+    /// </summary>
+    public static void QueueSurplusTagOperationsByEventId(EventGraph eventGraph, StreamAction stream, string tenantId,
+        Action<Weasel.Storage.IStorageOperation> queue)
     {
         if (eventGraph.TagTypes.Count == 0) return;
 
@@ -163,7 +177,6 @@ internal static class EventTagOperations
         var isConjoined = eventGraph.TenancyStyle == TenancyStyle.Conjoined;
         var useArchived = eventGraph.UseArchivedStreamPartitioning;
         var streamIdentity = StreamIdentityOf(eventGraph, stream);
-        var tenantId = TenantOf(session, stream);
 
         foreach (var @event in stream.Events)
         {
@@ -179,7 +192,7 @@ internal static class EventTagOperations
                 // The first tag of each registered type is the one the function writes.
                 if (seen.Add(registration.TagType)) continue;
 
-                session.QueueOperation(new InsertEventTagByEventIdOperation(schema, registration, @event.Id,
+                queue(new InsertEventTagByEventIdOperation(schema, registration, @event.Id,
                     streamIdentity, tag.Value, isConjoined, useArchived, tenantId));
             }
         }

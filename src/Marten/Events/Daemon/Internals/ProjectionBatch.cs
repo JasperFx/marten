@@ -114,8 +114,13 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
 
     public void UpdateStreamVersion(StreamAction action)
     {
-        // Otherwise the insert of each event moved the stream's version already
-        if (!appendsThroughTheFunction) return;
+        if (!appendsThroughTheFunction)
+        {
+            // The insert of each event moved the stream's version already, but it doesn't write tags (marten#6553)
+            EventTagOperations.QueueTagOperationsByEventId(((IMartenSession)_session).Options.EventGraph, action,
+                action.TenantId ?? _session.TenantId, _batch.Queue.Post);
+            return;
+        }
 
         action.ExpectedVersionOnServer = null;
         QuickAppendEvents(action);
@@ -134,6 +139,14 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
         }
 
         _batch.Queue.Post(op);
+
+        // The function takes one tag of each type per event in the tag tables, see #5265
+        var events = ((IMartenSession)_session).Options.EventGraph;
+        if (events.DcbStorageMode != DcbStorageMode.HStore)
+        {
+            EventTagOperations.QueueSurplusTagOperationsByEventId(events, action, action.TenantId ?? _session.TenantId,
+                _batch.Queue.Post);
+        }
     }
 
     public async Task PublishMessageAsync(object message, string tenantId)
