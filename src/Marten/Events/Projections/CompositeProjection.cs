@@ -12,6 +12,7 @@ using JasperFx.Events.Descriptors;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Projections.Composite;
 using JasperFx.Events.Projections.ContainerScoped;
+using JasperFx.Events.Projections.Definitions;
 using JasperFx.Events.Subscriptions;
 using Marten.Events.Aggregation;
 using Marten.Schema;
@@ -153,7 +154,10 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
     public void AddProjectionWithServices<TProjection>(ServiceLifetime lifetime = ServiceLifetime.Scoped,
         int stageNumber = 1, Action<ProjectionBase>? configure = null) where TProjection : class, IMartenRegistrable
     {
-        var source = new CompositeProjectionWithServicesSource<TProjection>(lifetime, configure);
+        // marten#6532: an aggregation has identities, and says how it finds their events. Nothing else does
+        var source = CompositeProjectionWithServicesSource<TProjection>.IsAggregation
+            ? new CompositeAggregationWithServicesSource<TProjection>(lifetime, configure)
+            : new CompositeProjectionWithServicesSource<TProjection>(lifetime, configure);
 
         if (_services != null)
         {
@@ -172,8 +176,11 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
     ISubscriptionFactory<IDocumentOperations, IQuerySession>,
     IAggregateProjection,
     IMartenAggregateProjection,
+    IProjectionDefinitionSource,
     ICompositeProjectionServiceSource where TProjection : class, IMartenRegistrable
 {
+    internal static readonly bool IsAggregation = tryFindAggregateTypes(typeof(TProjection), out _, out _, out _);
+
     private readonly Type? _aggregateType;
     private readonly Action<ProjectionBase>? _configure;
     private readonly Type? _identityType;
@@ -212,7 +219,36 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
     public Type ImplementationType => Source.ImplementationType;
     public SubscriptionDescriptor Describe(IEventStore store) => Source.Describe(store);
 
-    private IProjectionSource<IDocumentOperations, IQuerySession> Source
+    /// <summary>
+    /// marten#6532: this is what was registered, but the projection from the container is what knows the document, the
+    /// handlers and the identity rules. The name, version and lifecycle of the definition are the ones registered here.
+    /// </summary>
+    void IProjectionDefinitionSource.DescribeDefinition(ProjectionDefinitionBuilder builder)
+    {
+        if (Source is EventFilterable filterable)
+        {
+            if (filterable.StreamType != null)
+            {
+                builder.Set(DefinitionKeys.StreamTypeFilter, DefinitionTypeNames.For(filterable.StreamType));
+            }
+
+            if (filterable.IncludeArchivedEvents) builder.Set(DefinitionKeys.IncludeArchived, "true");
+        }
+
+        if (Source is IProjectionDefinitionSource described)
+        {
+            described.DescribeDefinition(builder);
+            return;
+        }
+
+        // A bare IProjection
+        foreach (var eventType in IncludedEventTypes.Distinct()) builder.Handler(eventType, "handled");
+
+        builder.CodeNotVisible(
+            $"{DefinitionTypeNames.For(Source.ImplementationType)} is not an aggregation or event projection the source generator hashes");
+    }
+
+    protected IProjectionSource<IDocumentOperations, IQuerySession> Source
     {
         get
         {
@@ -232,6 +268,9 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
             return ensureSource(services);
         }
     }
+
+    // Attached, or Source has thrown already
+    protected IServiceProvider Services => _services!;
 
     public void AttachServiceProvider(IServiceProvider services)
     {
@@ -405,6 +444,41 @@ internal class CompositeProjectionWithServicesSource<TProjection> :
     {
         return Source.As<ISubscriptionFactory<IDocumentOperations, IQuerySession>>()
             .BuildExecution(store, database, logger, shardName);
+    }
+}
+
+/// <summary>
+/// marten#6532: an aggregation from the container. It says how the events of one identity are found, as it does without
+/// services.
+/// </summary>
+[UnconditionalSuppressMessage("Trimming", "IL2091",
+    Justification = "The projection type flows in from AddProjectionWithServices<TProjection>() and is preserved at registration, as for CompositeProjectionWithServicesSource.")]
+internal class CompositeAggregationWithServicesSource<TProjection> :
+    CompositeProjectionWithServicesSource<TProjection>,
+    IHasIdentityAccess where TProjection : class, IMartenRegistrable
+{
+    private readonly Lazy<IdentityAccess> _identityAccess;
+
+    public CompositeAggregationWithServicesSource(ServiceLifetime lifetime, Action<ProjectionBase>? configure) : base(
+        lifetime, configure)
+    {
+        _identityAccess = new Lazy<IdentityAccess>(findIdentityAccess);
+    }
+
+    public IdentityAccess IdentityAccess => _identityAccess.Value;
+
+    private IdentityAccess findIdentityAccess()
+    {
+        // A singleton is the projection itself
+        if (Source is IHasIdentityAccess direct) return direct.IdentityAccess;
+
+        using var scope = Services.CreateScope();
+        var projection = ActivatorUtilities.GetServiceOrCreateInstance<TProjection>(scope.ServiceProvider);
+        if (projection is ProjectionBase source) source.AssembleAndAssertValidity();
+
+        return projection is IHasIdentityAccess identified
+            ? identified.IdentityAccess
+            : IdentityAccess.NotSupported("The projection doesn't say how the events of one identity are found.");
     }
 }
 

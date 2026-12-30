@@ -35,11 +35,12 @@ application was compiled. See [the limits](#limits) for what it does not see.
 
 ## What a change needs
 
-Comparing two definitions of the same projection gives one of four answers and the list of components that differ:
+Comparing two definitions of the same projection gives one of five answers and the list of components that differ:
 
 | Answer | When | How far to trust it |
 | --- | --- | --- |
 | Nothing | Every component is the same, or only event types were added and the store holds no events of those types | Reliable for what a definition holds. See [the limits](#limits) for what it does not hold |
+| Unknown | Nothing that could be compared needs a rebuild, and something could not be compared: a projection class was renamed, or the earlier definition holds nothing about the projection. Also when a projection went from inline to async | You decide. If only a name changed, nothing is needed |
 | Backfill a member | Members were added to the document, handlers changed with them, and nothing was removed | Advice. The check cannot tell whether the changed handlers only set the new member. Until a member can be backfilled without a version bump, the printed advice is to re-fold or to bump the version |
 | Re-fold | A handler's code changed, a document member was removed or renamed, or event types were added that the store already holds | For a changed handler: low. A refactoring and a change in behavior look the same, and renaming a local variable trips it |
 | New version | A document member changed its type, the identity or the document type changed, a handler or an event type was removed, an identity rule changed | Exact that every stored document is affected. Whether that becomes a new version or a rebuild in place is your choice |
@@ -148,7 +149,7 @@ under another.
 | --- | --- |
 | No row yet | Stores this build's definition as `clean` and `current` |
 | The same as `current`, and not mixed | Nothing |
-| Different from `current`, same version | Compares with `clean`, stores the new definition as `current`, and reports the change according to the mode. If the answer is *Nothing*, the new definition becomes `clean` as well and nothing is reported as mixed |
+| Different from `current`, same version | Compares with `clean`, stores the new definition as `current`, and reports the change according to the mode. If the answer is *Nothing*, the new definition becomes `clean` as well and nothing is reported as mixed. If it is *Unknown*, the same, and it is reported once, in every mode without stopping the projection |
 | The same as `current`, and mixed | Reports it again. A mixed state is reported at every start until it is cleared |
 | The same as an entry in `history` | This node runs older code than another node has already run. See [rolling deployments](#rolling-deployments) |
 
@@ -176,6 +177,12 @@ Under `Throw`:
   the next save, so clearing the change lets the sessions through without a restart.
 
 The exception names the database, and lists the changed components, the answer, and how to clear it.
+
+An async projection that has no progress yet starts at the first event. So when a projection goes from inline to async
+and nothing else changed, call `SubscribeAsInlineToAsync()` on its options, or it applies every event again to the
+documents that are there. The comparison answers *Unknown* for that change and names the method, because a definition
+does not hold where a projection starts. See
+[migrating a projection from inline to async](/events/async-daemon/operations#migrating-a-projection-from-inline-to-async).
 
 For added event types the store asks the database whether it holds any event of those types. With
 `opts.Events.EnableEventTypeIndex` that is answered from an index. Without it the question is a scan of the events
