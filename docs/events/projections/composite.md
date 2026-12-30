@@ -376,6 +376,9 @@ delete: its own document is stored already, or has other events in the same page
 * Event projections and your own `IProjection` classes don't hear of it.
 * Your projection can hear of the deletion of a document it was never handed. Check that there is something to change
   before you create a document in response to a deletion.
+* `AddReferences()` puts a reference in front of the deletion that follows its event, so your code still has its document
+  when the reference comes. With `slice.Reference()` in code of your own, Marten doesn't know the event: the reference
+  goes in front of a deletion that ends the page, and otherwise last.
 * **A known gap:** a document that collects many others, such as a daily total, can count a deletion whose creation it
   never saw. Count the events themselves if the number has to be exact.
 
