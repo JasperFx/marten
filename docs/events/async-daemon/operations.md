@@ -185,14 +185,14 @@ host flags such as `--environment`.
 | --- | --- | --- |
 | `-p`, `--projection <name>` | all but `list` | Only this projection. `floor` and `parked` need it to change anything. Not with `definitions --write` or `--check`, because a lock file holds every projection. |
 | `-s`, `--store <store>` | all but `list` | Only the event store whose subject uri matches, or whose uri scheme matches a bare name. Ignored when there's only one store. Not with `definitions --write` or `--check`. |
-| `-d`, `--database <identifier>` | all but `list` | Only this database of a store with several. Ignored with only one database. With `definitions`, only for `--accept`. |
+| `-d`, `--database <identifier>` | all but `list` | Only this database of a store with several. Ignored with only one database. With `definitions`, only for `--accept` and `--keep-report`. |
 | `-t`, `--tenant <tenant>` | all but `list`, `definitions` | Only the database that holds this tenant, all of it. For `floor` and `parked`, also that tenant's own floor or parked identities. |
 | `--shard-timeout <time>` | `rebuild` | How long each shard's rebuild may take, such as `10m` or `90s`. The default is 5 minutes. |
 | `-a`, `--advance` | `run`, `rebuild` | First advance the high water mark of every selected database to the latest committed event sequence. Any gap below it is skipped for good. |
 | `--max-concurrent <n>` | `rebuild` | The most projections rebuilt at once within one database. The default is `MaxConcurrentRebuildsPerDatabase`. |
 | `--show`, `--pin-current`, `--set <n>`, `--clear` | `floor` | See [the floor action](#the-floor-action) below. |
 | `--replay`, `--discard`, `--identity <id>`, `--all`, `--oldest <n>`, `--wait <seconds>` | `parked` | See the [parked command line](https://shared-libs.jasperfx.net/events/parked-identities#command-line). |
-| `--write <file>`, `--check <file>`, `--fail-on <answer>`, `--accept <projection>` | `definitions` | See [the definitions action](#the-definitions-action) below. |
+| `--write <file>`, `--check <file>`, `--fail-on <answer>`, `--accept <projection>`, `--keep-report`, `--against <file>`, `--json <file>` | `definitions` | See [the definitions action](#the-definitions-action) below. |
 | `--yes` | `floor`, `parked`, `definitions --accept` | Don't ask for confirmation before changing anything. |
 
 `--advance` is the command line form of `AdvanceHighWaterMarkToLatestAsync()`, with the same warning as in
@@ -255,6 +255,9 @@ dotnet run -- projections definitions --check projections.lock.json
 * `--accept <projection>` is the one that writes to a database, for a store that uses `TrackDefinitions()`. It takes the
   definition a projection has now as the one its documents were built under, asks for confirmation unless you pass `--yes`,
   and applies to every database unless you name one with `--database`.
+* `--keep-report` reports
+  [which members of a composite could keep their documents](/events/projections/definitions#which-members-of-a-composite-could-keep-their-documents)
+  under a new version. It is only a report: Marten 10.8 still rebuilds every member.
 * `projections fingerprint`, the earlier name of this action, does the same.
 
 [Tracking Projection Definitions](/events/projections/definitions) explains the definitions, the answers and what they

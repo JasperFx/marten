@@ -542,7 +542,9 @@ composite batch, so any entity the upstream just produced is reachable by id reg
 * You can apply versions to the composite projection itself, and that will overwrite the version of each child projection within the composite
 * You can use as many stages as you wish, but we're not sure why you would need to use more than 2 or 3
 * Side effects will work with composite projections, but they will be executed after the entire batch of changes are made for all constituent projections
-* If you rebuild a composite projection, you will have to rebuild all constituent projections
+* If you rebuild a composite projection, you will have to rebuild all constituent projections. From Marten 10.8, you can
+  [see which members could keep their documents](/events/projections/definitions#which-members-of-a-composite-could-keep-their-documents)
+  under a new version. It is only a report so far, and nothing is kept
 * A composite projection rebuild that fails throws the failing shard's exception, and throws `OperationCanceledException`
   when it runs out of time between pages, rather than returning with the projection paused
 * A composite projection has no single identity to [park](/events/async-daemon/errors#parking-a-failing-identity),

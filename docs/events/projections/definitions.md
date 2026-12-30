@@ -95,7 +95,7 @@ public static void projections_match_the_lock_file(IHost host)
     host.Services.AssertProjectionDefinitionsMatch("projections.lock.json");
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L40-L51' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_projection_definitions_lock_file_test' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L41-L52' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_projection_definitions_lock_file_test' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The check has no database, so for added event types it cannot say whether the store holds events of those types.
@@ -122,7 +122,7 @@ services.AddMarten(opts =>
     opts.Projections.TrackDefinitions(ProjectionDefinitionTracking.Warn);
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L22-L37' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_track_projection_definitions' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L23-L38' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_track_projection_definitions' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 With tracking on, the event store schema has one more table, `mt_projection_definitions`. It holds one row per
@@ -218,7 +218,7 @@ await store.Advanced.AcceptProjectionDefinitionAsync("DefTrip", token);
 // Or in the database of one tenant
 await store.Advanced.AcceptProjectionDefinitionAsync("DefTrip", "tenant3", token);
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L55-L63' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_accept_projection_definition' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L56-L64' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_accept_projection_definition' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 From the command line:
@@ -254,8 +254,87 @@ foreach (var definition in definitions.Where(x => x.IsMixed))
     Console.WriteLine(change.Describe());
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L68-L82' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fetch_projection_definitions' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L69-L83' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fetch_projection_definitions' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+## Which members of a composite could keep their documents
+
+A new version of a [composite projection](/events/projections/composite) rebuilds every member, also the ones that did
+not change. Marten can report which members could keep the documents they have, and the reason for each one that could
+not. You can read it before you deploy the new version:
+
+```bash
+# Compare this build with the lock file of the version that is deployed. No database is opened
+dotnet run -- projections definitions --keep-report --against projections.lock.json
+
+# Compare this build with what each database has recorded, for a store that tracks definitions
+dotnet run -- projections definitions --keep-report
+
+# Also write the report to a file
+dotnet run -- projections definitions --keep-report --json report.json
+```
+
+::: warning
+It is only a report. Marten 10.8 keeps nothing: a new version of a composite still rebuilds every member.
+:::
+
+From code:
+
+<!-- snippet: sample_composite_keep_reports -->
+<a id='snippet-sample_composite_keep_reports'></a>
+```cs
+// Compared with a lock file. No database is opened
+var recorded = ProjectionDefinitionLock.ReadFrom("projections.lock.json");
+var reports = store.Advanced.CompositeKeepReports(recorded.Entries.Select(x => x.Definition));
+
+// Or with what every database has recorded, for a store that tracks definitions
+reports = await store.Advanced.FetchCompositeKeepReportsAsync(token);
+
+foreach (var report in reports)
+{
+    Console.WriteLine($"{report.Name}: {report.CouldKeep} of {report.Members.Count} could keep their documents");
+
+    foreach (var member in report.Members.Where(x => !x.CouldKeep))
+    {
+        Console.WriteLine($"{member.Name}: {string.Join("; ", member.Reasons.Select(x => x.Text))}");
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L88-L107' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_composite_keep_reports' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Two rules decide most of it:
+
+- **Members that read each other's documents are kept together or not at all**, in both directions and whatever their
+  stages. A member can read what a later stage writes.
+- **Most reads can't be seen.** A member that overrides `EnrichEventsAsync()`, or is given a session in any other way,
+  could load any document. As long as one such member doesn't say what it reads, a change to any member means that none
+  of them could keep its documents. The report names the members that say nothing.
+
+So say what your members read, on their options:
+
+```cs
+// It loads documents that another member writes
+projection.Options.ReadsDocumentsOf<Customer>();
+
+// Whatever it loads, no member of this composite writes it
+projection.Options.ReadsNoOtherMember();
+```
+
+Adding these changes no document, and needs no new version and no rebuild. Marten does not check that they are true.
+
+A member can also be ruled out by itself: an event projection, a flat table projection, a projection that implements
+`IProjection` directly, one registered with `AddProjectionWithServices()`, and one whose documents are in the tables of
+an EF Core `DbContext`.
+
+The report does not look at the progress of a database or at its tables, and it is as blind as the definitions are. See
+[the limits](#limits).
+
+With `TrackDefinitions()`, the report from the databases reads `mt_projection_definitions` and changes nothing. It does
+not create or migrate the table either, so you can run it against a database that the deployed version is using.
+
+The [JasperFx documentation](https://shared-libs.jasperfx.net/events/projection-definitions) has an example of the
+output and every reason.
 
 ## Multi-tenancy
 
@@ -305,7 +384,9 @@ meantime are written under the old definition, which is why the state stays mixe
   changed components before acting on it.
 - **Backfill a member is advice.** Marten cannot backfill a member without a version bump yet.
 - **A composite projection** has one version for all of its members, so the answer is the one of the member that
-  needs the most.
+  needs the most. The members are compared one by one, also after
+  a new version, and the [report on its members](#which-members-of-a-composite-could-keep-their-documents)
+  shows which of them could keep their documents.
 - **"The store holds no events of those types"** is cheap only with `opts.Events.EnableEventTypeIndex`.
 - The table is created only for a store that tracks definitions. If the store does not create schema objects
   itself and the table is missing, the store logs one warning per database and compares nothing until the

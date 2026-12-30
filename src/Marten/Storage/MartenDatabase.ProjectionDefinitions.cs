@@ -36,12 +36,25 @@ public partial class MartenDatabase
     public async Task<IReadOnlyList<ProjectionDefinitionState>> FetchProjectionDefinitionsAsync(
         CancellationToken token = default)
     {
+        return await fetchProjectionDefinitionsAsync(true, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// marten#5247: the same, without creating or migrating anything. For a report that a build makes before it is
+    /// deployed, on a database that another build is still using.
+    /// </summary>
+    internal Task<IReadOnlyList<ProjectionDefinitionState>> ReadProjectionDefinitionsAsItIsAsync(CancellationToken token)
+        => fetchProjectionDefinitionsAsync(false, token);
+
+    private async Task<IReadOnlyList<ProjectionDefinitionState>> fetchProjectionDefinitionsAsync(bool migrate,
+        CancellationToken token)
+    {
         if (Options.Projections.DefinitionTracking == null) return [];
 
         IReadOnlyList<StoredDefinitionRow> rows;
         try
         {
-            rows = await readDefinitionsAsync(null, null, token).ConfigureAwait(false);
+            rows = await readDefinitionsAsync(null, null, token, migrate).ConfigureAwait(false);
         }
         catch (ProjectionDefinitionStorageMissingException)
         {
@@ -71,9 +84,9 @@ public partial class MartenDatabase
         => readDefinitionsAsync(name, null, token);
 
     private async Task<IReadOnlyList<StoredDefinitionRow>> readDefinitionsAsync(string? name, uint? version,
-        CancellationToken token)
+        CancellationToken token, bool migrate = true)
     {
-        await EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
+        if (migrate) await EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
 
         var rows = new List<StoredDefinitionRow>();
 

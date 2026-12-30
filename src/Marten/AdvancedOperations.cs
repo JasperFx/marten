@@ -10,6 +10,7 @@ using JasperFx.Events;
 using JasperFx.Events.Aggregation;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
+using JasperFx.Events.Projections.Definitions;
 using JasperFx.Events.Protected;
 using JasperFx.MultiTenancy;
 using Marten.Events;
@@ -1394,4 +1395,37 @@ public class AdvancedOperations
         ArgumentException.ThrowIfNullOrEmpty(tenantIdOrDatabaseIdentifier);
         return _store.AcceptProjectionDefinitionAsync(projectionName, tenantIdOrDatabaseIdentifier, token);
     }
+
+    /// <summary>
+    ///     marten#5247: for every composite projection, which of its members could keep their documents under a new
+    ///     version of it, and why the others couldn't. Compares this build with what every database of this store has
+    ///     recorded for the version before. <b>Only a report:</b> a new version of a composite still rebuilds every
+    ///     member. It reads the recorded definitions and changes nothing, so it can run before the build is deployed.
+    /// </summary>
+    /// <remarks><c>projections definitions --keep-report</c> does the same from the command line.</remarks>
+    /// <exception cref="NotSupportedException">The store does not track projection definitions</exception>
+    public Task<IReadOnlyList<CompositeKeepReport>> FetchCompositeKeepReportsAsync(CancellationToken token)
+        => ((IEventStore)_store).CompositeKeepReportsAsync(null, token);
+
+    /// <summary>
+    ///     marten#5247: the same reports, compared with what one database has recorded.
+    /// </summary>
+    /// <param name="tenantIdOrDatabaseIdentifier">A tenant id, or the identifier of a database</param>
+    /// <param name="token"></param>
+    /// <exception cref="NotSupportedException">The store does not track projection definitions</exception>
+    public Task<IReadOnlyList<CompositeKeepReport>> FetchCompositeKeepReportsAsync(string tenantIdOrDatabaseIdentifier,
+        CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(tenantIdOrDatabaseIdentifier);
+        return ((IEventStore)_store).CompositeKeepReportsAsync(tenantIdOrDatabaseIdentifier, token);
+    }
+
+    /// <summary>
+    ///     marten#5247: the same reports, compared with definitions from a lock file. No database is opened.
+    /// </summary>
+    /// <param name="earlier">
+    ///     The definitions of the version before, such as the entries of a <see cref="ProjectionDefinitionLock" />
+    /// </param>
+    public IReadOnlyList<CompositeKeepReport> CompositeKeepReports(IEnumerable<ProjectionDefinition> earlier)
+        => ((IEventStore)_store).CompositeKeepReports(earlier);
 }
