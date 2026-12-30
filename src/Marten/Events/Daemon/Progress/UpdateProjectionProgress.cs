@@ -2,12 +2,15 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
+using JasperFx.Core.Exceptions;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using Marten.Events.Daemon.Internals;
+using Marten.Events.Daemon.Switchover;
 using Marten.Exceptions;
 using Marten.Internal;
 using Marten.Internal.Operations;
@@ -18,14 +21,16 @@ using Weasel.Postgresql;
 namespace Marten.Events.Daemon.Progress;
 
 internal class UpdateProjectionProgress: IStorageOperation, AssertsOnCallback, NoDataReturnedCall,
-    IAssertsRecordsAffected
+    IAssertsRecordsAffected, IExceptionTransform
 {
     private readonly EventGraph _events;
+    private readonly long _generation;
 
-    public UpdateProjectionProgress(EventGraph events, EventRange range)
+    public UpdateProjectionProgress(EventGraph events, EventRange range, long generation = 0)
     {
         Range = range;
         _events = events;
+        _generation = generation;
     }
 
     public EventRange Range { get; }
@@ -40,6 +45,9 @@ internal class UpdateProjectionProgress: IStorageOperation, AssertsOnCallback, N
         // shard actually moved. Previously only last_seq_id was set, so daemon shard rows froze
         // last_updated at insert time and it looked exactly like a stalled projection. Matches
         // HighWaterDetector / mt_mark_event_progression, which already use transaction_timestamp().
+        // marten#6519: which generation of the projection's table this batch was made for. ProgressionGuard compares it
+        ProgressionGuard.NameGeneration(builder, _events, Range.ShardName, _generation);
+
         var parameters =
             builder.AppendWithParameters(
                 $"update {_events.ProgressionTable} set last_seq_id = ?, last_updated = transaction_timestamp() where name = ? and last_seq_id = ?");
@@ -90,6 +98,9 @@ internal class UpdateProjectionProgress: IStorageOperation, AssertsOnCallback, N
         return new ProgressionProgressOutOfOrderException(Range.ShardName.Identity, Range.SequenceFloor,
             Range.SequenceCeiling);
     }
+
+    public bool TryTransform(Exception original, [NotNullWhen(true)] out Exception? transformed)
+        => ProgressionGuard.TryTransform(original, Range, out transformed);
 
     public OperationRole Role()
     {

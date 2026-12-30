@@ -21,6 +21,7 @@ using Marten.Events.Archiving;
 using Marten.Events.Daemon;
 using Marten.Events.Daemon.Internals;
 using Marten.Events.Daemon.Progress;
+using Marten.Events.Daemon.Switchover;
 using Marten.Events.Projections;
 using Marten.Events.Projections.Flattened;
 using Marten.Events.Schema;
@@ -262,6 +263,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         foreach (var name in names)
         {
+            queueNameAnyone(session);
+
             if (sequenceFloor.Value == 0)
             {
                 session.QueueSqlCommand($"delete from {Options.EventGraph.ProgressionTable} where name = ?",
@@ -327,6 +330,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         if (sequenceFloor > 0)
         {
+            queueNameAnyone(session);
             session.QueueSqlCommand(
                 // #4981: keep last_updated in step with the rewound progress on the update branch
                 $"insert into {Options.EventGraph.ProgressionTable} (name, last_seq_id) values (?, ?) on conflict (name) do update set last_seq_id = ?, last_updated = transaction_timestamp()",
@@ -407,6 +411,12 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         if (Options.Events.UseTenantPartitionedEvents) return;
 
         session.QueueOperation(new DeleteProgressOfEveryShardCount(Events, source.Name, source.Version));
+    }
+
+    // marten#6519: a rewind moves the position of a projection whatever was switched, see ProgressionGuard
+    private void queueNameAnyone(IDocumentSession session)
+    {
+        if (Options.Projections.EnableSwitchover) session.QueueSqlCommand(ProgressionGuard.NameAnyone());
     }
 
     // marten#6005: see FenceUnslicedShard

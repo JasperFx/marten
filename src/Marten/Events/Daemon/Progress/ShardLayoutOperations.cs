@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
+using Marten.Events.Daemon.Switchover;
 using Marten.Internal;
 using Marten.Internal.Operations;
 using Marten.Services;
@@ -33,12 +34,15 @@ internal class FenceUnslicedShard: IStorageOperation, NoDataReturnedCall
     private readonly EventGraph _events;
     private readonly ShardName _range;
     private readonly long _fence;
+    private readonly long? _generation;
 
-    public FenceUnslicedShard(EventGraph events, ShardName range, long fence = ShardLayout.Fence)
+    // marten#6519: generation is what a shard's batch was made for, null for a rewind or the start of a rebuild
+    public FenceUnslicedShard(EventGraph events, ShardName range, long fence = ShardLayout.Fence, long? generation = null)
     {
         _events = events;
         _range = range;
         _fence = fence;
+        _generation = generation;
     }
 
     /// <summary>Is this a shard with a range of the streams, whose first position comes with a fence?</summary>
@@ -46,8 +50,18 @@ internal class FenceUnslicedShard: IStorageOperation, NoDataReturnedCall
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
+        var fenced = ShardName.Compose(_range.Name, version: _range.Version);
+        if (_generation is { } generation)
+        {
+            ProgressionGuard.NameGeneration(builder, _events, fenced, generation);
+        }
+        else
+        {
+            ProgressionGuard.NameAnyone(builder, _events);
+        }
+
         builder.Append($"insert into {_events.ProgressionTable} as p (name, last_seq_id) values (");
-        builder.AppendParameter(ShardName.Compose(_range.Name, version: _range.Version).Identity, NpgsqlDbType.Varchar);
+        builder.AppendParameter(fenced.Identity, NpgsqlDbType.Varchar);
         builder.Append($", {_fence}) on conflict (name) do update set last_seq_id = excluded.last_seq_id, last_updated = transaction_timestamp() where p.last_seq_id = 0");
     }
 
@@ -138,6 +152,7 @@ internal class DeleteProgressOfEveryShardCount: IStorageOperation, NoDataReturne
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
+        ProgressionGuard.NameAnyone(builder, _events);
         builder.Append($"delete from {_events.ProgressionTable} where ");
         LayoutSql.WhereRowsOf(builder, _projectionName, _version, $"{ShardName.All}|{LayoutSql.Range}");
     }
@@ -170,6 +185,7 @@ internal class FenceFormerRanges: IStorageOperation, NoDataReturnedCall
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
+        ProgressionGuard.NameAnyone(builder, _events);
         builder.Append($"update {_events.ProgressionTable} set last_seq_id = {ShardLayout.RebuildFence}, last_updated = transaction_timestamp() where ");
         LayoutSql.WhereRowsOf(builder, _projectionName, _version, LayoutSql.Range);
     }
@@ -199,6 +215,7 @@ internal class FinishShardLayoutRebuild: IStorageOperation, NoDataReturnedCall
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
+        ProgressionGuard.NameAnyone(builder, _events);
         if (FenceUnslicedShard.IsNeededFor(_shard))
         {
             builder.Append($"update {_events.ProgressionTable} set last_seq_id = {ShardLayout.Fence}, last_updated = transaction_timestamp() where last_seq_id = {ShardLayout.RebuildFence} and name = ");

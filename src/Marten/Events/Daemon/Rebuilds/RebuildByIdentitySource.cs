@@ -14,6 +14,7 @@ using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using Marten.Events.Archiving;
 using Marten.Events.Daemon.Internals;
+using Marten.Events.Daemon.Switchover;
 using Marten.Exceptions;
 using Marten.Internal.Sessions;
 using Marten.Linq.Selectors;
@@ -330,6 +331,12 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
 
             // The teardown removed the shard's progression. A row at 0 can still be there: it is where a shard that
             // failed before its first commit keeps the failure (marten#6127), and it holds no progress.
+            if (_events.Options.Projections.EnableSwitchover)
+            {
+                await using var guard = new NpgsqlCommand(ProgressionGuard.SelectAnyone(), conn, tx);
+                await guard.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+
             await using (var clear = new NpgsqlCommand(
                              $"delete from {_events.ProgressionTable} where name = :name and last_seq_id = 0", conn, tx))
             {

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using JasperFx.Core;
 using JasperFx.Events;
 using Marten.Events;
+using Marten.Events.Daemon.Switchover;
 using Marten.Events.Operations;
 using Marten.Events.Schema;
 using Marten.Exceptions;
@@ -208,7 +209,7 @@ WHERE table_name = '{StreamIdentityEnforcementTable.TableName}' AND table_schema
 THEN TRUNCATE TABLE {Options.Events.DatabaseSchemaName}.{StreamIdentityEnforcementTable.TableName}; END IF;
 IF EXISTS(SELECT * FROM information_schema.tables
 WHERE table_name = 'mt_event_progression' AND table_schema = '{Options.Events.DatabaseSchemaName}')
-THEN delete from {Options.Events.DatabaseSchemaName}.mt_event_progression; END IF;
+THEN {(Options.Projections.EnableSwitchover ? $"perform set_config('{ProgressionGuard.Setting}', '{ProgressionGuard.Anyone}', true); " : string.Empty)}delete from {Options.Events.DatabaseSchemaName}.mt_event_progression; END IF;
 IF EXISTS(SELECT * FROM information_schema.tables
 WHERE table_name = '{EventProgressionSkippingTable.Name}' AND table_schema = '{Options.Events.DatabaseSchemaName}')
 THEN delete from {Options.Events.DatabaseSchemaName}.{EventProgressionSkippingTable.Name}; END IF;

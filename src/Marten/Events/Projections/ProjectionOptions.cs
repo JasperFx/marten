@@ -12,6 +12,7 @@ using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Subscriptions;
 using Marten.Events.Aggregation;
+using Marten.Events.Daemon.Switchover;
 using Marten.Events.Fetching;
 using Marten.Internal.OpenTelemetry;
 using Marten.Schema;
@@ -208,6 +209,28 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     {
         DefinitionTracking = mode;
     }
+
+    /// <summary>
+    ///     marten#6519: allow a projection's documents to be rebuilt in a second table while the live one stays in use,
+    ///     and the new table to take the live one's place in one short transaction. Default is false.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///     Turning it on adds three small tables to the event store schema, and a trigger to
+    ///     <c>mt_event_progression</c>. The trigger changes nothing until the first switch. After it, a process that
+    ///     doesn't know of the switch can no longer write the progress of that projection.
+    ///     </para>
+    ///     <para>
+    ///     So every process that runs projections of this store needs this setting, and Marten 10.8 or later. Turning it
+    ///     off again after a switch stops the projection in that process.
+    ///     </para>
+    /// </remarks>
+    public bool EnableSwitchover { get; set; }
+
+    /// <summary>
+    ///     marten#6519: the limits of a switch, used when <see cref="EnableSwitchover" /> is on.
+    /// </summary>
+    public SwitchoverOptions Switchover { get; } = new();
 
     private readonly List<long> _ignoredGapDetectionLockKeys = new();
 

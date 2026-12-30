@@ -8,6 +8,7 @@ using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Tags;
 using Marten.Events.Archiving;
+using Marten.Events.Daemon.Switchover;
 using Marten.Events.Projections;
 using Marten.Events.Schema;
 using Marten.Storage;
@@ -160,6 +161,17 @@ public partial class EventGraph: IFeatureSchema
         if (Options.Projections.DefinitionTracking != null)
         {
             yield return new ProjectionDefinitionsTable(this);
+        }
+
+        // marten#6519: the switchover of a projection to another copy of its table. Only for a store that turns it on,
+        // like the definitions above. The guard is a trigger on the progression table and reads the generations, so
+        // both tables come first
+        if (Options.Projections.EnableSwitchover)
+        {
+            yield return new ProjectionGenerationsTable(this);
+            yield return new ProjectionCopiesTable(this);
+            yield return new ProjectionCopyShardsTable(this);
+            yield return new ProgressionGuard(DatabaseSchemaName);
         }
 
         // marten#6003: one slice index per multi-stream projection version that opts in with UseSliceIndex()
