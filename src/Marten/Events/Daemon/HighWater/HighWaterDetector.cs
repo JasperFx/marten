@@ -1244,9 +1244,11 @@ update {graph.DatabaseSchemaName}.{EventProgressionSkippingTable.Name}
             // #6185: and only the rows ABOVE the highest assigned sequence. The correction pulls a mark back that
             // claims events which were never assigned; a shard that is behind that sequence has events left to
             // process, and moving it forward would skip them.
+            //
+            // #6005: and not the fence of a projection in slice ranges, which is no position either
             await using var cmd =
                 new NpgsqlCommand(
-                        $"update {_graph.DatabaseSchemaName}.mt_event_progression set last_seq_id = :seq, last_updated = transaction_timestamp() where name <> :fence and name <> :stuck and last_seq_id > :seq")
+                        $"update {_graph.DatabaseSchemaName}.mt_event_progression set last_seq_id = :seq, last_updated = transaction_timestamp() where name <> :fence and name <> :stuck and last_seq_id > :seq and last_seq_id < {ShardLayout.RebuildFence}")
                     .With("seq", statistics.HighestSequence)
                     .With("fence", HighWaterAllocationFence.ProgressionName)
                     .With("stuck", HighWaterStuckGap.ProgressionName);

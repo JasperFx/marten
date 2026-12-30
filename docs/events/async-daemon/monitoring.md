@@ -110,7 +110,8 @@ builder.Services.AddOpenTelemetry()
 
 *And* you are running the async daemon in your system, you should see these spans for each running projection or
 subscription shard, named `marten.{name}.{shard key}.page.*`, where the name is the projection or subscription name
-in lower case, without its version, and the shard key is almost always `all`:
+in lower case, without its version. The shard key is `all`, or a range such as `0000-0255` for a projection that runs in
+[several shards](/events/projections/shards):
 
 * `marten.{name}.{shard key}.page.execution` -- the execution of a page of events through the projection or
   subscription, tagged with `page.size`, `event.floor`, `event.ceiling` and `database.uri`

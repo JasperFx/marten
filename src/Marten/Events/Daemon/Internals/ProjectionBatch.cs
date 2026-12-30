@@ -42,6 +42,15 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
 
         if (range.SequenceFloor == 0)
         {
+            // marten#6005: the first position of a shard with a range of the streams
+            if (FenceUnslicedShard.IsNeededFor(range.ShardName))
+            {
+                var events = ((IMartenSession)_session).Options.EventGraph;
+                await _batch.Queue.PostAsync(new FenceUnslicedShard(events, range.ShardName)).ConfigureAwait(false);
+                await _batch.Queue.PostAsync(new AssertShardLayout(events, range.ShardName,
+                    _mode == ShardExecutionMode.Rebuild)).ConfigureAwait(false);
+            }
+
             await _batch.Queue.PostAsync(new InsertProjectionProgress(((IMartenSession)_session).Options.EventGraph, range)).ConfigureAwait(false);
         }
         else

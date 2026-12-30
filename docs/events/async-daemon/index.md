@@ -205,6 +205,9 @@ database's projections and fewer connections). Whichever node grabs a lock first
 races for every lock, the first node to start up usually ends up with all of it, and the others sit idle until it
 goes away. That is failover, not load distribution.
 
+A single projection can be split into [several shards](/events/projections/shards), each with a part of the streams and a
+lock of its own.
+
 ### Distributing Work with Wolverine
 
 If you run more than one node, use Wolverine-managed distribution instead of HotCold:

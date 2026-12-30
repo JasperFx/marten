@@ -203,6 +203,7 @@ and its events are replayed from the start. To make a rebuild cheaper:
 
 - [Rebuild by identity](/events/projections/rebuilding-by-identity) where the projection allows it.
 - [Cap rebuild concurrency](#capping-rebuild-concurrency) so a rebuild doesn't starve the rest of the daemon.
+- Run a projection by stream in [several shards](/events/projections/shards), which a rebuild replays at the same time.
 - Turn on [bulk copy rebuild writes](#bulk-copy-rebuild-writes) for event-to-document projections.
 - Use [projection versioning](#blue-green-deployments-with-projection-versioning) to build a new version beside the old
   one, so nothing waits for the rebuild.

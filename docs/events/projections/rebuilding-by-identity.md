@@ -88,6 +88,8 @@ A projection is rebuilt by identity when all of this is true:
 - It starts at the first event, without `SubscribeFromSequence()` or a similar setting.
 - It is registered directly, not resolved from your application's container for each batch.
 - It runs asynchronously. An inline projection is rebuilt by sequence.
+- It runs in one shard. A projection with a [shard count](/events/projections/shards) is rebuilt by sequence, with all
+  of its shards at the same time.
 
 Any other projection is rebuilt by sequence, even when you asked for `ByIdentity`. The daemon logs why, and publishes
 the reason on `ShardState.RebuildStrategy`. These multi stream projections always fall back:

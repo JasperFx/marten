@@ -109,5 +109,8 @@ internal class ProjectionProgressStatement: Statement
             HighWaterAllocationFence.ProgressionName, HighWaterStuckGap.ProgressionName
         });
         builder.Append(")");
+
+        // marten#6005: and neither are the fences that keep a projection in slice ranges from running as one shard
+        builder.Append($" and (last_seq_id is null or last_seq_id < {ShardLayout.RebuildFence})");
     }
 }

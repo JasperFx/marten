@@ -52,6 +52,14 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
     }
 
     /// <summary>
+    ///     marten#6005: a projection can have an <see cref="AsyncOptions.ShardCount" />, except in a store with
+    ///     per-tenant partitioned events. There every tenant has a shard of its own, and the shards would multiply.
+    /// </summary>
+    protected override string? ShardCountRefusal => _options.Events.UseTenantPartitionedEvents
+        ? $"the store has per-tenant partitioned events (Events.{nameof(IEventStoreOptions.UseTenantPartitionedEvents)}), where every tenant already has a shard of its own"
+        : null;
+
+    /// <summary>
     ///     Any custom or extended <see cref="IFetchPlanner" /> strategies for customizing
     ///     <c>FetchForWriting()</c> / <c>FetchLatest()</c> behavior.
     /// </summary>
