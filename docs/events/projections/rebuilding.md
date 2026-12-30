@@ -226,6 +226,8 @@ versioning to run old and new projection versions in parallel:
    The green nodes build the new projection version while blue nodes continue serving traffic
 4. **Switch traffic** to the green nodes once the new projection has caught up
 
+The versions don't share their progress or their [parked identities](/events/async-daemon/errors#parking-a-failing-identity). Rebuilding the new version leaves what the old one has parked alone.
+
 The `FetchForWriting()` API handles this transparently -- it provides strong consistency
 regardless of the underlying projection lifecycle, so command handlers work correctly during
 the transition period without code changes.
