@@ -81,6 +81,12 @@ public async Task set_an_immediate_property_by_id()
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L42-L62' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_patching_set_an_immediate_property_by_id' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+::: tip
+A patch does not apply a JSON converter that is declared on the member itself, such as `[JsonConverter(typeof(MyConverter))]`
+on a property. The stored value is then different from the one that storing the whole document writes. To change such a
+member, load the document, change it, and store it.
+:::
+
 ### Set a new Property/Field
 
 To initialize a new property on existing documents:
