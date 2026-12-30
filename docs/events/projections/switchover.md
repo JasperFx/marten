@@ -14,6 +14,10 @@ It works like this:
    long as a rebuild.
 2. **Following.** The copy has caught up and stays a little behind the live tables. It can stay like this for days, while
    you compare the two. Every event is processed twice until you switch or give up.
+
+   The copy only catches up while the async daemon has time to spare. When the live tables themselves fall behind the events
+   that are appended, the copy stays behind too, and it is ready when there is less traffic.
+
 3. **The switch.** The live shards of the projection pause, the copy catches up to exactly the same event, and the tables
    change places. Then the live shards go on, now with the new tables. Your application goes on reading and writing. For a
    few milliseconds its statements on these tables wait.

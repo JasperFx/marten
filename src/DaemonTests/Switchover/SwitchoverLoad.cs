@@ -71,6 +71,55 @@ public partial class HaulDriverProjection: MultiStreamProjection<HaulDriver, str
     }
 }
 
+/// <summary>The same count for a composite with many members. T only makes each of them a document type of its own.</summary>
+public class HaulPart<T>
+{
+    public Guid Id { get; set; }
+    public string Code { get; set; } = "";
+    public long Count { get; set; }
+    public long Sum { get; set; }
+}
+
+public class HaulPartProjection<T>: SingleStreamProjection<HaulPart<T>, Guid>
+{
+    public HaulPartProjection(int number)
+    {
+        Name = "HaulPart" + number;
+        IncludeType<HaulStarted>();
+        IncludeType<HaulMoved>();
+    }
+
+    public override HaulPart<T>? Evolve(HaulPart<T>? snapshot, Guid id, IEvent e)
+    {
+        snapshot ??= new HaulPart<T> { Id = id, Code = HaulProjection.Code };
+        if (e.Data is not HaulMoved) return snapshot;
+
+        snapshot.Count++;
+        snapshot.Sum += e.Sequence;
+        return snapshot;
+    }
+}
+
+public static class HaulParts
+{
+    private static readonly Action<StoreOptions, CompositeProjection, int, int>[] _all =
+    [
+        add<byte>, add<sbyte>, add<short>, add<ushort>, add<int>, add<uint>, add<long>, add<ulong>, add<float>, add<double>,
+        add<decimal>, add<char>, add<bool>, add<Guid>, add<DateTime>, add<DateTimeOffset>, add<DateOnly>, add<TimeOnly>, add<TimeSpan>, add<string>
+    ];
+
+    public static void AddTo(StoreOptions opts, CompositeProjection composite, int count, int stages)
+    {
+        for (var i = 0; i < count; i++) _all[i](opts, composite, i + 1, 1 + i % stages);
+    }
+
+    private static void add<T>(StoreOptions opts, CompositeProjection composite, int number, int stage)
+    {
+        opts.Schema.For<HaulPart<T>>().DocumentAlias("haulpart" + number);
+        composite.Add(new HaulPartProjection<T>(number), stage);
+    }
+}
+
 public enum LoadTenancy
 {
     Single,
@@ -91,10 +140,19 @@ public sealed record SwitchoverNode(string Schema, bool Composite, LoadTenancy T
     /// <summary>Of the single stream projection when it isn't in a composite.</summary>
     public int Shards { get; init; } = 2;
 
+    /// <summary>More members of the composite, each with a table of its own.</summary>
+    public int Parts { get; init; }
+
+    /// <summary>The stages that these members are spread over.</summary>
+    public int Stages { get; init; } = 1;
+
+    public int TenantCount { get; init; } = 3;
+
     public Action<StoreOptions>? Configure { get; init; }
 
     public string Projection => Composite ? "HaulComposite" : "Hauls";
-    public string[] Tenants => Tenancy == LoadTenancy.Single ? [StorageConstants.DefaultTenantId] : ["red", "blue", "green"];
+    public string[] Tenants => Tenancy == LoadTenancy.Single ? [StorageConstants.DefaultTenantId]
+        : [.. new[] { "red", "blue", "green" }.Concat(Enumerable.Range(4, 1000).Select(x => "tenant" + x)).Take(TenantCount)];
 
     public DocumentStore BuildStore() => DocumentStore.For(Apply);
 
@@ -115,6 +173,7 @@ public sealed record SwitchoverNode(string Schema, bool Composite, LoadTenancy T
             {
                 x.Add(new HaulProjection());
                 x.Add(new HaulDriverProjection(), 2);
+                HaulParts.AddTo(opts, x, Parts, Stages);
             });
         }
         else
@@ -143,6 +202,23 @@ public sealed record SwitchoverNode(string Schema, bool Composite, LoadTenancy T
         await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
         if (Tenancy != LoadTenancy.Single) await store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, Tenants);
         return store;
+    }
+
+    /// <summary>Appends streams before anything runs. Half of them belong to the first tenant.</summary>
+    public async Task AddStreamsAsync(DocumentStore store, int count, CancellationToken token)
+    {
+        var tenants = Tenants;
+        for (var i = 0; i < tenants.Length; i++)
+        {
+            var left = tenants.Length == 1 ? count : i == 0 ? count / 2 : count / 2 / (tenants.Length - 1);
+            for (; left > 0; left -= 5000)
+            {
+                var streams = Enumerable.Range(0, Math.Min(left, 5000)).Select(x => StreamAction.Start(store.Events, Guid.NewGuid(),
+                    new HaulStarted("earlier"), new HaulMoved("earlier" + x % 100, 1), new HaulMoved("earlier" + x % 100, 1))).ToArray();
+                if (Tenancy == LoadTenancy.Single) await store.BulkInsertEventsAsync(streams, cancellation: token);
+                else await store.BulkInsertEventsAsync(tenants[i], streams, cancellation: token);
+            }
+        }
     }
 
     /// <summary>Waits for the first status that the condition takes.</summary>
@@ -198,8 +274,9 @@ public sealed record SwitchoverNode(string Schema, bool Composite, LoadTenancy T
         while (true)
         {
             var different = (await listAsync(differences("mt_doc_haul", "stream_id::text")))
-                .Concat(onlyOfTheSwitchedProjection && !Composite ? [] : await listAsync(differences("mt_doc_hauldriver", "data ->> 'Driver'"))).ToArray();
-            if (different.Length == 0) return;
+                .Concat(onlyOfTheSwitchedProjection && !Composite ? [] : await listAsync(differences("mt_doc_hauldriver", "data ->> 'Driver'"))).ToList();
+            for (var i = 1; i <= Parts; i++) different.AddRange(await listAsync(differences("mt_doc_haulpart" + i, "stream_id::text")));
+            if (different.Count == 0) return;
             if (clock.Elapsed > timeout) throw new Exception($"These documents are not what the events say: {different.Join("; ")}");
             await Task.Delay(100);
         }
@@ -219,6 +296,15 @@ public sealed record SwitchoverNode(string Schema, bool Composite, LoadTenancy T
         }
     }
 
+    /// <summary>The generation of the live tables, and where the tables are that aren't live.</summary>
+    public async Task<string> PlaceAsync() => (await listAsync(
+        $"select format('generation %s, in shadow %s, in retired %s', (select max(generation) from {Schema}.mt_projection_generations), to_regclass('{Schema}_shadow.mt_doc_haul') is not null, to_regclass('{Schema}_retired.mt_doc_haul') is not null)")).Single();
+
+    /// <summary>Of all tenants together, as the sum of their positions.</summary>
+    public async Task<string> LastEventAsync() => (await listAsync(Tenancy == LoadTenancy.PartitionedEvents
+        ? $"select coalesce(sum(last), 0)::text from (select max(seq_id) as last from {Schema}.mt_events group by tenant_id) x"
+        : $"select coalesce(max(seq_id), 0)::text from {Schema}.mt_events")).Single();
+
     public Task<string[]> CodesAsync() => listAsync($"select distinct data ->> 'Code' from {Schema}.mt_doc_haul order by 1");
 }
 
@@ -227,18 +313,23 @@ public sealed class SwitchoverTraffic
 {
     private readonly SwitchoverNode _node;
     private readonly DocumentStore _store;
+    private readonly int _eventsPerSecond;
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentQueue<(string Tenant, Guid Id)> _known = new();
     private readonly List<Task> _tasks = [];
+    private const int Writers = 4;
     private long _longest;
+    private long _longestAppend;
     private long _events;
     private long _reads;
 
-    public SwitchoverTraffic(SwitchoverNode node, DocumentStore store)
+    /// <param name="eventsPerSecond">About that many, or 0 for as many as possible.</param>
+    public SwitchoverTraffic(SwitchoverNode node, DocumentStore store, int eventsPerSecond = 0)
     {
+        _eventsPerSecond = eventsPerSecond;
         _node = node;
         _store = store;
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < Writers; i++)
         {
             var number = i;
             _tasks.Add(Task.Run(() => appendAsync(number)));
@@ -249,9 +340,22 @@ public sealed class SwitchoverTraffic
 
     public long Events => Interlocked.Read(ref _events);
 
-    public string Describe() => $"{_events} events and {_reads} reads, the longest read took {TimeSpan.FromTicks(Interlocked.Read(ref _longest)).TotalMilliseconds:N0} ms since the last look";
+    public string Describe() => $"{_events} events and {_reads} reads, the longest read took {TimeSpan.FromTicks(Interlocked.Read(ref _longest)).TotalMilliseconds:N0} ms and the longest append {TimeSpan.FromTicks(Interlocked.Read(ref _longestAppend)).TotalMilliseconds:N0} ms since the last look";
 
-    public void ForgetLongest() => Interlocked.Exchange(ref _longest, 0);
+    public void ForgetLongest()
+    {
+        Interlocked.Exchange(ref _longest, 0);
+        Interlocked.Exchange(ref _longestAppend, 0);
+    }
+
+    private static void remember(ref long longest, long started)
+    {
+        var took = Stopwatch.GetElapsedTime(started).Ticks;
+        for (var before = Interlocked.Read(ref longest); took > before; before = Interlocked.Read(ref longest))
+        {
+            Interlocked.CompareExchange(ref longest, took, before);
+        }
+    }
 
     public async Task StopAsync()
     {
@@ -270,6 +374,7 @@ public sealed class SwitchoverTraffic
             var moved = Enumerable.Range(0, count).Select(_ => (object)new HaulMoved("driver" + random.Next(10), 1)).ToArray();
             var isNew = streams.Count < 20 || random.Next(20) == 0;
             var stream = isNew ? (_node.Tenants[random.Next(_node.Tenants.Length)], Guid.NewGuid()) : streams[random.Next(streams.Count)];
+            var started = Stopwatch.GetTimestamp();
             await using (var session = _store.LightweightSession(stream.Item1))
             {
                 if (isNew) session.Events.StartStream(stream.Item2, moved.Prepend(new HaulStarted("driver" + number)).ToArray());
@@ -277,6 +382,7 @@ public sealed class SwitchoverTraffic
                 await session.SaveChangesAsync();
             }
 
+            remember(ref _longestAppend, started);
             if (isNew)
             {
                 streams.Add(stream);
@@ -284,7 +390,7 @@ public sealed class SwitchoverTraffic
             }
 
             Interlocked.Add(ref _events, count);
-            await Task.Delay(1);
+            await Task.Delay(_eventsPerSecond == 0 ? 1 : count * Writers * 1000 / _eventsPerSecond);
         }
     }
 
@@ -308,12 +414,7 @@ public sealed class SwitchoverTraffic
             var count = random.Next(2) == 0
                 ? (await session.LoadAsync<Haul>(id))?.Count ?? -1
                 : (await session.Query<Haul>().Where(x => x.Id == id).ToListAsync()).Select(x => x.Count).DefaultIfEmpty(-1).Single();
-            var took = Stopwatch.GetElapsedTime(started).Ticks;
-            for (var longest = Interlocked.Read(ref _longest); took > longest; longest = Interlocked.Read(ref _longest))
-            {
-                Interlocked.CompareExchange(ref _longest, took, longest);
-            }
-
+            remember(ref _longest, started);
             Interlocked.Increment(ref _reads);
             var before = seen.GetValueOrDefault(id, -1);
             if (count < before) throw new Exception($"Document {id} of {tenant} had {before} events and now has {count}");
