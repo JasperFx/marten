@@ -46,9 +46,12 @@ internal class HighWaterDetector: IHighWaterDetector
     // means a stale tenant waits one fresh threshold before skipping — never that events are lost.
     // #4953: value carries the snapshot xmax observed when the tenant first went stale so the
     // liveness probe can fence to transactions that could have reserved the tenant's gap.
+    // #6528: and the mark it was made at. Another daemon or an operator can move the persisted mark between two
+    // polls of this detector, and the gap above the new mark is a different gap. With the clock and the fence of the
+    // old one it would be stale at once, and the append that is filling it too young for the probe to count.
     private readonly ConcurrentDictionary<string, TenantStaleObservation> _tenantStaleSince = new();
 
-    private sealed record TenantStaleObservation(DateTimeOffset Since, long Xmax);
+    private sealed record TenantStaleObservation(long Mark, DateTimeOffset Since, long Xmax);
 
     // #4953: bookkeeping for the store-global sequence gap the mark is currently stuck under. Records
     // WHEN the detector first saw the mark pinned at this position, plus the snapshot xmax and the
@@ -744,7 +747,7 @@ left join lateral (
         try
         {
             var results = new List<HighWaterStatistics>(tenantIds.Count);
-            var staleTenants = new List<HighWaterStatistics>();
+            var staleTenants = new List<(HighWaterStatistics Statistics, TenantStaleObservation Observation)>();
 
             await using (var cmd = conn.CreateCommand(sql)
                              .With("tenants", tenantIds.ToArray())
@@ -810,11 +813,13 @@ left join lateral (
                         // once the tenant has been stuck past StaleSequenceThreshold, skip the gap
                         // below — the per-tenant mirror of the store-global DetectInSafeZone wait.
                         statistics.CurrentMark = statistics.SafeStartMark = lastSeqId;
-                        var observation = _tenantStaleSince.GetOrAdd(tenantId,
-                            new TenantStaleObservation(timestamp, currentXmax));
+                        var observation = _tenantStaleSince.AddOrUpdate(tenantId,
+                            static (_, sighting) => sighting,
+                            static (_, existing, sighting) => existing.Mark == sighting.Mark ? existing : sighting,
+                            new TenantStaleObservation(lastSeqId, timestamp, currentXmax));
                         if (timestamp.Subtract(observation.Since) > _settings.StaleSequenceThreshold)
                         {
-                            staleTenants.Add(statistics);
+                            staleTenants.Add((statistics, observation));
                         }
                     }
 
@@ -822,9 +827,9 @@ left join lateral (
                 }
             }
 
-            foreach (var statistics in staleTenants)
+            foreach (var (statistics, observation) in staleTenants)
             {
-                await trySkipStaleTenantGapAsync(conn, statistics, token).ConfigureAwait(false);
+                await trySkipStaleTenantGapAsync(conn, statistics, observation, token).ConfigureAwait(false);
             }
 
             return results;
@@ -841,7 +846,7 @@ left join lateral (
     // reachable without crossing ANOTHER gap, so multiple gaps are skipped one threshold at a time —
     // the same iterative cadence as the store-global agent.
     private async Task trySkipStaleTenantGapAsync(NpgsqlConnection conn, HighWaterStatistics statistics,
-        CancellationToken token)
+        TenantStaleObservation observation, CancellationToken token)
     {
         var sql = $@"
 select coalesce(
@@ -870,8 +875,7 @@ select coalesce(
         // #5125: the daemon's own advisory-lock sessions ARE still ruled out. That exclusion is
         // structural rather than fence-derived — those connections exist only to hold the leadership
         // lock and never append — so it holds on this path too, where no fence can ever exist.
-        if (_settings.UseTransactionEvidenceForGapSkipping
-            && _tenantStaleSince.TryGetValue(statistics.TenantId!, out var observation))
+        if (_settings.UseTransactionEvidenceForGapSkipping)
         {
             var age = statistics.Timestamp.Subtract(observation.Since);
             var liveness = await _runner
