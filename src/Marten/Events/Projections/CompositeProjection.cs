@@ -141,6 +141,26 @@ public class CompositeProjection : CompositeProjection<IDocumentOperations, IQue
     }
 
     /// <summary>
+    /// Add a projection to be executed within this composite, and set its async options where it is registered. An option
+    /// that is set here leaves the code of the projection class as it is, which matters to a store that tracks projection
+    /// definitions.
+    /// </summary>
+    /// <param name="configure">Configure the member's async options, for example
+    /// <c>o => o.ReadsDocumentsOf&lt;Customer&gt;()</c>. Settings of the shard, such as the batch size, belong on the
+    /// composite's own options</param>
+    /// <param name="stageNumber">Optionally move the execution of this projection to a later stage. The default is 1</param>
+    /// <typeparam name="T">The projection type to add</typeparam>
+    public void Add<T>(Action<AsyncOptions> configure, int stageNumber = 1)
+        where T : IProjectionSource<IDocumentOperations, IQuerySession>, new()
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        var projection = new T();
+        configure(projection.Options);
+        Add(projection, stageNumber);
+    }
+
+    /// <summary>
     /// Add a projection that requires services from the application's IoC container to this composite.
     /// </summary>
     /// <param name="lifetime">
