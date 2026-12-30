@@ -1,8 +1,12 @@
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Marten.Events.Archiving;
 using Marten.Storage;
 using Marten.Storage.Metadata;
+using Weasel.Core;
 using Weasel.Postgresql;
 using Weasel.Postgresql.Tables;
 using Weasel.Postgresql.Tables.Partitioning;
@@ -15,6 +19,16 @@ internal class EventsTable: Table
 {
     public EventsTable(EventGraph events): this(events, false)
     {
+    }
+
+    public override async Task<ISchemaObjectDelta> CreateDeltaAsync(DbDataReader reader, CancellationToken ct = default)
+    {
+        var delta = await base.CreateDeltaAsync(reader, ct).ConfigureAwait(false);
+
+        // An index without the option is changed in place by HStoreTagIndexFastUpdate, never rebuilt
+        return delta is TableDelta { Actual: { } actual } && HStoreTagIndexFastUpdate.Reconcile(this, actual)
+            ? new TableDelta(this, actual)
+            : delta;
     }
 
     /// <summary>
@@ -79,7 +93,7 @@ internal class EventsTable: Table
         if (events.DcbStorageMode == DcbStorageMode.HStore)
         {
             AddColumn("tags", "hstore").AllowNulls();
-            Indexes.Add(new IndexDefinition(EventGraph.HStoreTagIndexName)
+            var tagIndex = new IndexDefinition(EventGraph.HStoreTagIndexName)
             {
                 Method = IndexMethod.gin,
                 Columns = ["tags"],
@@ -91,7 +105,10 @@ internal class EventsTable: Table
                 // on a partitioned one (weasel#502 + #522) -- PostgreSQL refuses CONCURRENTLY on a
                 // partitioned parent outright. Needs Weasel >= 9.27.0 for the partitioned case.
                 IsConcurrent = events.BuildHStoreTagIndexConcurrently
-            });
+            };
+
+            HStoreTagIndexFastUpdate.TurnOff(tagIndex);
+            Indexes.Add(tagIndex);
         }
 
         if (events.TenancyStyle == TenancyStyle.Conjoined)

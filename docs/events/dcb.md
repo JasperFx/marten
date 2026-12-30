@@ -1128,7 +1128,7 @@ The resulting schema adds one column and one index instead of N per-type tables:
 ```sql
 -- Single column on mt_events; tag-type suffix is the hstore key, value is text
 ALTER TABLE mt_events ADD COLUMN tags hstore;
-CREATE INDEX idx_mt_events_tags ON mt_events USING gin (tags);
+CREATE INDEX idx_mt_events_tags ON mt_events USING gin (tags) WITH (fastupdate = off);
 
 -- Auto-registered as part of schema-create:
 -- CREATE EXTENSION IF NOT EXISTS hstore;
@@ -1199,7 +1199,7 @@ Apply the schema as usual to get the column, then build the index out of band. O
 event table:
 
 ```sql
-CREATE INDEX CONCURRENTLY idx_mt_events_tags ON mt_events USING gin (tags);
+CREATE INDEX CONCURRENTLY idx_mt_events_tags ON mt_events USING gin (tags) WITH (fastupdate = off);
 ```
 
 On a tenant-partitioned one, PostgreSQL's supported sequence is three steps — the parent index is
@@ -1207,10 +1207,10 @@ created invalid and flips to valid once every child is attached:
 
 ```sql
 -- 1. metadata only; the parent index is left invalid
-CREATE INDEX idx_mt_events_tags ON ONLY mt_events USING gin (tags);
+CREATE INDEX idx_mt_events_tags ON ONLY mt_events USING gin (tags) WITH (fastupdate = off);
 
 -- 2. per partition, without blocking writes
-CREATE INDEX CONCURRENTLY idx_mt_events_tags_<partition> ON mt_events_<partition> USING gin (tags);
+CREATE INDEX CONCURRENTLY idx_mt_events_tags_<partition> ON mt_events_<partition> USING gin (tags) WITH (fastupdate = off);
 
 -- 3. per partition; after the last one the parent is valid
 ALTER INDEX idx_mt_events_tags ATTACH PARTITION idx_mt_events_tags_<partition>;
@@ -1220,6 +1220,40 @@ ALTER INDEX idx_mt_events_tags ATTACH PARTITION idx_mt_events_tags_<partition>;
 Tag queries are correct without the index — they just fall back to a sequential scan, which on a large
 event table is slow enough to matter. Build it before you rely on DCB queries in production, not after.
 :::
+
+### Why the tag index has `fastupdate` off <Badge type="tip" text="10.8" /> {#hstore-index-fastupdate}
+
+By default PostgreSQL does not add new entries to a GIN index right away. It collects them in an unsorted pending list of
+up to 4 MB, which every read of the index has to scan from start to end, and moves them into the index during a vacuum or
+when the list is full. That suits a table that is written far more than it is searched. A DCB command searches the tags
+every time it appends, so Marten creates the index with `fastupdate = off` since 10.8.
+
+We measured both on 1.3 million events with two tags each. The runs with the default started with a half full pending list:
+
+| | default | `fastupdate = off` |
+| --- | --- | --- |
+| DCB commands, 1 writer | 101/s | 138/s |
+| DCB commands, 16 writers | 445/s | 1,016/s |
+| appends without a tag query, 1 writer | 668/s | 639/s |
+| appends without a tag query, 16 writers | 5,946/s | 5,925/s |
+| slowest append, 16 writers | 279 ms | 34 ms |
+| bulk import, 500 events per transaction | 39,000 events/s | 32,400 events/s |
+
+An existing index is changed, not rebuilt, the next time the schema is applied. Marten runs an `ALTER INDEX` for the
+setting and `gin_clean_pending_list()` for the entries that are still pending. The `ALTER INDEX` needs an exclusive lock
+on the index, but only for a moment. As with any other schema change, a store on `AutoCreate.None` or
+`AutoCreate.CreateOnly` needs it applied during deployment, with `db-apply` or `db-patch`.
+
+On a partitioned `mt_events`, PostgreSQL does not allow the setting to be changed on the parent index, so Marten changes
+the index of each partition. A partition added to such a store afterwards starts with the PostgreSQL default, until the
+next time the schema is applied. A store created with 10.8 or later is not affected.
+
+If you left the index out with `IgnoreIndex()`, Marten does not touch it. Change it yourself:
+
+```sql
+ALTER INDEX idx_mt_events_tags SET (fastupdate = off);
+SELECT gin_clean_pending_list('idx_mt_events_tags');
+```
 
 ### Choosing a Storage Mode
 
