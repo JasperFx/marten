@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Core;
 using JasperFx.Events.Projections;
@@ -255,6 +257,46 @@ public class switching_a_group_of_tables: SchemaSwapContext
         codes(findings).ShouldBe("lock-timeout");
         findings.Problems.ShouldContain(x => x.Message.Contains("nightly-report") && x.Message.Contains(blocker.ProcessID.ToString()));
         await tx.RollbackAsync();
+        await nothingShouldHaveChangedAsync();
+        shouldHaveSwitched(await switchAsync());
+    }
+
+    // No transaction holds on for long, but there is always one. Whoever comes while an attempt waits is behind it in the
+    // queue, so an attempt has to give up soon, and its successors must not add up to one long pause
+    [Fact]
+    public async Task a_table_that_is_never_free_is_given_up_and_nobody_waits_longer_than_an_attempt()
+    {
+        await buildAsync();
+        using var stop = new CancellationTokenSource();
+        var longest = TimeSpan.Zero;
+        async Task readAsync(int number)
+        {
+            var random = new Random(number);
+            await using var conn = await OpenAsync();
+            while (!stop.IsCancellationRequested)
+            {
+                await using var tx = await conn.BeginTransactionAsync();
+                var clock = Stopwatch.StartNew();
+                (await ScalarAsync<long>(conn, $"select count(*) from {Live}.{ItemTable}", tx)).ShouldBe(1);
+                lock (stop) if (clock.Elapsed > longest) longest = clock.Elapsed;
+                await Task.Delay(random.Next(300, 500));
+                await tx.CommitAsync();
+            }
+        }
+
+        var readers = Enumerable.Range(0, 8).Select(x => Task.Run(() => readAsync(x))).ToArray();
+        await Task.Delay(500.Milliseconds());
+        _options.LockAttempts = 10;
+        var switching = Stopwatch.StartNew();
+        var (outcome, findings, _) = await switchAsync();
+        switching.Stop();
+        await stop.CancelAsync();
+        await Task.WhenAll(readers);
+
+        outcome.ShouldBe(SwitchOutcome.Refused);
+        codes(findings).ShouldBe("lock-timeout");
+        switching.Elapsed.ShouldBeGreaterThan(1.Seconds());
+        longest.ShouldBeLessThan(600.Milliseconds());
         await nothingShouldHaveChangedAsync();
         shouldHaveSwitched(await switchAsync());
     }
