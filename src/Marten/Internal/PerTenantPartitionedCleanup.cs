@@ -229,6 +229,9 @@ internal static class PerTenantPartitionedCleanup
         if (database is MartenDatabase martenDatabase)
         {
             await martenDatabase.DeleteParkedAndSliceIndexRowsForTenantsAsync(tenantIds, token).ConfigureAwait(false);
+
+            // marten#6561: and its rebuilds by identity
+            await martenDatabase.DeleteRebuildPlansForTenantsAsync(tenantIds, token).ConfigureAwait(false);
         }
 
         var progressionRows = await CollectMatchingProgressionRowsAsync(

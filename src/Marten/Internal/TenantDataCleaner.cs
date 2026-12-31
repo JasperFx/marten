@@ -114,6 +114,18 @@ internal class TenantDataCleaner
             await conn.CloseAsync().ConfigureAwait(false);
         }
 
+        // marten#6561: under conjoined tenancy the tenant's parked identities, slice index rows and marks, and rebuild
+        // plans go with its events. Per-tenant partitioning does the same in PerTenantPartitionedCleanup below, and a
+        // database of its own was emptied above.
+        if (_store.Options.Events is { TenancyStyle: TenancyStyle.Conjoined, UseTenantPartitionedEvents: false } &&
+            database is MartenDatabase martenDatabase &&
+            tables.Contains(new DbObjectName(_store.Options.Events.DatabaseSchemaName, "mt_events")))
+        {
+            await martenDatabase.DeleteParkedAndSliceIndexRowsForTenantsAsync([_tenantId], token).ConfigureAwait(false);
+            await martenDatabase.DeleteSliceIndexMarksForTenantsAsync([_tenantId], token).ConfigureAwait(false);
+            await martenDatabase.DeleteRebuildPlansForTenantsAsync([_tenantId], token).ConfigureAwait(false);
+        }
+
         // marten#6519: the tables of a projection's copy, and those that a switch left behind, have the tenant's documents too
         await using (var change = await TenantChange.BeginAsync((PostgresqlDatabase)database, token).ConfigureAwait(false))
         {

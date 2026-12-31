@@ -461,6 +461,75 @@ public partial class MartenDatabase
         }, token).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// marten#6561: a removed tenant's rebuilds by identity go with its events: the plans, their queues and what they
+    /// recorded of each identity. A plan left behind would resume over events that are gone, or, for a re-added
+    /// tenant whose sequence restarted, over events that are not the ones it was planned for.
+    /// </summary>
+    internal async Task DeleteRebuildPlansForTenantsAsync(IReadOnlyCollection<string> tenantIds,
+        CancellationToken token)
+    {
+        if (tenantIds.Count == 0) return;
+
+        var schema = Options.EventGraph.DatabaseSchemaName;
+        await executeParkedAsync(async conn =>
+        {
+            // The output and input tables exist only for a store that rebuilds a composite by identity (jasperfx#1573)
+            var existing = new HashSet<string>(StringComparer.Ordinal);
+            await using (var find = conn.CreateCommand())
+            {
+                find.CommandText =
+                    "select table_name from information_schema.tables where table_schema = :schema and table_name = any(:names)";
+                find.Parameters.AddWithValue("schema", NpgsqlDbType.Varchar, schema);
+                find.Parameters.AddWithValue("names", NpgsqlDbType.Array | NpgsqlDbType.Varchar,
+                    new[] { RebuildInputTable.Name, RebuildOutputTable.Name, RebuildQueueTable.Name, RebuildPlanTable.Name });
+                await using var reader = await find.ExecuteReaderAsync(token).ConfigureAwait(false);
+                while (await reader.ReadAsync(token).ConfigureAwait(false))
+                {
+                    existing.Add(reader.GetString(0));
+                }
+            }
+
+            var statements = new List<string>();
+            if (existing.Contains(RebuildInputTable.Name))
+                statements.Add($"delete from {schema}.{RebuildInputTable.Name} where tenant_id = any(:tenants) or from_tenant_id = any(:tenants)");
+            if (existing.Contains(RebuildOutputTable.Name))
+                statements.Add($"delete from {schema}.{RebuildOutputTable.Name} where tenant_id = any(:tenants)");
+            if (existing.Contains(RebuildQueueTable.Name))
+                statements.Add($"delete from {schema}.{RebuildQueueTable.Name} where tenant_id = any(:tenants)");
+            if (existing.Contains(RebuildPlanTable.Name))
+                statements.Add($"delete from {schema}.{RebuildPlanTable.Name} where tenant_id = any(:tenants)");
+
+            if (statements.Count == 0) return;
+
+            await using var delete = conn.CreateCommand();
+            delete.CommandText = string.Join("; ", statements);
+            delete.Parameters.AddWithValue("tenants", NpgsqlDbType.Array | NpgsqlDbType.Varchar, tenantIds.ToArray());
+            await delete.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// marten#6561: under conjoined tenancy a removed tenant's slice index marks go with its slice index rows. The
+    /// sequence is shared by every tenant and doesn't restart, so the tenant's other marks, those of a stored-event
+    /// rewrite or a projection backfill, stay, as they do when all event data is deleted (jasperfx#1215/#1222).
+    /// </summary>
+    internal async Task DeleteSliceIndexMarksForTenantsAsync(IReadOnlyCollection<string> tenantIds,
+        CancellationToken token)
+    {
+        if (tenantIds.Count == 0) return;
+
+        var schema = Options.EventGraph.DatabaseSchemaName;
+        await executeParkedAsync(async conn =>
+        {
+            await using var delete = conn.CreateCommand();
+            delete.CommandText =
+                $"delete from {schema}.{EventRangeMarkTable.Name} where tenant_id = any(:tenants) and name like 'slice-index%'";
+            delete.Parameters.AddWithValue("tenants", NpgsqlDbType.Array | NpgsqlDbType.Varchar, tenantIds.ToArray());
+            await delete.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
+    }
+
     private NpgsqlCommand shardCommand(ShardName shard, string extra)
     {
         var command = new NpgsqlCommand(

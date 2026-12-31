@@ -53,6 +53,10 @@ It also deletes the [slice indexes](/events/projections/rebuilding-by-identity#f
 since Marten 10.8, the marks that say where each one starts. The marks of a stored-event rewrite or a projection
 backfill stay.
 
+`DeleteAllTenantDataAsync(tenantId)` does the same for one tenant under conjoined tenancy <Badge type="tip" text="10.8" />:
+with the tenant's events and streams it deletes the tenant's slice index rows and marks, its parked identities and its
+rebuilds by identity, and leaves those of every other tenant alone. The tenant's marks of a rewrite or a backfill stay.
+
 You can also tear down all Data from the `IHost` instance using the `IHost.CleanAllMartenDataAsync()` method.
 
 <!-- snippet: sample_clean_out_documents_ihost -->

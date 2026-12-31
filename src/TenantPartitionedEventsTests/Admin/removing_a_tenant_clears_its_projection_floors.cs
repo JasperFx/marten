@@ -30,6 +30,8 @@ public class removing_a_tenant_clears_its_projection_floors: SharedPartitionedCo
     private readonly string _skipRemKept = NewTenant("sk_remk");
     private readonly string _markRem = NewTenant("mk_rem");
     private readonly string _markRemKept = NewTenant("mk_remk");
+    private readonly string _planDel = NewTenant("pl_del");
+    private readonly string _planDelKept = NewTenant("pl_delk");
 
     private const string Projection = "DelCountProjection";
 
@@ -119,6 +121,39 @@ insert into {schema}.mt_high_water_late_events (seq_id, tenant_id, stream_id, ev
             (await conn.CreateCommand(
                     $"select string_agg(tenant_id, ',') from {schema}.mt_high_water_late_events").ExecuteScalarAsync())
                 .ShouldBe(_skipRemKept);
+        }
+    }
+
+    // marten#6561: a rebuild by identity planned for the tenant would resume, after the tenant is added again, over
+    // a restarted sequence whose events are not the ones it was planned for
+    [Fact]
+    public async Task DeleteAllTenantDataAsync_removes_the_tenants_rebuild_plans()
+    {
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _planDel, _planDelKept);
+
+        var schema = Store.Options.Events.DatabaseSchemaName;
+        await using (var conn = new Npgsql.NpgsqlConnection(Marten.Testing.Harness.ConnectionSource.ConnectionString))
+        {
+            await conn.OpenAsync();
+            foreach (var tenant in new[] { _planDel, _planDelKept })
+            {
+                await conn.CreateCommand($@"
+insert into {schema}.mt_rebuild_plan (shard_name, tenant_id, ceiling, status) values ('{Projection}:All', '{tenant}', 10, 'running');
+insert into {schema}.mt_rebuild_queue (shard_name, tenant_id, ordinal, stream_id) values ('{Projection}:All', '{tenant}', 1, 'one');").ExecuteNonQueryAsync();
+            }
+        }
+
+        await Store.Advanced.DeleteAllTenantDataAsync(_planDel, CancellationToken.None);
+
+        await using (var conn = new Npgsql.NpgsqlConnection(Marten.Testing.Harness.ConnectionSource.ConnectionString))
+        {
+            await conn.OpenAsync();
+            foreach (var table in new[] { "mt_rebuild_plan", "mt_rebuild_queue" })
+            {
+                (await conn.CreateCommand(
+                        $"select string_agg(tenant_id, ',') from {schema}.{table} where tenant_id in ('{_planDel}', '{_planDelKept}')")
+                    .ExecuteScalarAsync()).ShouldBe(_planDelKept);
+            }
         }
     }
 
