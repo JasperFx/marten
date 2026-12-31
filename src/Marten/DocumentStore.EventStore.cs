@@ -342,7 +342,18 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         await session.SaveChangesAsync(token).ConfigureAwait(false);
     }
 
-    async Task IEventStore<IDocumentOperations, IQuerySession>.TeardownExistingProjectionStateAsync(IEventDatabase database, string subscriptionName, CancellationToken token)
+    Task IEventStore<IDocumentOperations, IQuerySession>.TeardownExistingProjectionStateAsync(IEventDatabase database, string subscriptionName, CancellationToken token)
+        => teardownExistingProjectionStateAsync(database, subscriptionName, false, token);
+
+    // jasperfx#1571: before a rebuild that takes the identities and their events from the slice index
+    Task IEventStore<IDocumentOperations, IQuerySession>.TeardownKeepingSliceIndexAsync(IEventDatabase database,
+        string subscriptionName, string? tenantId, CancellationToken token)
+        => tenantId == null
+            ? teardownExistingProjectionStateAsync(database, subscriptionName, true, token)
+            : teardownForTenantAsync(database, subscriptionName, tenantId, true, token);
+
+    private async Task teardownExistingProjectionStateAsync(IEventDatabase database, string subscriptionName,
+        bool keepSliceIndex, CancellationToken token)
     {
         var sessionOptions = SessionOptions.ForDatabase((IMartenDatabase)database);
         sessionOptions.AllowAnyTenant = true;
@@ -359,18 +370,18 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         {
             foreach (var leafSource in composite.AllProjections())
             {
-                teardownProjectionStorage(leafSource, session);
+                teardownProjectionStorage(leafSource, session, keepSliceIndex);
             }
 
             // #5175: the parent composite goes through the SAME teardown as any other source rather
             // than only having its progression rows dropped. Previously its own AsyncOptions were
             // never consulted at all, so `composite.Options.DeleteViewTypeOnTeardown<T>()` and
             // `composite.Options.TeardownDataOnRebuild = false` were silent no-ops.
-            teardownProjectionStorage(composite, session);
+            teardownProjectionStorage(composite, session, keepSliceIndex);
         }
         else
         {
-            teardownProjectionStorage(source, session);
+            teardownProjectionStorage(source, session, keepSliceIndex);
         }
 
         await session.SaveChangesAsync(token).ConfigureAwait(false);
@@ -486,6 +497,12 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             return;
         }
 
+        await teardownForTenantAsync(database, subscriptionName, tenantId, false, token).ConfigureAwait(false);
+    }
+
+    private async Task teardownForTenantAsync(IEventDatabase database, string subscriptionName, string tenantId,
+        bool keepSliceIndex, CancellationToken token)
+    {
         var sessionOptions = SessionOptions.ForDatabase((IMartenDatabase)database);
         sessionOptions.AllowAnyTenant = true;
         await using var session = LightweightSession(sessionOptions);
@@ -505,7 +522,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             throw refusal;
         }
 
-        queueTeardownForTenant(source, session, tenantId);
+        queueTeardownForTenant(source, session, tenantId, keepSliceIndex);
 
         // Note: DeadLetterEvent intentionally NOT wiped here. The store-global
         // teardown wipes them blanket-style, but jasperfx#407 Phase 2b's
@@ -518,7 +535,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
     }
 
     private void queueTeardownForTenant(IProjectionSource<IDocumentOperations, IQuerySession> source,
-        IDocumentSession session, string tenantId)
+        IDocumentSession session, string tenantId, bool keepSliceIndex = false)
     {
         // Tenant-scoped doc teardown — same set of leaves the store-global
         // TeardownExistingProjectionStateAsync visits, but DELETE WHERE tenant_id
@@ -561,7 +578,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
                 $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and greatest(projection_version, 1) = ? and tenant_id = ?",
                 leaf.Name, parkedVersionOf(leaf.Version), tenantId);
 
-            if (sliceIndexTableFor(leaf.Name, leaf.Version) is { } sliceIndex)
+            if (!keepSliceIndex && sliceIndexTableFor(leaf.Name, leaf.Version) is { } sliceIndex)
             {
                 session.QueueSqlCommand($"delete from {Events.DatabaseSchemaName}.{sliceIndex} where tenant_id = ?",
                     tenantId);
@@ -598,16 +615,23 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
                 name.Name, (int)name.Version, name.ShardKey, name.TenantId, floor);
         }
 
-        if (sliceIndexTableFor(name.Name, name.Version) is not { } sliceIndex) return;
+        // jasperfx#1571: the members of a composite are rewound with it
+        var source = Options.Projections.All.FirstOrDefault(x => x.Name.EqualsIgnoreCase(name.Name));
+        var indexes = source is CompositeProjection composite
+            ? composite.AllProjections().Select(x => sliceIndexTableFor(x.Name, x.Version))
+            : [sliceIndexTableFor(name.Name, name.Version)];
 
-        if (name.TenantId == null)
+        foreach (var sliceIndex in indexes.OfType<string>())
         {
-            session.QueueSqlCommand($"delete from {schema}.{sliceIndex} where seq_id > ?", floor);
-        }
-        else
-        {
-            session.QueueSqlCommand($"delete from {schema}.{sliceIndex} where tenant_id = ? and seq_id > ?",
-                name.TenantId, floor);
+            if (name.TenantId == null)
+            {
+                session.QueueSqlCommand($"delete from {schema}.{sliceIndex} where seq_id > ?", floor);
+            }
+            else
+            {
+                session.QueueSqlCommand($"delete from {schema}.{sliceIndex} where tenant_id = ? and seq_id > ?",
+                    name.TenantId, floor);
+            }
         }
     }
 
@@ -623,7 +647,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         }
     }
 
-    private void teardownProjectionStorage(IProjectionSource<IDocumentOperations, IQuerySession> source, IDocumentSession session)
+    private void teardownProjectionStorage(IProjectionSource<IDocumentOperations, IQuerySession> source,
+        IDocumentSession session, bool keepSliceIndex = false)
     {
         // #6521: the table of a flat table inside a composite is known once the projection is compiled
         if (source is FlatTableProjection flatTable) flatTable.EnsureCompiled(Events);
@@ -649,7 +674,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             $"delete from {Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name} where projection_name = ? and greatest(projection_version, 1) = ?",
             source.Name, parkedVersionOf(source.Version));
 
-        if (sliceIndexTableFor(source.Name, source.Version) is { } sliceIndex)
+        if (!keepSliceIndex && sliceIndexTableFor(source.Name, source.Version) is { } sliceIndex)
         {
             session.QueueSqlCommand($"delete from {Events.DatabaseSchemaName}.{sliceIndex}");
         }
@@ -703,7 +728,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             await batch.SpinUpMessageBatchAsync(session).ConfigureAwait(false);
         }
 
-        var projectionBatch = new ProjectionBatch(session, batch, mode);
+        var projectionBatch = new ProjectionBatch(session, batch, mode) { ReadGuard = range.ReadGuard };
 
         await projectionBatch.RecordProgress(range).ConfigureAwait(false);
 

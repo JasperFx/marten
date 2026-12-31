@@ -69,11 +69,12 @@ public partial class EventGraph: IFeatureSchema
     }
 
     /// <summary>
-    /// marten#6003: the registered multi-stream projections that keep a slice index, with the table each one writes.
+    /// marten#6003: the registered multi-stream projections that keep a slice index, with the table each one writes. A
+    /// member of a composite has a table of its own (jasperfx#1571).
     /// </summary>
     internal IEnumerable<(IAggregateProjection Projection, SliceIndexTable Table)> SliceIndexedProjections()
     {
-        foreach (var source in Options.Projections.All)
+        foreach (var source in Options.Projections.All.SelectMany(leavesOf))
         {
             if (source is IAggregateProjection { Scope: AggregationScope.MultiStream } aggregate &&
                 source.Options.SliceIndex != null)
@@ -83,7 +84,16 @@ public partial class EventGraph: IFeatureSchema
         }
     }
 
+    private static IEnumerable<IProjectionSource<IDocumentOperations, IQuerySession>> leavesOf(
+        IProjectionSource<IDocumentOperations, IQuerySession> source)
+        => source is CompositeProjection composite ? composite.AllProjections() : [source];
+
     internal IEnumerable<SliceIndexTable> SliceIndexTables() => SliceIndexedProjections().Select(x => x.Table);
+
+    /// <summary>jasperfx#1573: does any registered composite projection ask to be rebuilt by identity?</summary>
+    internal bool RebuildsCompositesByIdentity()
+        => Options.Projections.All.OfType<CompositeProjection>().Any(x =>
+            (x.Options.RebuildStrategy ?? Options.Projections.DefaultRebuildStrategy) == RebuildStrategy.ByIdentity);
 
     private IEnumerable<ISchemaObject> createAllSchemaObjects()
     {
@@ -150,6 +160,14 @@ public partial class EventGraph: IFeatureSchema
         // is built; always created (#5309), and empty on a store that never rebuilds by identity
         yield return new RebuildPlanTable(this);
         yield return new RebuildQueueTable(this);
+
+        // jasperfx#1573: what the members of a composite hand to later stages in such a rebuild. Only for a store that
+        // rebuilds a composite by identity: everybody else gets no migration for it
+        if (RebuildsCompositesByIdentity())
+        {
+            yield return new RebuildOutputTable(this);
+            yield return new RebuildInputTable(this);
+        }
 
         // marten#6003: the parked identities of async projections. Always created (#5309), so two stores over one
         // schema never disagree about it

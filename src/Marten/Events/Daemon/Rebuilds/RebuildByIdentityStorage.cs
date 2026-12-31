@@ -242,3 +242,54 @@ internal sealed class CompleteRebuildIdentitiesOperation: IStorageOperation
     // Like a progression write: nothing in a document table, so it leaves a rebuild's bulk copy alone
     public OperationRole Role() => OperationRole.Events;
 }
+
+/// <summary>
+/// jasperfx#1573: what became of a page's documents, for the later stages of a composite, in the batch that writes them.
+/// <see cref="CompleteRebuildIdentitiesOperation" /> is in the same batch and fails it for a plan that was replaced.
+/// </summary>
+internal sealed class WriteRebuildOutputsOperation: IStorageOperation, NoDataReturnedCall
+{
+    private readonly EventGraph _events;
+    private readonly string _shard;
+    private readonly RebuildOutput[] _outputs;
+
+    public WriteRebuildOutputsOperation(EventGraph events, RebuildByIdentityPlan plan,
+        IReadOnlyList<RebuildOutput> outputs)
+    {
+        _events = events;
+        _shard = RebuildByIdentityStorage.ShardKeyFor(plan.Shard);
+        _outputs = outputs.ToArray();
+    }
+
+    public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
+    {
+        builder.Append(
+            $"insert into {_events.DatabaseSchemaName}.{RebuildOutputTable.Name} (shard_name, tenant_id, identity, position, deleted, deleted_before) select ");
+        builder.AppendParameter(_shard, NpgsqlDbType.Varchar);
+        builder.Append(", x.* from unnest(");
+        builder.AppendParameter(_outputs.Select(x => x.TenantId).ToArray()).NpgsqlDbType =
+            NpgsqlDbType.Varchar | NpgsqlDbType.Array;
+        builder.Append(", ");
+        builder.AppendParameter(_outputs.Select(x => x.Identity).ToArray()).NpgsqlDbType =
+            NpgsqlDbType.Varchar | NpgsqlDbType.Array;
+        builder.Append(", ");
+        builder.AppendParameter(_outputs.Select(x => x.Position).ToArray()).NpgsqlDbType =
+            NpgsqlDbType.Bigint | NpgsqlDbType.Array;
+        builder.Append(", ");
+        builder.AppendParameter(_outputs.Select(x => x.Deleted).ToArray()).NpgsqlDbType =
+            NpgsqlDbType.Boolean | NpgsqlDbType.Array;
+        builder.Append(", ");
+        builder.AppendParameter(_outputs.Select(x => x.DeletedBefore ?? RebuildOutputTable.NeverDeleted).ToArray())
+            .NpgsqlDbType = NpgsqlDbType.Bigint | NpgsqlDbType.Array;
+        builder.Append(
+            ") as x on conflict (shard_name, tenant_id, identity) do update set position = excluded.position, deleted = excluded.deleted, deleted_before = excluded.deleted_before");
+    }
+
+    public Type DocumentType => typeof(IEvent);
+
+    public Task PostprocessAsync(DbDataReader reader, IList<Exception> exceptions, CancellationToken token)
+        => Task.CompletedTask;
+
+    // Nothing in a document table, so it leaves a rebuild's bulk copy alone
+    public OperationRole Role() => OperationRole.Events;
+}

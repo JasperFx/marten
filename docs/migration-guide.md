@@ -79,6 +79,37 @@ list of what you get.
 - `opts.RestoreV9Defaults()` puts every changed `StoreOptions` default back in one call, except the daemon's
   transient retries and the per-projection `MaximumHopperSize` ([details](#restoring-v9-defaults)).
 
+## Key Changes in 10.8.0
+
+### A later stage of a composite hears of a document that came and went within one page <Badge type="warning" text="behavior change" /> {#composite-brief-documents-in-10-8-0}
+
+When a document of an earlier stage was created and deleted within one page of the async daemon, the later stages weren't
+told of the deletion ([#6544](https://github.com/JasperFx/marten/issues/6544)). A document that a later stage had made
+from the same events then stayed. That could happen while the daemon caught up, and in every rebuild.
+
+Now the later stage gets `ProjectionDeleted<TDoc, TId>` there too, for a document that is stored already or has other
+events in the same page. The deletion alone never makes a document. If one of your projections creates a document, or counts,
+in response to `ProjectionDeleted`, read
+[Documents that came and went within one page](/events/projections/composite#documents-that-came-and-went-within-one-page).
+Documents that an earlier version left behind go with the next rebuild of the composite.
+
+### In a composite, a deletion takes effect where its event stands <Badge type="warning" text="behavior change" /> {#composite-deletion-order-in-10-8-0}
+
+A later stage used to get `ProjectionDeleted<TDoc, TId>` in front of all the events of its page, also of those that came
+before the deletion ([#6550](https://github.com/JasperFx/marten/issues/6550)). An event that came before it was applied to a
+document that was already gone. Depending on where the page ended, the document stayed, or the projection failed on the missing
+document and the composite paused. Now the deletion comes where its event stands.
+
+**This can change a result that looked stable.** Say that one commit appends `CancellationReasonGiven` and then
+`OrderCancelled`. An earlier stage deletes its `Order` on `OrderCancelled`, and a later stage writes the reason to its
+`OrderDetails` and deletes them on `ProjectionDeleted<Order>`. Both events nearly always share a page, so `OrderDetails` was deleted first,
+made again from the reason, and stayed. From 10.8.0 it is deleted, as it always was when the two events fell into different pages.
+
+If you want to keep such a document, say so in the projection: don't delete it on `ProjectionDeleted<Order>`, but mark it as cancelled,
+or append the event that should make it after the deletion. Documents that are stored already only change with
+their next event or a rebuild. See
+[Where a deletion takes effect](/events/projections/composite#where-a-deletion-takes-effect).
+
 ## Key Changes in 10.0.0
 
 Several of the changes below add tables or columns to an existing Marten 9 schema. Under `AutoCreate.None`, apply the

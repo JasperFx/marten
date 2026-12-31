@@ -385,28 +385,30 @@ public override AppointmentDetails Evolve(AppointmentDetails snapshot, Guid id, 
             snapshot.SpecialtyCode = updated.Entity.SpecialtyCode;
             break;
 
-        case References<Patient> patient:
+        // What an event was enriched with can come without a document, for example when the
+        // appointment was requested and cancelled so fast that Marten never stored it
+        case References<Patient> patient when snapshot != null:
             snapshot.PatientFirstName = patient.Entity.FirstName;
             snapshot.PatientLastName = patient.Entity.LastName;
             break;
 
-        case References<Specialty> specialty:
+        case References<Specialty> specialty when snapshot != null:
             snapshot.SpecialtyCode = specialty.Entity.Code;
             snapshot.SpecialtyDescription = specialty.Entity.Description;
             break;
 
-        case References<Provider> provider:
+        case References<Provider> provider when snapshot != null:
             snapshot.ProviderId = provider.Entity.Id;
             snapshot.ProviderFirstName = provider.Entity.FirstName;
             snapshot.ProviderLastName = provider.Entity.LastName;
             break;
 
-        case References<Board> board:
+        case References<Board> board when snapshot != null:
             snapshot.BoardName = board.Entity.Name;
             snapshot.BoardId = board.Entity.Id;
             break;
 
-        case References<RoutingReason> reason:
+        case References<RoutingReason> reason when snapshot != null:
             snapshot.RoutingReasonCode = reason.Entity.Code;
             snapshot.RoutingReasonDescription = reason.Entity.Description;
             snapshot.RoutingReasonSeverity = reason.Entity.Severity;
@@ -426,6 +428,12 @@ public override AppointmentDetails Evolve(AppointmentDetails snapshot, Guid id, 
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/TeleHealth/AppointmentDetailsProjection.cs#L142-L203' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_appointmentdetails_evolve' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+::: warning
+A reference doesn't mean that the document exists. In a composite, the event behind it can belong to a document that was
+created and deleted within one page, or that a deletion just removed. An exception there pauses the composite, so only
+use a reference when there is a snapshot, or create one on purpose.
+:::
 
 ### Fan-out enrichment with ForEntityIds <Badge type="tip" text="JasperFx.Events 1.35" />
 

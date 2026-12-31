@@ -88,7 +88,8 @@ internal sealed class IdentityRebuildEventLoader
         var spec = new Spec(request.Source, request.TenantId, request.AfterSequence, request.Ceiling, request.Limit,
             request.SkipSerializationErrors, request.IncludeTags || request.Source == IdentityEventSource.Tag)
         {
-            Filters = _store.buildEventLoaderFilters(request.EventTypes, null, request.IncludeArchivedEvents, [])
+            Filters = _store.buildEventLoaderFilters(request.EventTypes, request.StreamType,
+                    request.IncludeArchivedEvents, [])
                 .ToArray(),
             IncludeArchivedEvents = request.IncludeArchivedEvents
         };
@@ -126,6 +127,16 @@ internal sealed class IdentityRebuildEventLoader
                             "A slice index source needs the projection name", nameof(request)),
                         request.ProjectionVersion),
                     IdentityValue = request.IdentityValue ?? throw identityRequired(request)
+                };
+                break;
+
+            case IdentityEventSource.MissingFromSliceIndex:
+                spec = spec with
+                {
+                    SliceIndexTable = SliceIndexTable.NameFor(
+                        request.ProjectionName ?? throw new ArgumentException(
+                            "A slice index source needs the projection name", nameof(request)),
+                        request.ProjectionVersion)
                 };
                 break;
         }
@@ -286,6 +297,15 @@ internal sealed class IdentityRebuildEventLoader
                 break;
 
             case IdentityEventSource.Scan:
+                appendTenant(builder, spec, conjoined);
+                break;
+
+            case IdentityEventSource.MissingFromSliceIndex:
+                // jasperfx#1571: the events that no identity has a row for
+                builder.Append(
+                    $" and not exists (select 1 from {schemaName}.{spec.SliceIndexTable} as i where i.seq_id = d.seq_id");
+                if (events.UseTenantPartitionedEvents) builder.Append(" and i.tenant_id = d.tenant_id");
+                builder.Append(')');
                 appendTenant(builder, spec, conjoined);
                 break;
         }

@@ -421,7 +421,9 @@ public class InvoiceSummaryProjection: MultiStreamProjection<InvoiceSummary, Gui
 A custom grouping is replayed from the index as it was recorded. Call `RerunCustomGroupingOnReplay()` on the slice
 index options to run the grouping again on replay instead. Marten writes a log line at startup for each async
 projection saying whether it parks or pauses. See [Rebuilding](/events/projections/rebuilding) for rebuilding one
-identity, which needs the same exact grouping.
+identity, which needs the same exact grouping, and
+[Rebuilding by Identity](/events/projections/rebuilding-by-identity#tags-or-a-slice-index) for choosing between tags and a
+slice index. A rebuild of the whole projection by identity needs `UseSliceIndex(SliceIndexRetention.Full)`.
 
 ## Rollup by Tenant Id <Badge type="tip" text="7.15.0" />
 

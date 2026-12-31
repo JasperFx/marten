@@ -307,28 +307,30 @@ public partial class AppointmentDetailsProjection: MultiStreamProjection<Appoint
                 snapshot.SpecialtyCode = updated.Entity.SpecialtyCode;
                 break;
 
-            case References<Patient> patient:
+            // What an event was enriched with can come without a document, for example when the
+            // appointment was requested and cancelled so fast that Marten never stored it
+            case References<Patient> patient when snapshot != null:
                 snapshot.PatientFirstName = patient.Entity.FirstName;
                 snapshot.PatientLastName = patient.Entity.LastName;
                 break;
 
-            case References<Specialty> specialty:
+            case References<Specialty> specialty when snapshot != null:
                 snapshot.SpecialtyCode = specialty.Entity.Code;
                 snapshot.SpecialtyDescription = specialty.Entity.Description;
                 break;
 
-            case References<Provider> provider:
+            case References<Provider> provider when snapshot != null:
                 snapshot.ProviderId = provider.Entity.Id;
                 snapshot.ProviderFirstName = provider.Entity.FirstName;
                 snapshot.ProviderLastName = provider.Entity.LastName;
                 break;
 
-            case References<Board> board:
+            case References<Board> board when snapshot != null:
                 snapshot.BoardName = board.Entity.Name;
                 snapshot.BoardId = board.Entity.Id;
                 break;
 
-            case References<RoutingReason> reason:
+            case References<RoutingReason> reason when snapshot != null:
                 snapshot.RoutingReasonCode = reason.Entity.Code;
                 snapshot.RoutingReasonDescription = reason.Entity.Description;
                 snapshot.RoutingReasonSeverity = reason.Entity.Severity;
@@ -361,6 +363,43 @@ and can also be used with `Apply()`, `Create`, or `ShouldDelete` methods.
 The `ProjectionDeleted<TDoc,TId>` also implements some simpler interfaces `ProjectionDeleted<TDoc>` and `DeletedIdentity<TId>` that are available
 just as conveniences to avoid the proliferation of ugly generics in your code.
 :::
+
+### Where a deletion takes effect <Badge type="tip" text="10.8" />
+
+A page can hold events from before and after the deletion of a document of an earlier stage. A later stage gets its
+`ProjectionDeleted<TDoc, TId>` where the event that deleted the document stands: the events before it still see your document,
+and the events after it apply to what is left. It doesn't matter whether those events shared a page.
+
+* `Updated<T>` always comes first in the page, in front of the stored events, and carries the document as it is after the
+  page.
+* A later stage never gets both for one document in one page. **A known gap:** when a document is deleted and made again within
+  one page, a later stage only gets its `Updated<T>`. What it made from the document before the deletion then stays, unless your projection
+  replaces it on the update.
+* Several events with the same position, such as the results of a fan out, count as one: the deletion comes in front of them.
+* To find the place, the daemon applies the events of the deleted document a second time. If that fails, it logs a warning and puts the
+  deletion in front of the page.
+
+### Documents that came and went within one page
+
+<Badge type="tip" text="10.8" />
+
+The daemon works through the events in pages. When a document of an earlier stage is created and deleted within one page,
+Marten never stores it. A later stage still gets `ProjectionDeleted<TDoc, TId>` for it, as long as there is something to
+delete: its own document is stored already, or has other events in the same page. So it doesn't matter for
+`AppointmentDetails` above whether an appointment was requested and cancelled in one page or in two.
+
+* The deletion alone never makes a document. A projection that only counts deletions, with one document for each deleted
+  one, gets nothing for a document that was never stored.
+* Event projections and your own `IProjection` classes don't hear of it.
+* Your projection can hear of the deletion of a document it was never handed. Check that there is something to change
+  before you create a document in response to a deletion.
+* `AddReferences()` puts a reference in front of the deletion that follows its event, so your code still has its document
+  when the reference comes. With `slice.Reference()` in code of your own, Marten doesn't know the event: the reference
+  goes in front of a deletion that ends the page, and otherwise last.
+* **A known gap:** a document that collects many others, such as a daily total, can count a deletion whose creation it
+  never saw. Count the events themselves if the number has to be exact.
+
+A [rebuild by identity](/events/projections/rebuilding-by-identity#composite-projections) tells of every deletion.
 
 And also the definition for the downstream `BoardSummary` view:
 
@@ -543,6 +582,10 @@ composite batch, so any entity the upstream just produced is reachable by id reg
 * You can use as many stages as you wish, but we're not sure why you would need to use more than 2 or 3
 * Side effects will work with composite projections, but they will be executed after the entire batch of changes are made for all constituent projections
 * If you rebuild a composite projection, you will have to rebuild all constituent projections
+* A composite projection can be [rebuilt by identity](/events/projections/rebuilding-by-identity#composite-projections) <Badge type="tip" text="10.8" />,
+  one stage after the other. Members of later stages have to declare what they read
+* `composite.Add<T>(o => ..., stageNumber)` <Badge type="tip" text="10.8" /> sets the options of a member where it is
+  registered. Settings of the shard, such as the batch size, belong on the composite's own `Options`
 * A composite projection rebuild that fails throws the failing shard's exception, and throws `OperationCanceledException`
   when it runs out of time between pages, rather than returning with the projection paused
 * A composite projection has no single identity to [park](/events/async-daemon/errors#parking-a-failing-identity),

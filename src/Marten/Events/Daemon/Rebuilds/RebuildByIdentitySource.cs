@@ -34,10 +34,12 @@ namespace Marten.Events.Daemon.Rebuilds;
 /// <remarks>
 /// <para>
 /// An identity is a stream (<see cref="IdentityAccessClass.SingleStream" /> or <see cref="IdentityAccessClass.Stream" />)
-/// or a DCB tag value (<see cref="IdentityAccessClass.Tag" />, jasperfx#1570). Only where the identities come from and
-/// which events are read for a page know it: <see cref="appendStreamSeed" /> and <see cref="appendStreamPage" />, or
-/// <see cref="appendTagSeed" /> and <see cref="appendTagPage" />. The plans, the queues, the completion and the status
-/// are the same for both, and <c>mt_rebuild_queue.stream_id</c> holds the identity's text either way.
+/// or a DCB tag value (<see cref="IdentityAccessClass.Tag" />, jasperfx#1570) or one the projection's slice index lists
+/// (<see cref="IdentityAccessClass.SliceIndex" />, jasperfx#1571). Only where the identities come from and which events
+/// are read for a page know it: <see cref="appendStreamSeed" /> and <see cref="appendStreamPage" />,
+/// <see cref="appendTagSeed" /> and <see cref="appendTagPage" />, or <see cref="appendSliceIndexSeed" /> and
+/// <see cref="appendSliceIndexPage" />. The plans, the queues, the completion and the status are the same for all, and
+/// <c>mt_rebuild_queue.stream_id</c> holds the identity's text in every case.
 /// </para>
 /// <para>
 /// See <see cref="RebuildByIdentityStorage" /> for how the two tables are keyed: one plan per tenant, each with its
@@ -254,15 +256,13 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(outcomes);
 
-        if (batch is not ProjectionBatch martenBatch)
-        {
-            throw new ArgumentException(
-                $"A rebuild by identity completes its queue in Marten's own projection batch, but was given {batch?.GetType().FullNameInCode() ?? "null"}.",
-                nameof(batch));
-        }
-
-        martenBatch.CompleteRebuildIdentities(plan, outcomes);
+        martenBatchOf(batch).CompleteRebuildIdentities(plan, outcomes);
     }
+
+    private static ProjectionBatch martenBatchOf(IProjectionBatch batch)
+        => batch as ProjectionBatch ?? throw new ArgumentException(
+            $"A rebuild by identity completes its queue in Marten's own projection batch, but was given {batch?.GetType().FullNameInCode() ?? "null"}.",
+            nameof(batch));
 
     public Task FailAsync(RebuildByIdentityPlan plan, RebuildIdentityTicket ticket, Exception exception,
         CancellationToken token)
@@ -296,9 +296,65 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
             throw new ArgumentException("A rebuild by identity is at least one plan", nameof(plans));
         }
 
+        await inTransactionAsync(async (conn, tx) =>
+        {
+            await completePlansAsync(conn, tx, plans, token).ConfigureAwait(false);
+            await writeProgressionAsync(conn, tx, plans[0].Shard, plans[0].Ceiling, token).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
+    }
+
+    private async Task completePlansAsync(NpgsqlConnection conn, NpgsqlTransaction tx,
+        IReadOnlyList<RebuildByIdentityPlan> plans, CancellationToken token)
+    {
         // The plans of one rebuild share their shard, their ceiling and their start
         var first = plans[0];
 
+        // Every plan of the shard at once, and only when the shard's stored plans are this rebuild's, are all
+        // being rebuilt, and have nothing left in any queue
+        await using var complete = RebuildByIdentityStorage.ShardCommand(_events, first.Shard,
+            "update {plan} set status = :completed where shard_name = :shard " +
+            "and not exists (select 1 from {queue} where shard_name = :shard) " +
+            "and not exists (select 1 from {plan} as p where p.shard_name = :shard and (p.status <> :rebuilding or p.ceiling <> :ceiling or p.started_at <> :started))");
+        complete.Parameters.AddWithValue("completed", NpgsqlDbType.Varchar, RebuildByIdentityStorage.Completed);
+        complete.Parameters.AddWithValue("rebuilding", NpgsqlDbType.Varchar, RebuildByIdentityStorage.Rebuilding);
+        complete.Parameters.AddWithValue("ceiling", NpgsqlDbType.Bigint, first.Ceiling);
+        complete.Parameters.AddWithValue("started", NpgsqlDbType.TimestampTz,
+            first.Status.StartedAt.ToUniversalTime());
+        complete.Connection = conn;
+        complete.Transaction = tx;
+
+        if (await complete.ExecuteNonQueryAsync(token).ConfigureAwait(false) < 1)
+        {
+            throw new InvalidOperationException(
+                $"The rebuild by identity of '{first.Shard.Identity}' is not at its end: it has identities still pending, or the stored plans are no longer this rebuild's and being rebuilt.");
+        }
+    }
+
+    private async Task writeProgressionAsync(NpgsqlConnection conn, NpgsqlTransaction tx, ShardName shard, long ceiling,
+        CancellationToken token)
+    {
+        // The teardown removed the shard's progression. A row at 0 can still be there: it is where a shard that
+        // failed before its first commit keeps the failure (marten#6127), and it holds no progress.
+        await using (var clear = new NpgsqlCommand(
+                         $"delete from {_events.ProgressionTable} where name = :name and last_seq_id = 0", conn, tx))
+        {
+            clear.Parameters.AddWithValue("name", NpgsqlDbType.Varchar, shard.Identity);
+            await clear.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+
+        await using var progress = new NpgsqlCommand(
+            $"insert into {_events.ProgressionTable} (name, last_seq_id, last_updated, mode, rebuild_threshold) values (:name, :ceiling, transaction_timestamp(), '{ShardMode.continuous}', 0) " +
+            "on conflict (name) do update set last_seq_id = excluded.last_seq_id, last_updated = excluded.last_updated, mode = excluded.mode, rebuild_threshold = excluded.rebuild_threshold",
+            conn, tx);
+        progress.Parameters.AddWithValue("name", NpgsqlDbType.Varchar, shard.Identity);
+        progress.Parameters.AddWithValue("ceiling", NpgsqlDbType.Bigint, ceiling);
+
+        await progress.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+    }
+
+    private async Task inTransactionAsync(Func<NpgsqlConnection, NpgsqlTransaction, Task> action,
+        CancellationToken token)
+    {
         await _database.EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
 
         await using var conn = _database.CreateConnection();
@@ -307,44 +363,7 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
         try
         {
             await using var tx = await conn.BeginTransactionAsync(token).ConfigureAwait(false);
-
-            // Every plan of the shard at once, and only when the shard's stored plans are this rebuild's, are all
-            // being rebuilt, and have nothing left in any queue
-            await using var complete = RebuildByIdentityStorage.ShardCommand(_events, first.Shard,
-                "update {plan} set status = :completed where shard_name = :shard " +
-                "and not exists (select 1 from {queue} where shard_name = :shard) " +
-                "and not exists (select 1 from {plan} as p where p.shard_name = :shard and (p.status <> :rebuilding or p.ceiling <> :ceiling or p.started_at <> :started))");
-            complete.Parameters.AddWithValue("completed", NpgsqlDbType.Varchar, RebuildByIdentityStorage.Completed);
-            complete.Parameters.AddWithValue("rebuilding", NpgsqlDbType.Varchar, RebuildByIdentityStorage.Rebuilding);
-            complete.Parameters.AddWithValue("ceiling", NpgsqlDbType.Bigint, first.Ceiling);
-            complete.Parameters.AddWithValue("started", NpgsqlDbType.TimestampTz,
-                first.Status.StartedAt.ToUniversalTime());
-            complete.Connection = conn;
-            complete.Transaction = tx;
-
-            if (await complete.ExecuteNonQueryAsync(token).ConfigureAwait(false) < 1)
-            {
-                throw new InvalidOperationException(
-                    $"The rebuild by identity of '{first.Shard.Identity}' is not at its end: it has identities still pending, or the stored plans are no longer this rebuild's and being rebuilt.");
-            }
-
-            // The teardown removed the shard's progression. A row at 0 can still be there: it is where a shard that
-            // failed before its first commit keeps the failure (marten#6127), and it holds no progress.
-            await using (var clear = new NpgsqlCommand(
-                             $"delete from {_events.ProgressionTable} where name = :name and last_seq_id = 0", conn, tx))
-            {
-                clear.Parameters.AddWithValue("name", NpgsqlDbType.Varchar, first.Shard.Identity);
-                await clear.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-            }
-
-            await using var progress = new NpgsqlCommand(
-                $"insert into {_events.ProgressionTable} (name, last_seq_id, last_updated, mode, rebuild_threshold) values (:name, :ceiling, transaction_timestamp(), '{ShardMode.continuous}', 0) " +
-                "on conflict (name) do update set last_seq_id = excluded.last_seq_id, last_updated = excluded.last_updated, mode = excluded.mode, rebuild_threshold = excluded.rebuild_threshold",
-                conn, tx);
-            progress.Parameters.AddWithValue("name", NpgsqlDbType.Varchar, first.Shard.Identity);
-            progress.Parameters.AddWithValue("ceiling", NpgsqlDbType.Bigint, first.Ceiling);
-
-            await progress.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            await action(conn, tx).ConfigureAwait(false);
             await tx.CommitAsync(token).ConfigureAwait(false);
         }
         finally
@@ -432,9 +451,10 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
     {
         if (request.IdentityAccess.Class is IdentityAccessClass.SingleStream or IdentityAccessClass.Stream) return;
         if (isByTag(request) && request.TagTypes.Count > 0) return;
+        if (isBySliceIndex(request) || !request.ReadsStoredEvents) return;
 
         throw new NotSupportedException(
-            $"Marten rebuilds by identity only where an identity is a stream or the value of a tag type, and '{request.Shard.Identity}' is {request.IdentityAccess}");
+            $"Marten rebuilds by identity only where an identity is a stream, the value of a tag type or in a slice index, and '{request.Shard.Identity}' is {request.IdentityAccess}");
     }
 
     // The daemon loader's filters. The request's event types are the projection's IncludedEventTypes, which already
@@ -454,15 +474,7 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
         // identities whose latest events tie
         builder.Append(
             ", x.tenant_id, row_number() over (partition by x.tenant_id order by x.latest desc, x.identity), x.identity from (");
-        if (isByTag(request))
-        {
-            appendTagSeed(builder, request);
-        }
-        else
-        {
-            appendStreamSeed(builder, request);
-        }
-
+        appendSeed(builder, request);
         builder.Append(") as x");
 
         await using var seed = builder.Compile();
@@ -472,6 +484,42 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
         // However long reading the events takes: the caller's token is what stops it
         seed.CommandTimeout = 0;
         await seed.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+    }
+
+    private void appendSeed(CommandBuilder builder, RebuildByIdentityRequest request)
+    {
+        // jasperfx#1573: a member of a composite also has the identities that documents of earlier stages go to
+        if (request.QueuesInputs)
+        {
+            builder.Append("select a.tenant_id, a.identity, max(a.latest) as latest from (");
+            if (request.ReadsStoredEvents)
+            {
+                appendEventSeed(builder, request);
+                builder.Append(" union all ");
+            }
+
+            appendInputSeed(builder, request);
+            builder.Append(") as a group by a.tenant_id, a.identity");
+            return;
+        }
+
+        appendEventSeed(builder, request);
+    }
+
+    private void appendEventSeed(CommandBuilder builder, RebuildByIdentityRequest request)
+    {
+        if (isByTag(request))
+        {
+            appendTagSeed(builder, request);
+        }
+        else if (isBySliceIndex(request))
+        {
+            appendSliceIndexSeed(builder, request);
+        }
+        else
+        {
+            appendStreamSeed(builder, request);
+        }
     }
 
     // Every stream with at least one event the projection reads at or below the ceiling, with the sequence of its
@@ -489,7 +537,10 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
     // ceiling, of the shard's tenant when it has one
     private void appendSeededEvents(CommandBuilder builder, RebuildByIdentityRequest request)
     {
-        var filters = filtersFor(request);
+        // A member of a composite is loaded more event types than the ones that make a document of it
+        var filters = filtersFor(request.QueuedEventTypes.Count > 0
+            ? request with { EventTypes = request.QueuedEventTypes }
+            : request);
 
         // Only a projection that filters on the stream's aggregate type needs the stream
         if (filters.OfType<AggregateTypeFilter>().Any())
@@ -585,14 +636,21 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
         var fields = storage.SelectFields();
         var aggregateIndex = fields.Length;
 
-        // Which identity a row was read for. A stream's events say it themselves; an event read by its tag has a row
-        // for each value on the page that it carries.
-        var identityIndex = isByTag(request) ? aggregateIndex + 1 : -1;
+        // Which identity a row was read for. A stream's events say it themselves; an event read by its tag, or through
+        // the slice index, has a row for each identity on the page that it belongs to.
+        var identityIndex = isByTag(request) || isBySliceIndex(request) ? aggregateIndex + 1 : -1;
+
+        // The tenant of the document, which is the event's own except for a projection across tenants
+        string? documentTenantOf(string? eventTenant) => isBySliceIndex(request) ? plan.TenantId : eventTenant;
 
         var builder = new CommandBuilder();
         if (isByTag(request))
         {
             appendTagPage(builder, fields, plan, page);
+        }
+        else if (isBySliceIndex(request))
+        {
+            appendSliceIndexPage(builder, fields, plan, page);
         }
         else
         {
@@ -665,8 +723,8 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
 
             void addUnreadable(string identity, UnreadableEvent report)
             {
-                if (report.TenantId == null ||
-                    !unreadable.TryGetValue((report.TenantId, identity), out var list)) return;
+                if (documentTenantOf(report.TenantId) is not { } tenant ||
+                    !unreadable.TryGetValue((tenant, identity), out var list)) return;
 
                 // Two of the projection's tag types can carry the same value
                 if (list.Count == 0 || !ReferenceEquals(list[^1], report)) list.Add(report);
@@ -685,7 +743,7 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
                         {
                             addUnreadable(tagged, before.Unreadable);
                         }
-                        else if (events.TryGetValue((before.Event!.TenantId, tagged), out var others) &&
+                        else if (events.TryGetValue((documentTenantOf(before.Event!.TenantId)!, tagged), out var others) &&
                                  (others.Count == 0 || !ReferenceEquals(others[^1], before.Event)))
                         {
                             others.Add(before.Event);
@@ -713,7 +771,7 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
                 }
 
                 var identity = tagged ?? (isGuid ? @event.StreamId.ToString("D") : @event.StreamKey!);
-                if (!events.TryGetValue((@event.TenantId, identity), out var own)) continue;
+                if (!events.TryGetValue((documentTenantOf(@event.TenantId)!, identity), out var own)) continue;
 
                 if (!await reader.IsDBNullAsync(aggregateIndex, token).ConfigureAwait(false))
                 {
