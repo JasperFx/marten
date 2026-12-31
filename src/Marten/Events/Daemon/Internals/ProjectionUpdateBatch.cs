@@ -443,26 +443,32 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
             var eventStorage = _session.EventStorage();
             foreach (var stream in _streams)
             {
-                stream.PrepareEvents(0, ((IMartenSession)_session).Options.EventGraph, new Queue<long>(), _session);
-
                 // #5062: an Append side effect that ended up with no events has nothing to
                 // write, and calling mt_quick_append_events with empty arrays is a wasted
-                // round trip at best. A StartStream still needs its mt_streams row, so only
-                // the append shape is skipped.
+                // round trip at best. Before PrepareEvents, which needs an event (marten#6558).
                 if (stream.ActionType != StreamActionType.Start && !stream.Events.Any())
                 {
                     continue;
                 }
 
-                // marten#6557: a stream that starts gets its events too, the same way as those that a projection raises
-                if (stream.ActionType == StreamActionType.Start && stream.Events.Any())
+                // A StartStream without events still needs its mt_streams row
+                if (!stream.Events.Any())
                 {
-                    EventWriter.StartStream(stream, applyOperation);
+                    applyOperation(eventStorage.InsertStream(stream));
                     continue;
                 }
 
-                var op = stream.ActionType == StreamActionType.Start ? eventStorage.InsertStream(stream) : eventStorage.QuickAppendEvents(stream);
-                applyOperation(op);
+                stream.PrepareEvents(0, ((IMartenSession)_session).Options.EventGraph, new Queue<long>(), _session);
+
+                // marten#6557, marten#6558: the same way as the events that a projection raises
+                if (stream.ActionType == StreamActionType.Start)
+                {
+                    EventWriter.StartStream(stream, applyOperation);
+                }
+                else
+                {
+                    EventWriter.QuickAppendEvents(stream, applyOperation);
+                }
             }
         }
 
