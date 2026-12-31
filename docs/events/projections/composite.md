@@ -364,7 +364,7 @@ The `ProjectionDeleted<TDoc,TId>` also implements some simpler interfaces `Proje
 just as conveniences to avoid the proliferation of ugly generics in your code.
 :::
 
-### Where a deletion takes effect <Badge type="tip" text="10.8" />
+## Where a deletion takes effect <Badge type="tip" text="10.8" />
 
 A page can hold events from before and after the deletion of a document of an earlier stage. A later stage gets its
 `ProjectionDeleted<TDoc, TId>` where the event that deleted the document stands: the events before it still see your document,
@@ -382,7 +382,7 @@ and the events after it apply to what is left. It doesn't matter whether those e
 * To find the place, the daemon applies the events of the deleted document a second time. If that fails, it logs a warning and puts the
   deletion in front of the page.
 
-### Documents that came and went within one page
+## Documents that came and went within one page
 
 <Badge type="tip" text="10.8" />
 
