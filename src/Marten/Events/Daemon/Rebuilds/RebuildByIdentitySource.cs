@@ -14,6 +14,7 @@ using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using Marten.Events.Archiving;
 using Marten.Events.Daemon.Internals;
+using Marten.Events.Daemon.Switchover;
 using Marten.Exceptions;
 using Marten.Internal.Sessions;
 using Marten.Linq.Selectors;
@@ -333,6 +334,13 @@ internal sealed partial class RebuildByIdentitySource: IRebuildByIdentitySource
     private async Task writeProgressionAsync(NpgsqlConnection conn, NpgsqlTransaction tx, ShardName shard, long ceiling,
         CancellationToken token)
     {
+        // marten#6519: the switchover's guard on the progression, as before every other write of it
+        if (_events.Options.Projections.EnableSwitchover)
+        {
+            await using var guard = new NpgsqlCommand(ProgressionGuard.SelectAnyone(), conn, tx);
+            await guard.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+
         // The teardown removed the shard's progression. A row at 0 can still be there: it is where a shard that
         // failed before its first commit keeps the failure (marten#6127), and it holds no progress.
         await using (var clear = new NpgsqlCommand(

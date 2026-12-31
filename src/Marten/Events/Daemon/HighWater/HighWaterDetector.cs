@@ -11,6 +11,7 @@ using JasperFx.Core;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Daemon.HighWater;
 using JasperFx.Events.Projections;
+using Marten.Events.Daemon.Switchover;
 using Marten.Events.Projections;
 using Marten.Events.Schema;
 using Marten.Services;
@@ -1529,9 +1530,12 @@ update {graph.DatabaseSchemaName}.{EventProgressionSkippingTable.Name}
             // process, and moving it forward would skip them.
             //
             // #6005: and not the fence of a projection in slice ranges, which is no position either
+            //
+            // #6519: and whatever was switched, see ProgressionGuard
+            var guard = _graph.Options.Projections.EnableSwitchover ? ProgressionGuard.SelectAnyone() + "; " : string.Empty;
             await using var cmd =
                 new NpgsqlCommand(
-                        $"update {_graph.DatabaseSchemaName}.mt_event_progression set last_seq_id = :seq, last_updated = transaction_timestamp() where name <> :fence and name <> :stuck and last_seq_id > :seq and last_seq_id < {ShardLayout.RebuildFence}")
+                        $"{guard}update {_graph.DatabaseSchemaName}.mt_event_progression set last_seq_id = :seq, last_updated = transaction_timestamp() where name <> :fence and name <> :stuck and last_seq_id > :seq and last_seq_id < {ShardLayout.RebuildFence}")
                     .With("seq", statistics.HighestSequence)
                     .With("fence", HighWaterAllocationFence.ProgressionName)
                     .With("stuck", HighWaterStuckGap.ProgressionName);

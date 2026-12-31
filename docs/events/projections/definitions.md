@@ -197,10 +197,10 @@ From the command line:
 
 ```bash
 # In every database of the store. Asks for confirmation; --yes skips the question
-dotnet run -- projections fingerprint --accept DefTrip
+dotnet run -- projections fingerprint DefTrip --accept
 
 # In one database
-dotnet run -- projections fingerprint --accept DefTrip --database tenant3
+dotnet run -- projections fingerprint DefTrip --accept --database tenant3
 ```
 
 Accepting takes the definition the projection has in the build that runs the command. It can run before any node

@@ -4,6 +4,7 @@ using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events;
+using Marten.Events.Daemon.Switchover;
 using Marten.Internal;
 using Marten.Internal.Operations;
 using NpgsqlTypes;
@@ -30,6 +31,8 @@ internal class DeleteProjectionProgress: IStorageOperation, NoDataReturnedCall
         // itself. Callers wanting to delete one tenant's progression pass the
         // tenant-bearing ShardName.Identity (e.g. "OrdersProjection:All:alpha").
         // No tenant_id column on mt_event_progression — see EventProgressionTable.
+        ProgressionGuard.NameAnyone(builder, _events);
+
         var parameters =
             builder.AppendWithParameters($"delete from {_events.ProgressionTable} where name = ?");
 

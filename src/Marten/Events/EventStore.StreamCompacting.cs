@@ -11,10 +11,12 @@ using JasperFx.Events;
 using JasperFx.Events.Aggregation;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
+using JasperFx.Events.Projections.Switchovers;
 using JasperFx.Events.Protected;
 using Marten.Events.Daemon.HighWater;
 using Marten.Events.Operations;
 using Marten.Events.Protected;
+using Marten.Events.Schema;
 using Marten.Internal;
 using Marten.Internal.Operations;
 using Marten.Internal.Sessions;
@@ -134,6 +136,24 @@ internal sealed class MartenStreamCompacting: StreamCompactingExecution<Document
         return aggregate;
     }
 
+    // marten#6519: the projections with a copy that is being built, forward or on the way back
+    private static async Task<HashSet<(string, uint)>> buildingCopiesAsync(DocumentSessionBase session, StoreOptions options, CancellationToken token)
+    {
+        var copies = new HashSet<(string, uint)>();
+        if (!options.Projections.EnableSwitchover) return copies;
+
+        var cmd = new NpgsqlCommand(
+            $"select projection_name, version from {options.EventGraph.DatabaseSchemaName}.{ProjectionCopiesTable.Name} where data ->> 'state' in ('{nameof(ProjectionCopyState.Building)}', '{nameof(ProjectionCopyState.Switching)}')");
+        await using var reader = await ((IMartenSession)session).ExecuteReaderAsync(cmd, token).ConfigureAwait(false);
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            copies.Add((await reader.GetFieldValueAsync<string>(0, token).ConfigureAwait(false),
+                (uint)await reader.GetFieldValueAsync<int>(1, token).ConfigureAwait(false)));
+        }
+
+        return copies;
+    }
+
     /// <summary>
     ///     #6050: refuses to compact while an async projection or subscription has not processed the events being
     ///     compacted. Compaction deletes them and rewrites the last one into a <see cref="Compacted{T}" />, so a
@@ -177,6 +197,17 @@ internal sealed class MartenStreamCompacting: StreamCompactingExecution<Document
         if (shards.Length == 0)
         {
             return;
+        }
+
+        // marten#6519: a copy that is being built reads the same events, and would never see the compacted ones either
+        var copied = await buildingCopiesAsync(session, options, token).ConfigureAwait(false);
+        if (copied.Count > 0)
+        {
+            shards = shards.Concat(options.Projections.AllShards()
+                    .Where(x => !exempt.Contains(x.Name.Name) && copied.Contains((x.Name.Name, x.Name.Version)))
+                    .Select(x => x.Name.ForCopy())
+                    .Select(x => (Global: x.Identity, Tenant: ShardName.Compose(x.Name, x.ShardKey, tenantId, x.Version).Identity)))
+                .Distinct().ToArray();
         }
 
         var names = shards.SelectMany(x => new[] { x.Global, x.Tenant }).Distinct().ToArray();

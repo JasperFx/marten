@@ -48,19 +48,21 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
         if (range.SequenceFloor == 0)
         {
             // marten#6005: the first position of a shard with a range of the streams
-            if (FenceUnslicedShard.IsNeededFor(range.ShardName))
+            // marten#6519: the shards of a copy run beside the live ones, and nothing is fenced there
+            if (!range.ShardName.IsCopy && FenceUnslicedShard.IsNeededFor(range.ShardName))
             {
                 var events = ((IMartenSession)_session).Options.EventGraph;
-                await _batch.Queue.PostAsync(new FenceUnslicedShard(events, range.ShardName)).ConfigureAwait(false);
+                await _batch.Queue.PostAsync(new FenceUnslicedShard(events, range.ShardName,
+                    generation: range.StorageGeneration)).ConfigureAwait(false);
                 await _batch.Queue.PostAsync(new AssertShardLayout(events, range.ShardName,
                     _mode == ShardExecutionMode.Rebuild)).ConfigureAwait(false);
             }
 
-            await _batch.Queue.PostAsync(new InsertProjectionProgress(((IMartenSession)_session).Options.EventGraph, range)).ConfigureAwait(false);
+            await _batch.Queue.PostAsync(new InsertProjectionProgress(((IMartenSession)_session).Options.EventGraph, range, range.StorageGeneration)).ConfigureAwait(false);
         }
         else
         {
-            await _batch.Queue.PostAsync(new UpdateProjectionProgress(((IMartenSession)_session).Options.EventGraph, range)).ConfigureAwait(false);
+            await _batch.Queue.PostAsync(new UpdateProjectionProgress(((IMartenSession)_session).Options.EventGraph, range, range.StorageGeneration)).ConfigureAwait(false);
         }
     }
 

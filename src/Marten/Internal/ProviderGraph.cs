@@ -107,12 +107,7 @@ public class ProviderGraph: IProviderGraph
             }
             case SubClassMapping s:
             {
-                var loader =
-                    typeof(SubClassLoader<,,>).CloseAndBuildAs<ISubClassLoader<T>>(mapping.Root.DocumentType,
-                        documentType,
-                        mapping.IdType);
-
-                var slot = loader.BuildPersistence(this, s);
+                var slot = BuildSubClassProvider<T>(this, s);
                 _storage = _storage.AddOrUpdate(documentType, slot);
 
                 return slot;
@@ -132,6 +127,16 @@ public class ProviderGraph: IProviderGraph
                                                 mapping.DocumentType.FullNameInCode());
         }
     }
+
+    /// <summary>The storage of a sub class, on top of the storage <paramref name="graph" /> has for its root.</summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "Uses Type.MakeGenericType / Activator.CreateInstance over registered document types, as CreateDocumentProvider does.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "Document types flow in from StoreOptions / Schema.For<T>() and are preserved per the AOT publishing guide.")]
+    internal static DocumentProvider<T> BuildSubClassProvider<T>(IProviderGraph graph, SubClassMapping mapping) where T : notnull
+        => typeof(SubClassLoader<,,>)
+            .CloseAndBuildAs<ISubClassLoader<T>>(((IDocumentMapping)mapping).Root.DocumentType, typeof(T), mapping.IdType)
+            .BuildPersistence(graph, mapping);
 
     private interface ISubClassLoader<T> where T : notnull
     {

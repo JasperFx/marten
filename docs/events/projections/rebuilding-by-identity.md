@@ -73,6 +73,9 @@ The default is `RebuildStrategy.BySequence`, the ordinary rebuild. Nothing chang
 You start the rebuild the same way as any other, with `RebuildProjectionAsync()` on the daemon or with the
 [command line](/configuration/cli).
 
+The new tables of a [projection switchover](/events/projections/switchover#building-a-copy-by-identity) are filled by identity
+as well, while the running projection goes on.
+
 ## Which projections
 
 A projection is rebuilt by identity when all of this is true:

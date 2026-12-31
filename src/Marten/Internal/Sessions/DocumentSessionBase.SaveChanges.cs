@@ -376,6 +376,11 @@ public abstract partial class DocumentSessionBase
         var pages = batch is UpdateBatch updates
             ? updates.BuildPages(this, _transactionParticipants.Count == 0 && ConnectionLifetime.CanCommitWithBatch())
             : batch.BuildPages(this);
+        if (CopyTables is { } copy)
+        {
+            foreach (var page in pages) page.CopyTables = copy;
+        }
+
         if (!pages.Any())
         {
             // #4685: a rebuild-mode ProjectionUpdateBatch that routed every document insert

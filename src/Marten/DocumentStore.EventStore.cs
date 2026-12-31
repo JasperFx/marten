@@ -21,6 +21,7 @@ using Marten.Events.Archiving;
 using Marten.Events.Daemon;
 using Marten.Events.Daemon.Internals;
 using Marten.Events.Daemon.Progress;
+using Marten.Events.Daemon.Switchover;
 using Marten.Events.Projections;
 using Marten.Events.Projections.Flattened;
 using Marten.Events.Schema;
@@ -254,14 +255,23 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             names = [tenantShard];
         }
 
+        // marten#6519: the daemon seeds the first position of a copy when its projection doesn't start at the first event
+        var copyShard = names.Length == 0 ? findCopyShard(subscriptionName) : null;
+        if (copyShard != null)
+        {
+            names = [copyShard];
+        }
+
         if (names.Length == 0)
         {
             throw new ArgumentOutOfRangeException(nameof(subscriptionName),
                 $"Unknown subscription name '{subscriptionName}'. Available options are {Options.Projections.AllShards().Select(x => x.Name.Name).Distinct().Join(", ")}");
         }
 
-        foreach (var name in names)
+        foreach (var name in names.SelectMany(withMembersOfCopy))
         {
+            queueNameAnyone(session);
+
             if (sequenceFloor.Value == 0)
             {
                 session.QueueSqlCommand($"delete from {Options.EventGraph.ProgressionTable} where name = ?",
@@ -286,16 +296,24 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             queueParkedRewind(session, name, sequenceFloor ?? 0);
         }
 
-        if (tenantShard != null)
+        if ((tenantShard ?? copyShard) is { TenantId: not null } oneTenant)
         {
             // Only this tenant's dead letters for this shard: every tenant draws its own sequence, so the
             // floor names nothing in any other tenant's events
-            var projectionName = tenantShard.Name;
-            var shardKey = tenantShard.ShardKey;
-            var tenantId = tenantShard.TenantId;
+            var projectionName = oneTenant.Name;
+            var shardKey = oneTenant.ShardKey;
+            var tenantId = oneTenant.TenantId;
             session.DeleteWhere<DeadLetterEvent>(x =>
                 x.ProjectionName == projectionName && x.ShardName == shardKey && x.TenantId == tenantId &&
                 x.EventSequence >= sequenceFloor);
+        }
+        else if (copyShard is { TenantId: null })
+        {
+            // The copy's own, under its own name. Those of the live shard stay
+            var projectionName = copyShard.Name;
+            var shardKey = copyShard.ShardKey;
+            session.DeleteWhere<DeadLetterEvent>(x =>
+                x.ProjectionName == projectionName && x.ShardName == shardKey && x.EventSequence >= sequenceFloor);
         }
         else
         {
@@ -318,6 +336,33 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         return Options.Projections.AllShards().Any(x => x.Name.Identity == baseIdentity) ? shard : null;
     }
 
+    // marten#6519: the members of a composite have progression rows of their own, which its batches only move when they are
+    // there. The switch needs them at the composite's position, so a copy that starts at a later event gets them too.
+    // A live composite is left as it is (marten#6276): the switch sets the rows of its members itself
+    private IEnumerable<ShardName> withMembersOfCopy(ShardName name)
+    {
+        if (!name.IsCopy) return [name];
+
+        var live = name.ForLive();
+        var registered = ShardName.Compose(live.Name, live.ShardKey, null, live.Version).Identity;
+        var source = Options.Projections.All.FirstOrDefault(x => x.Shards().Any(shard => shard.Name.Identity == registered));
+        if (source is not CompositeProjection { LeavesUnchangedMembersAlone: false } composite) return [name];
+
+        return composite.AllProjections().SelectMany(x => x.Shards())
+            .Select(x => ShardName.Compose(x.Name.Name, x.Name.ShardKey, live.TenantId, x.Name.Version).ForCopy())
+            .Prepend(name);
+    }
+
+    // The shard of a projection's copy, when the live shard it belongs to is registered
+    private ShardName? findCopyShard(string identity)
+    {
+        if (!Options.Projections.EnableSwitchover) return null;
+        if (!ShardName.TryParse(identity, out var shard) || shard is not { IsCopy: true }) return null;
+
+        var live = shard.ForLive().Identity;
+        return Options.Projections.AllShards().Any(x => x.Name.Identity == live) || findTenantShard(live) != null ? shard : null;
+    }
+
     async Task IEventStore<IDocumentOperations, IQuerySession>.RewindAgentProgressAsync(IEventDatabase database,
         string shardName, CancellationToken token, long sequenceFloor)
     {
@@ -327,6 +372,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         if (sequenceFloor > 0)
         {
+            queueNameAnyone(session);
             session.QueueSqlCommand(
                 // #4981: keep last_updated in step with the rewound progress on the update branch
                 $"insert into {Options.EventGraph.ProgressionTable} (name, last_seq_id) values (?, ?) on conflict (name) do update set last_seq_id = ?, last_updated = transaction_timestamp()",
@@ -420,10 +466,17 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         session.QueueOperation(new DeleteProgressOfEveryShardCount(Events, source.Name, source.Version));
     }
 
+    // marten#6519: a rewind moves the position of a projection whatever was switched, see ProgressionGuard
+    private void queueNameAnyone(IDocumentSession session)
+    {
+        if (Options.Projections.EnableSwitchover) session.QueueSqlCommand(ProgressionGuard.NameAnyone());
+    }
+
     // marten#6005: see FenceUnslicedShard
     private void queueFenceFor(IDocumentSession session, ShardName shard)
     {
-        if (!FenceUnslicedShard.IsNeededFor(shard)) return;
+        // marten#6519: nothing is fenced for a copy, as in ProjectionBatch.RecordProgress
+        if (shard.IsCopy || !FenceUnslicedShard.IsNeededFor(shard)) return;
 
         session.QueueOperation(new FenceUnslicedShard(Events, shard));
 
@@ -697,6 +750,7 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         CancellationToken token)
     {
         await database.EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
+        await addMissingPartitionsOnceAsync(token).ConfigureAwait(false);
         var sessionOptions = SessionOptions.ForDatabase((IMartenDatabase)database);
 
         // This can only cause problems, so shut this down!
@@ -739,7 +793,8 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         // ProjectionBatch.SessionForTenant returns a ProjectionDocumentSession whose work-tracker
         // IS the ProjectionUpdateBatch, so the operations flush alongside the rebuilt snapshots
         // inside the same batch transaction.
-        if (mode == ShardExecutionMode.Rebuild && range.Events.Any())
+        // marten#6519: not for a copy of the projection's tables. The keys are the live projection's, and it writes them.
+        if (mode == ShardExecutionMode.Rebuild && range.Events.Any() && CopyTables == null)
         {
             var naturalKeySource = Options.Projections.All
                 .FirstOrDefault(s => s.Name.EqualsIgnoreCase(range.ShardName.Name))
@@ -904,6 +959,9 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
     ErrorHandlingOptions IEventStore<IDocumentOperations, IQuerySession>.ErrorHandlingOptions(ShardExecutionMode mode)
     {
+        // A copy is built in rebuild mode, but it follows a live projection, and has to skip what that one skips
+        if (CopyTables != null) return Options.Projections.Errors.ForCopy();
+
         return mode == ShardExecutionMode.Rebuild ? Options.Projections.RebuildErrors : Options.Projections.Errors;
     }
 

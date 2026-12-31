@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
+using JasperFx.Core.Exceptions;
 using JasperFx.Events;
 using JasperFx.Events.Projections;
+using Marten.Events.Daemon.Switchover;
 using Marten.Internal;
 using Marten.Internal.Operations;
 using Marten.Services;
@@ -13,15 +16,17 @@ using Weasel.Postgresql;
 
 namespace Marten.Events.Daemon.Progress;
 
-internal class InsertProjectionProgress: IStorageOperation, AssertsOnCallback, NoDataReturnedCall
+internal class InsertProjectionProgress: IStorageOperation, AssertsOnCallback, NoDataReturnedCall, IExceptionTransform
 {
     private readonly EventGraph _events;
+    private readonly long _generation;
     private readonly EventRange _progress;
 
-    public InsertProjectionProgress(EventGraph events, EventRange progress)
+    public InsertProjectionProgress(EventGraph events, EventRange progress, long generation = 0)
     {
         _events = events;
         _progress = progress;
+        _generation = generation;
     }
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
@@ -39,6 +44,10 @@ internal class InsertProjectionProgress: IStorageOperation, AssertsOnCallback, N
         // (MartenDatabase.WriteExtendedProgressionAsync). It has no progress in it, so the first commit deletes it
         // and inserts as usual. A row past 0 is left alone, and the insert fails on it exactly as it always has
         // when a second daemon committed first. Both statements run in the batch's transaction.
+        //
+        // marten#6519: a switch can come before the first commit too, so the insert names its generation as well
+        ProgressionGuard.NameGeneration(builder, _events, _progress.ShardName, _generation);
+
         var deletion = builder.AppendWithParameters(
             $"delete from {_events.ProgressionTable} where name = ? and last_seq_id = 0");
         deletion[0].Value = _progress.ShardName.Identity;
@@ -61,6 +70,9 @@ internal class InsertProjectionProgress: IStorageOperation, AssertsOnCallback, N
     {
         return Task.CompletedTask;
     }
+
+    public bool TryTransform(Exception original, [NotNullWhen(true)] out Exception transformed)
+        => ProgressionGuard.TryTransform(original, _progress, out transformed);
 
     public OperationRole Role()
     {

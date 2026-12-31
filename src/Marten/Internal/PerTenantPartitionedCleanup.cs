@@ -8,6 +8,7 @@ using JasperFx.Events.Aggregation;
 using JasperFx.Events.Projections;
 using Marten.Events;
 using Marten.Events.Daemon.HighWater;
+using Marten.Events.Daemon.Switchover;
 using Marten.Events.Schema;
 using Marten.Storage;
 using Microsoft.Extensions.Logging;
@@ -247,6 +248,13 @@ internal static class PerTenantPartitionedCleanup
 
         if (progressionRows.Count > 0)
         {
+            // marten#6519: the tenant goes, whatever was switched
+            if (options.Projections.EnableSwitchover)
+            {
+                builder.StartNewCommand();
+                builder.Append(ProgressionGuard.SelectAnyone());
+            }
+
             builder.StartNewCommand();
             builder.Append($"DELETE FROM \"{eventsSchema}\".\"mt_event_progression\" WHERE name = ANY(");
             builder.AppendParameter(progressionRows.ToArray());

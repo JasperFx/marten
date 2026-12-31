@@ -110,6 +110,13 @@ internal class ProjectionProgressStatement: Statement
         });
         builder.Append(")");
 
+        // marten#6519: the shards of a projection's copy run beside the live ones and are reported with the copy. Whoever
+        // asks for one by name gets it
+        if (Name == null && Names == null)
+        {
+            builder.Append($" and position('{ShardName.CopySuffix}:' in name) = 0");
+        }
+
         // marten#6005: and neither are the fences that keep a projection in slice ranges from running as one shard
         builder.Append($" and (last_seq_id is null or last_seq_id < {ShardLayout.RebuildFence})");
     }

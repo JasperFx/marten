@@ -145,6 +145,9 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 
     public virtual void Dispose()
     {
+        // marten#6519: a store for a copy shares everything with the live one, which goes on
+        if (CopyTables != null) return;
+
         (dataSourceFactory as IDisposable)?.SafeDispose();
         (Options.Events as IDisposable)?.SafeDispose();
         Tenancy.Dispose();
@@ -152,6 +155,8 @@ public partial class DocumentStore: IDocumentStore, IDescribeMyself
 
     public ValueTask DisposeAsync()
     {
+        if (CopyTables != null) return ValueTask.CompletedTask;
+
         // #6453: the event graph first, so the tombstone writes a failed save queued (#5688) drain while the
         // data source they write through is still alive. MaybeDisposeAllAsync disposes in this order.
         return DisposableExtensions

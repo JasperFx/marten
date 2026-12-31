@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Core;
 using Marten.Events;
+using Marten.Events.Daemon.Switchover;
 using Marten.Events.Schema;
 using Marten.Schema;
 using Marten.Services;
@@ -111,6 +112,15 @@ internal class TenantDataCleaner
             batch.Connection = conn;
             await batch.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             await conn.CloseAsync().ConfigureAwait(false);
+        }
+
+        // marten#6519: the tables of a projection's copy, and those that a switch left behind, have the tenant's documents too
+        await using (var change = await TenantChange.BeginAsync((PostgresqlDatabase)database, token).ConfigureAwait(false))
+        {
+            if (change != null)
+            {
+                await change.DeleteDocumentsAsync(_tenantId, _store.Options.Tenancy is not DefaultTenancy, token).ConfigureAwait(false);
+            }
         }
 
         // #4683: drop the freestanding per-tenant sequence and per-tenant progression rows
