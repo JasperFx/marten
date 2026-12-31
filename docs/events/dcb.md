@@ -871,6 +871,10 @@ Marten 9.4 added a new schema object — `mt_dcb_tag_version` — to fix [#4591]
 
 Internally, `FetchForWritingByTags` records the captured version of every tag value referenced by the query in a side table (`mt_dcb_tag_version`, one row per `(tag_table, tag_value, tenant_id)`). A version moves when an event carrying that tag value is appended, or deleted by `TombstoneStream`: every save that appends a tagged event — boundary or otherwise — moves the row of each tag value its events carry, and a tombstone moves the rows of the tag values its deleted events carried, so a boundary that read them conflicts. Archiving or un-archiving a stream moves the rows of its tag values too, because a tag read leaves archived events out, and so does `AssignTagWhere` for the tag it assigns. Those three create a row for a tag that has none. `DeleteSingleEventStreamAsync` does what a tombstone does. That's what keeps a plain `session.Events.Append(streamId, taggedEvent)` from silently committing past an in-flight boundary fetch held by another session.
 
+An event that an asynchronous projection raises through [side effects](/events/projections/side-effects) moves the rows of
+its tag values too, in the transaction of the projection's batch. Before Marten 10.8 it didn't, so a boundary that had
+read those tag values could still save.
+
 Under conjoined tenancy, a row belongs to the tenant of the events. An append made through `session.ForTenant("red")`
 moves `red`'s rows, the same rows a session opened for `red` moves. A boundary fetched through
 `session.ForTenant("red").Events.FetchForWritingByTags(...)` reads `red`'s rows, and they are checked when the parent

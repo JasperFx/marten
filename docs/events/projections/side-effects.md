@@ -197,7 +197,9 @@ A couple important facts about this functionality:
   comes from the database when the batch is saved. Since Marten 10.8, that also works with `EventAppendMode.Rich` for a
   stream that started before the current batch
 - An emitted event can carry tags: `slice.RaisedEvents().Last().WithTag(tag)` after `slice.AppendEvent()`. Before
-  Marten 10.8, those tags were lost when the event's stream started in the same batch
+  Marten 10.8, those tags were lost when the event's stream started in the same batch. The event also moves the versions of
+  its tag values, like any other append, so a [consistency boundary](/events/dcb#how-the-boundary-check-serializes)
+  that read them before the batch committed is refused with a `DcbConcurrencyException`
 - Since Marten 10.8, you can emit an event in a stream that the same batch archives, for example a last event when a
   process is finished. Other projections still get that event, although its stream is archived. With
   `UseArchivedStreamPartitioning`, an archived stream can only hold archived events, so there the emitted event is archived

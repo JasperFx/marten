@@ -12,6 +12,7 @@ using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using Marten.Events.Aggregation;
 using Marten.Events.Archiving;
+using Marten.Events.Dcb;
 using Marten.Events.Projections;
 using Marten.Internal;
 using Marten.Internal.Operations;
@@ -242,6 +243,29 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
     /// </summary>
     internal bool Archives(string? tenantId, object streamId) => _archives.ContainsKey((tenantId, streamId));
 
+    private readonly ConcurrentDictionary<DcbTagVersionBump, bool> _dcbVersionBumps = new();
+
+    /// <summary>
+    /// marten#6555: an event that this page appends carries the tag, so a DCB boundary that read the tag before is out of date
+    /// </summary>
+    internal void CollectDcbVersionBump(DcbTagVersionBump bump) => _dcbVersionBumps.TryAdd(bump, true);
+
+    // Behind all appends and in one order for the whole page, as an ordinary save does it, so that a page and a save
+    // don't lock the rows of the same tags crosswise
+    private void moveDcbTagVersions()
+    {
+        if (_dcbVersionBumps.IsEmpty) return;
+
+        var events = ((IMartenSession)_session).Options.EventGraph;
+        foreach (var bumps in DcbTagVersionBumpOperation.Sort(_dcbVersionBumps.Keys).Chunk(MaximumBumpsPerStatement))
+        {
+            applyOperation(new DcbTagVersionBumpOperation(events, bumps));
+        }
+    }
+
+    // Each takes three parameters, and PostgreSQL allows 65,535 in a command
+    private const int MaximumBumpsPerStatement = 5000;
+
     void ISessionWorkTracker.Add(Weasel.Storage.IStorageOperation operation)
     {
         if (operation is ArchiveStreamOperation { Archives: { } stream }) _archives[stream] = true;
@@ -427,6 +451,8 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
                 applyOperation(op);
             }
         }
+
+        moveDcbTagVersions();
     }
 
     private void startNewPage(IMartenSession session)

@@ -29,6 +29,19 @@ internal static class EventTagOperations
     /// </summary>
     public static void CollectDcbVersionBumps(EventGraph eventGraph, DocumentSessionBase session, StreamAction stream)
     {
+        // Every append comes here, so no delegate without a tag type
+        if (eventGraph.TagTypes.Count == 0) return;
+
+        CollectDcbVersionBumps(eventGraph, stream, TenantOf(session, stream),
+            bump => session.CollectDcbVersionBump(bump.TagTable, bump.TagValue, bump.TenantId));
+    }
+
+    /// <summary>
+    /// For the events that an asynchronous projection raises. The page moves all of its tags together (marten#6555).
+    /// </summary>
+    public static void CollectDcbVersionBumps(EventGraph eventGraph, StreamAction stream, string streamTenantId,
+        Action<DcbTagVersionBump> collect)
+    {
         if (eventGraph.TagTypes.Count == 0) return;
 
         // #5887: anything but the default also maintains a version per (tag value, event type), the
@@ -37,7 +50,7 @@ internal static class EventTagOperations
 
         // #6484: the version rows of the tags are the stream's tenant's, the tenant its events are stored under,
         // and #6485: *DEFAULT*'s when the events are not conjoined
-        var tenantId = DcbTagVersionKeys.TenantFor(eventGraph, TenantOf(session, stream));
+        var tenantId = DcbTagVersionKeys.TenantFor(eventGraph, streamTenantId);
 
         foreach (var @event in stream.Events)
         {
@@ -53,13 +66,13 @@ internal static class EventTagOperations
                 if (raw == null) continue;
 
                 var tagValue = TagValueStringifier.Stringify(raw);
-                session.CollectDcbVersionBump(registration.TableSuffix, tagValue, tenantId);
+                collect(new DcbTagVersionBump(registration.TableSuffix, tagValue, tenantId));
 
                 if (recordEventTypes)
                 {
-                    session.CollectDcbVersionBump(
+                    collect(new DcbTagVersionBump(
                         DcbTagVersionKeys.ForEventType(registration.TableSuffix, @event.EventTypeName), tagValue,
-                        tenantId);
+                        tenantId));
                 }
             }
         }
@@ -106,7 +119,12 @@ internal static class EventTagOperations
     /// Queue tag inserts using event id lookup (Quick append mode where sequences aren't pre-assigned).
     /// </summary>
     public static void QueueTagOperationsByEventId(EventGraph eventGraph, DocumentSessionBase session, StreamAction stream)
-        => QueueTagOperationsByEventId(eventGraph, stream, TenantOf(session, stream), session.QueueOperation);
+    {
+        // Every append comes here, so no delegate without a tag type
+        if (eventGraph.TagTypes.Count == 0) return;
+
+        QueueTagOperationsByEventId(eventGraph, stream, TenantOf(session, stream), session.QueueOperation);
+    }
 
     /// <summary>
     /// For the events that an asynchronous projection raises. Their operations go into the batch of the page and not into a
@@ -162,7 +180,12 @@ internal static class EventTagOperations
     /// rows and the operation's <c>on conflict do nothing</c> never fires for them.
     /// </summary>
     public static void QueueSurplusTagOperationsByEventId(EventGraph eventGraph, DocumentSessionBase session, StreamAction stream)
-        => QueueSurplusTagOperationsByEventId(eventGraph, stream, TenantOf(session, stream), session.QueueOperation);
+    {
+        // Every append comes here, so no delegate without a tag type
+        if (eventGraph.TagTypes.Count == 0) return;
+
+        QueueSurplusTagOperationsByEventId(eventGraph, stream, TenantOf(session, stream), session.QueueOperation);
+    }
 
     /// <summary>
     /// For the events that an asynchronous projection raises. Their operations go into the batch of the page and not into a

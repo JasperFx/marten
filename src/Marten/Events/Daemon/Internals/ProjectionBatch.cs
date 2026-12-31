@@ -134,8 +134,15 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
         EventTagOperations.QueueTagOperationsByEventId(events, action, action.TenantId ?? _session.TenantId,
             _batch.Queue.Post);
 
+        moveDcbTagVersions(action);
+
         if (archived) warnOfArchivedEvents(action);
     }
+
+    // marten#6555
+    private void moveDcbTagVersions(StreamAction action)
+        => EventTagOperations.CollectDcbVersionBumps(events, action, action.TenantId ?? _session.TenantId,
+            _batch.CollectDcbVersionBump);
 
     private EventGraph events => ((IMartenSession)_session).Options.EventGraph;
 
@@ -184,6 +191,8 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
             EventTagOperations.QueueSurplusTagOperationsByEventId(events, action, action.TenantId ?? _session.TenantId,
                 _batch.Queue.Post);
         }
+
+        moveDcbTagVersions(action);
     }
 
     public async Task PublishMessageAsync(object message, string tenantId)
