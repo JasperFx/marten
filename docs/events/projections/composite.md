@@ -370,11 +370,14 @@ A page can hold events from before and after the deletion of a document of an ea
 `ProjectionDeleted<TDoc, TId>` where the event that deleted the document stands: the events before it still see your document,
 and the events after it apply to what is left. It doesn't matter whether those events shared a page.
 
-* `Updated<T>` always comes first in the page, in front of the stored events, and carries the document as it is after the
+* `Updated<T>` comes first in the page, in front of the stored events, and carries the document as it is after the
   page.
-* A later stage never gets both for one document in one page. **A known gap:** when a document is deleted and made again within
-  one page, a later stage only gets its `Updated<T>`. What it made from the document before the deletion then stays, unless your projection
-  replaces it on the update.
+* <Badge type="tip" text="10.8" /> A document that is deleted and made again within one page gives both: `ProjectionDeleted<TDoc, TId>`
+  where the deleting event stands, and `Updated<T>` right behind that event. So a later stage ends with the same documents
+  as when a page ended between the two. A document that was never stored, because it was created, deleted and created
+  again within the page, is handed on like a [document that came and went](#documents-that-came-and-went-within-one-page).
+  Before Marten 10.8, a later stage only got the `Updated<T>`, and kept what it had made from the document before the
+  deletion.
 * Several events with the same position, such as the results of a fan out, count as one: the deletion comes in front of them.
 * To find the place, the daemon applies the events of the deleted document a second time. If that fails, it logs a warning and puts the
   deletion in front of the page.

@@ -110,6 +110,15 @@ or append the event that should make it after the deletion. Documents that are s
 their next event or a rebuild. See
 [Where a deletion takes effect](/events/projections/composite#where-a-deletion-takes-effect).
 
+### In a composite, a document that is deleted and made again within one page gives both <Badge type="warning" text="behavior change" /> {#composite-comes-back-in-10-8-0}
+
+When a document of an earlier stage was deleted and made again within one page of the async daemon, a later stage only got
+its `Updated<T>` ([#6552](https://github.com/JasperFx/marten/issues/6552)). What it had made from the document before the
+deletion stayed, while it went when a page ended between the deletion and the new start. Now the later stage gets
+`ProjectionDeleted<TDoc, TId>` where the deleting event stands, and `Updated<T>` right behind that event, wherever the pages
+end. **An existing later stage sees one more event for such documents.** See
+[Where a deletion takes effect](/events/projections/composite#where-a-deletion-takes-effect).
+
 ### Projection definitions are computed differently
 
 This only matters if you ran an alpha of Marten 10.8 and used [projection definitions](/events/projections/definitions), with
