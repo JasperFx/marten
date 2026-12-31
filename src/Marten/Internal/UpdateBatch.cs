@@ -54,9 +54,12 @@ public class UpdateBatch: IUpdateBatch
             return Array.Empty<OperationPage>();
         }
 
+        // marten#6564: with DecideConcurrencyChecksOnServer, refusals Marten would make in C# are raised by PostgreSQL
+        var raiseRefusals = canCommitWithBatch && session.Options.Advanced.DecideConcurrencyChecksOnServer;
+
         if (operations.Count < ((IMartenSession)session).Options.UpdateBatchSize)
         {
-            if (canCommitWithBatch && CommitWithBatch.IsPossibleFor(operations))
+            if (canCommitWithBatch && CommitWithBatch.IsPossibleFor(operations, raiseRefusals))
             {
                 return new[] { OperationPage.ThatCommits(session, operations) };
             }
@@ -64,7 +67,11 @@ public class UpdateBatch: IUpdateBatch
             return new[] { new OperationPage(session, operations) };
         }
 
-        return buildMultiplePages(session, operations);
+        // marten#6564: the last page carries the COMMIT, which only runs if every page before it succeeded
+        var lastPageCommits = raiseRefusals && CommitWithBatch.IsPossibleFor(operations, true);
+        if (lastPageCommits) CommitWithBatch.Prepare(operations);
+
+        return buildMultiplePages(session, operations, lastPageCommits);
     }
 
     /// <summary>
@@ -86,7 +93,7 @@ public class UpdateBatch: IUpdateBatch
     }
 
     private static List<OperationPage> buildMultiplePages(IMartenSession session,
-        IReadOnlyList<Weasel.Storage.IStorageOperation> allOperations)
+        IReadOnlyList<Weasel.Storage.IStorageOperation> allOperations, bool lastPageCommits)
     {
         var batchSize = ((IMartenSession)session).Options.UpdateBatchSize;
         var pageCount = (allOperations.Count + batchSize - 1) / batchSize;
@@ -102,7 +109,10 @@ public class UpdateBatch: IUpdateBatch
                 operations[i] = allOperations[count + i];
             }
 
-            pages.Add(new OperationPage(session, operations));
+            var isLast = count + remaining >= allOperations.Count;
+            pages.Add(isLast && lastPageCommits
+                ? OperationPage.ThatCommits(session, operations, prepared: true)
+                : new OperationPage(session, operations));
 
             count += batchSize;
         }

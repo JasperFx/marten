@@ -39,11 +39,11 @@ namespace Marten.Events.Operations;
 /// the row, and a second session creating the same stream waits on that insert as before.
 /// </para>
 /// </remarks>
-internal class LockStreamsForAppend: IStorageOperation, IServerDecidedOperation
+internal class LockStreamsForAppend: IStorageOperation, Weasel.Storage.IServerDecidedOperation
 {
-    bool IServerDecidedOperation.CanDecideOnServer => true;
+    bool Weasel.Storage.IServerDecidedOperation.CanDecideOnServer(bool raiseRefusals) => true;
 
-    void IServerDecidedOperation.DecideOnServer()
+    void Weasel.Storage.IServerDecidedOperation.DecideOnServer()
     {
         // The rows are only selected to lock them
     }

@@ -124,7 +124,7 @@ internal sealed record DcbBoundaryRead(
 /// and both mean nothing carrying the tag was appended since. So only a save that saw no row may create
 /// one; a capture of any other value that finds the row gone has lost.
 /// </remarks>
-internal class DcbTagVersionAssertion: IStorageOperation, IServerDecidedOperation, IExceptionTransform
+internal class DcbTagVersionAssertion: IStorageOperation, Weasel.Storage.IServerDecidedOperation, IExceptionTransform
 {
     // What a lost check raises when PostgreSQL decides: a failed cast to integer, whose error message quotes the
     // text. That needs no database function, so no schema migration either.
@@ -132,9 +132,9 @@ internal class DcbTagVersionAssertion: IStorageOperation, IServerDecidedOperatio
 
     private bool _decidedOnServer;
 
-    bool IServerDecidedOperation.CanDecideOnServer => true;
+    bool Weasel.Storage.IServerDecidedOperation.CanDecideOnServer(bool raiseRefusals) => true;
 
-    void IServerDecidedOperation.DecideOnServer() => _decidedOnServer = true;
+    void Weasel.Storage.IServerDecidedOperation.DecideOnServer() => _decidedOnServer = true;
 
     public bool TryTransform(Exception original, [NotNullWhen(true)] out Exception? transformed)
     {

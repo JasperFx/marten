@@ -248,6 +248,7 @@ internal static class WriteRetryClassifier
 
                 // The work is in the database. A replay would write it a second time.
                 case CommittedSaveException:
+                case Weasel.Core.CommittedBatchException:
                     return Outcome.Unknown;
 
                 // Must precede NpgsqlException -- PostgresException derives from it.

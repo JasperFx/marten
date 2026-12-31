@@ -59,9 +59,10 @@ public class OperationPage
     ///     PostgreSQL makes every decision: see <see cref="CommitWithBatch" />.
     /// </summary>
     internal static OperationPage ThatCommits(IMartenSession session,
-        IReadOnlyList<Weasel.Storage.IStorageOperation> operations)
+        IReadOnlyList<Weasel.Storage.IStorageOperation> operations, bool prepared = false)
     {
-        CommitWithBatch.Prepare(operations);
+        // marten#6564: a multi-page save prepares every page's operations before the first is built
+        if (!prepared) CommitWithBatch.Prepare(operations);
 
         var page = new OperationPage(session, operations) { CommitsTransaction = true };
         page._builder.StartNewCommand();

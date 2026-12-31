@@ -61,6 +61,9 @@ internal sealed class PostgresStorageDialect<TId>: IStorageDialect
     // ByIdFilter is a Weasel.Postgresql fragment, which derives from it.
     public Weasel.Core.SqlGeneration.ISqlFragment ByIdFilter(object rawId) => new ByIdFilter(rawId, IdParameterType);
 
+    // marten#6564: lets Weasel's closed-shape operations raise their refusals in SQL
+    public Weasel.Core.IServerDecisionDialect ServerDecision => PostgresqlServerDecision.Instance;
+
     public bool IsUndefinedTable(Exception exception)
         => exception is PostgresException pg && pg.SqlState == PostgresErrorCodes.UndefinedTable;
 

@@ -21,16 +21,16 @@ using Weasel.Postgresql;
 
 namespace Marten.Events.Operations;
 
-public abstract class QuickAppendEventsOperationBase : IStorageOperation, IExceptionTransform, IDisposable, IServerDecidedOperation
+public abstract class QuickAppendEventsOperationBase : IStorageOperation, IExceptionTransform, IDisposable, Weasel.Storage.IServerDecidedOperation
 {
     // mt_quick_append_events raises MT001 and MT003 itself. Only the mandatory stream type check is made in C#, from
     // the version the function returns.
-    bool IServerDecidedOperation.CanDecideOnServer =>
+    bool Weasel.Storage.IServerDecidedOperation.CanDecideOnServer(bool raiseRefusals) =>
         Events is not { UseMandatoryStreamTypeDeclaration: true }
         || Stream.ActionType == StreamActionType.Start
         || Stream.HasDeclaredStreamType();
 
-    void IServerDecidedOperation.DecideOnServer()
+    void Weasel.Storage.IServerDecidedOperation.DecideOnServer()
     {
         // Its SQL is the same either way
     }

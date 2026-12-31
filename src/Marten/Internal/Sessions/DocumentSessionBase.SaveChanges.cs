@@ -374,7 +374,9 @@ public abstract partial class DocumentSessionBase
         // A participant's BeforeCommitAsync runs between the writes and the COMMIT, so a save that has one needs the
         // COMMIT on its own
         var pages = batch is UpdateBatch updates
-            ? updates.BuildPages(this, _transactionParticipants.Count == 0 && ConnectionLifetime.CanCommitWithBatch())
+            ? updates.BuildPages(this,
+                _transactionParticipants.Count == 0 && Options.Advanced.CommitInWriteBatch &&
+                ConnectionLifetime.CanCommitWithBatch())
             : batch.BuildPages(this);
         if (CopyTables is { } copy)
         {
