@@ -9,9 +9,13 @@ using Marten.Events.Projections;
 using Npgsql;
 using RoundTripRig;
 
-// marten#6564. `count` lists the round trips per unit of work for every scenario, with the SQL of each trip.
+// marten#6564.
+//   count [filter]                          round trips per unit of work, per arm, with the SQL of each trip
+//   time <ms,ms,..> <rounds> <iters> [filter] median latency per unit of work through toxiproxy, arms in turns
+//   daemon                                  the async daemon's round trips
+// Arms: before = CommitInWriteBatch off (Marten before 10.8), default = 10.8's default, server =
+// DecideConcurrencyChecksOnServer on.
 var command = args.Length > 0 ? args[0] : "count";
-var only = args.Length > 1 ? args[1] : null;
 
 var baseConnection = new NpgsqlConnectionStringBuilder(
     Environment.GetEnvironmentVariable("marten_testing_database")
@@ -25,43 +29,62 @@ var viaProxy = new NpgsqlConnectionStringBuilder(baseConnection.ConnectionString
     Host = "127.0.0.1", Port = proxy.Port, SslMode = SslMode.Disable, Pooling = true
 }.ConnectionString;
 
-var scenarios = Scenarios.All().Where(x => only == null || x.Name.Contains(only)).ToList();
-
 switch (command)
 {
     case "count":
-        foreach (var scenario in scenarios)
+    {
+        var only = args.Length > 1 ? args[1] : null;
+        var showSql = Environment.GetEnvironmentVariable("RT_SQL") == "1";
+        Console.WriteLine("| Scenario | before | default | server |");
+        Console.WriteLine("|---|---|---|---|");
+        foreach (var scenario in Scenarios.All().Where(x => only == null || x.Name.Contains(only)))
         {
-            await using var store = Stores.Build(viaProxy, scenario.Config);
-            await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
-            const int iterations = 5;
-            List<CountingProxy.Flight> flights;
-            try
+            var cells = new List<string>();
+            var traces = new List<string>();
+            foreach (var arm in Enum.GetValues<Arm>())
             {
-                var state = await scenario.Setup(store);
-                for (var i = 0; i < 3; i++) await scenario.Work(store, state);
+                await using var store = Stores.Build(viaProxy, scenario.Config, arm);
+                await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+                try
+                {
+                    var state = await scenario.Setup(store);
+                    for (var i = 0; i < 3; i++) await scenario.Work(store, state);
 
-                proxy.Start();
-                for (var i = 0; i < iterations; i++) await scenario.Work(store, state);
-                flights = proxy.Stop();
-            }
-            catch (Exception e)
-            {
-                proxy.Stop();
-                Console.WriteLine($"## {scenario.Name}: FAILED {e.GetType().Name}: {e.Message}");
-                continue;
+                    var perIteration = new List<int>();
+                    List<CountingProxy.Flight> last = new();
+                    for (var i = 0; i < 7; i++)
+                    {
+                        proxy.Start();
+                        await scenario.Work(store, state);
+                        last = proxy.Stop();
+                        perIteration.Add(last.Count);
+                    }
+
+                    perIteration.Sort();
+                    cells.Add(perIteration[perIteration.Count / 2].ToString());
+                    if (showSql)
+                    {
+                        traces.Add($"   {arm}:");
+                        traces.AddRange(last.Select(f =>
+                            $"     [{f.Statements.Count} stmt] {string.Join(" | ", f.Statements.Select(x => x.Length > 50 ? x[..50] : x).Take(4))}"));
+                    }
+                }
+                catch (Exception e)
+                {
+                    proxy.Stop();
+                    cells.Add("FAILED " + e.GetType().Name);
+                }
             }
 
-            var perUnit = flights.Count / (double)iterations;
-            Console.WriteLine($"## {scenario.Name}: {perUnit:0.##} round trips per unit of work");
-            foreach (var flight in Environment.GetEnvironmentVariable("RT_ALL") == "1" ? flights : flights.Take(flights.Count / iterations))
-            {
-                var statements = flight.Statements.Count;
-                var shown = flight.Statements.Select(s => s.Length > 60 ? s[..60] : s).Take(4);
-                Console.WriteLine($"   [{statements} stmt] {string.Join(" | ", shown)}{(statements > 4 ? " | ..." : "")}");
-            }
+            Console.WriteLine($"| {scenario.Name} | {string.Join(" | ", cells)} |");
+            foreach (var line in traces) Console.WriteLine(line);
         }
 
+        break;
+    }
+
+    case "time":
+        await Timing.Run(baseConnection, args);
         break;
 
     case "daemon":
@@ -69,7 +92,7 @@ switch (command)
         break;
 
     default:
-        Console.WriteLine("usage: RoundTripRig count|daemon [scenario filter]");
+        Console.WriteLine("usage: RoundTripRig count [filter] | time <ms,ms> <rounds> <iterations> [filter] | daemon");
         break;
 }
 
@@ -133,15 +156,25 @@ public class CourseState
 
 public record StoreConfig(string Schema, EventAppendMode Mode = EventAppendMode.Quick, bool Daemon = false);
 
+public enum Arm
+{
+    before,
+    @default,
+    server
+}
+
 public record Scenario(string Name, StoreConfig Config, Func<IDocumentStore, Task<object>> Setup,
     Func<IDocumentStore, object, Task> Work);
 
 public static class Stores
 {
-    public static DocumentStore Build(string connectionString, StoreConfig config)
+    public static DocumentStore Build(string connectionString, StoreConfig config, Arm arm = Arm.@default)
     {
         return DocumentStore.For(opts =>
         {
+            opts.Advanced.CommitInWriteBatch = arm != Arm.before;
+            opts.Advanced.DecideConcurrencyChecksOnServer = arm == Arm.server;
+            opts.DisableNpgsqlLogging = true;
             opts.Connection(connectionString);
             opts.DatabaseSchemaName = config.Schema;
             opts.Events.DatabaseSchemaName = config.Schema;
@@ -189,6 +222,13 @@ public static class Scenarios
         {
             await using var session = store.LightweightSession();
             for (var i = 0; i < 100; i++) session.Store(new Doc(Guid.NewGuid(), "many"));
+            await session.SaveChangesAsync();
+        });
+
+        yield return new Scenario("store 600 documents (2 pages)", docs, nothing, async (store, _) =>
+        {
+            await using var session = store.LightweightSession();
+            for (var i = 0; i < 600; i++) session.Store(new Doc(Guid.NewGuid(), "pages"));
             await session.SaveChangesAsync();
         });
 

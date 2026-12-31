@@ -116,7 +116,7 @@ public sealed class CountingProxy : IAsyncDisposable
                 if (state.ServerHeaderCount < 5) continue;
 
                 state.ServerHeaderCount = 0;
-                if (state.ServerHeader[0] == (byte)'Z') state.ServerSpokeLast = true;
+                if (state.ServerHeader[0] == (byte)'Z' && state.Outstanding > 0) state.Outstanding--;
                 state.ServerSkip = BinaryPrimitives.ReadInt32BigEndian(state.ServerHeader.AsSpan(1, 4)) - 4;
             }
         }
@@ -126,9 +126,13 @@ public sealed class CountingProxy : IAsyncDisposable
     {
         lock (_lock)
         {
-            if (state.ServerSpokeLast || state.Current == null)
+            // The client waited for the server when everything it had asked was answered and it was not in the middle
+            // of a request: no unsynced extended-protocol messages, no partial message. Npgsql sends a prepended
+            // DISCARD ALL or BEGIN as simple queries whose answers arrive while it is still writing the batch, so
+            // a ReadyForQuery alone does not end a round trip.
+            var idle = state.Outstanding == 0 && !state.OpenExtended && state.Pending.Count == 0;
+            if (idle || state.Current == null)
             {
-                state.ServerSpokeLast = false;
                 state.Current = new Flight(state.Id, new List<string>());
                 if (_recording) _flights.Add(state.Current);
             }
@@ -164,14 +168,24 @@ public sealed class CountingProxy : IAsyncDisposable
             var body = data.GetRange(offset + 5, messageLength - 4).ToArray();
             switch (type)
             {
+                case 'S':
+                    state.OpenExtended = false;
+                    state.Outstanding++;
+                    break;
+                case 'E' or 'D' or 'C' or 'H':
+                    state.OpenExtended = true;
+                    break;
                 case 'Q':
+                    state.Outstanding++;
                     state.Current!.Statements.Add(text(body, 0));
                     break;
                 case 'P':
+                    state.OpenExtended = true;
                     var nameEnd = Array.IndexOf(body, (byte)0);
                     state.Current!.Statements.Add(text(body, nameEnd + 1));
                     break;
                 case 'B':
+                    state.OpenExtended = true;
                     // a Bind of an already prepared statement, which carries no SQL
                     var portalEnd = Array.IndexOf(body, (byte)0);
                     var statementEnd = Array.IndexOf(body, (byte)0, portalEnd + 1);
@@ -214,7 +228,8 @@ public sealed class CountingProxy : IAsyncDisposable
         private Flight? _current;
 
         public int Id { get; } = id;
-        public bool ServerSpokeLast;
+        public int Outstanding;
+        public bool OpenExtended;
         public bool StartedUp;
         public readonly byte[] ServerHeader = new byte[5];
         public int ServerHeaderCount;
