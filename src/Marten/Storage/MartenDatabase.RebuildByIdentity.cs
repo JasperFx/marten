@@ -41,6 +41,33 @@ public partial class MartenDatabase
                 .ReadPlansAsync(Options.EventGraph, conn, null, shard, false, token).ConfigureAwait(false), [],
             nameof(ReadRebuildByIdentityPlansAsync), token);
 
+    /// <summary>
+    /// jasperfx#1569: every shard of this database whose rebuild by identity is not completed, abandoned ones included,
+    /// each as one status. One aggregate over <c>mt_rebuild_plan</c>. It creates and migrates nothing, and answers empty
+    /// when the table isn't there.
+    /// </summary>
+    public async Task<IReadOnlyList<RebuildByIdentityStatus>> ReadUnfinishedRebuildsByIdentityAsync(
+        CancellationToken token = default)
+    {
+        await using var conn = CreateConnection();
+        try
+        {
+            await conn.OpenAsync(token).ConfigureAwait(false);
+            return await RebuildByIdentityStorage.ReadUnfinishedAsync(Options.EventGraph, conn, token)
+                .ConfigureAwait(false);
+        }
+        catch (Exception e) when (isMissingEventStorage(e))
+        {
+            // No plan table, so nothing was ever rebuilt by identity
+            logMissingEventStorage(e, nameof(ReadUnfinishedRebuildsByIdentityAsync));
+            return [];
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
     private async Task<T> readRebuildPlansAsync<T>(ShardName shard, Func<NpgsqlConnection, Task<T>> read, T nothing,
         string caller, CancellationToken token)
     {

@@ -110,6 +110,20 @@ or append the event that should make it after the deletion. Documents that are s
 their next event or a rebuild. See
 [Where a deletion takes effect](/events/projections/composite#where-a-deletion-takes-effect).
 
+### Projection definitions are computed differently
+
+This only matters if you ran an alpha of Marten 10.8 and used [projection definitions](/events/projections/definitions), with
+`opts.Projections.TrackDefinitions()` or with a lock file in CI. No release before had them. Marten 10.8.0 also hashes the class of a projection's
+document, and keeps the side effects and the runtime options of a projection apart from the rest of its class. A member
+of a composite that is registered with `AddProjectionWithServices()` had an empty definition before, and has a complete
+one now ([#6532](https://github.com/JasperFx/marten/issues/6532)).
+
+- **Definitions in the database** are recorded anew when a projection starts. That is logged once for each projection
+  and stops none of them, under `ProjectionDefinitionTracking.Throw` either.
+- **A lock file from an alpha** makes `projections definitions --check` fail once, with the answer *Unknown*.
+  Upgrade and write the file again in a change of its own, before you change a projection.
+- `projections definitions` is the new name of `projections fingerprint`. The old name still works.
+
 ## Key Changes in 10.0.0
 
 Several of the changes below add tables or columns to an existing Marten 9 schema. Under `AutoCreate.None`, apply the

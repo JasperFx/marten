@@ -58,4 +58,8 @@
         <Compile Remove="Unions/**/*.cs" />
     </ItemGroup>
 
+  <ItemGroup>
+    <!-- Definitions that a released version recorded -->
+    <None Update="ProjectionDefinitions\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

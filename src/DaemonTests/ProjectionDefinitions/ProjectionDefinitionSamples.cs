@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events;
 using JasperFx.Events.Projections;
+using JasperFx.Events.Projections.Definitions;
 using JasperFx.Events.TestSupport;
 using Marten;
 using Marten.Events.Projections;
@@ -77,6 +78,30 @@ public static class ProjectionDefinitionSamples
             Console.WriteLine(
                 $"{definition.Name} v{definition.Version} in {definition.DatabaseIdentifier}: mixed since {definition.ChangedAt:u}");
             Console.WriteLine(change.Describe());
+        }
+
+        #endregion
+    }
+
+    public static async Task composite_keep_reports(IDocumentStore store, CancellationToken token)
+    {
+        #region sample_composite_keep_reports
+
+        // Compared with a lock file. No database is opened
+        var recorded = ProjectionDefinitionLock.ReadFrom("projections.lock.json");
+        var reports = store.Advanced.CompositeKeepReports(recorded.Entries.Select(x => x.Definition));
+
+        // Or with what every database has recorded, for a store that tracks definitions
+        reports = await store.Advanced.FetchCompositeKeepReportsAsync(token);
+
+        foreach (var report in reports)
+        {
+            Console.WriteLine($"{report.Name}: {report.CouldKeep} of {report.Members.Count} could keep their documents");
+
+            foreach (var member in report.Members.Where(x => !x.CouldKeep))
+            {
+                Console.WriteLine($"{member.Name}: {string.Join("; ", member.Reasons.Select(x => x.Text))}");
+            }
         }
 
         #endregion

@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events;
@@ -36,12 +37,37 @@ public partial class MartenDatabase
     public async Task<IReadOnlyList<ProjectionDefinitionState>> FetchProjectionDefinitionsAsync(
         CancellationToken token = default)
     {
+        return await fetchProjectionDefinitionsAsync(true, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// marten#5247: the same, without creating or migrating anything. For a report that a build makes before it is
+    /// deployed, on a database that another build is still using.
+    /// </summary>
+    internal Task<IReadOnlyList<ProjectionDefinitionState>> ReadProjectionDefinitionsAsItIsAsync(CancellationToken token)
+        => fetchProjectionDefinitionsAsync(false, token);
+
+    /// <summary>
+    /// jasperfx#1569: the same rows as <see cref="FetchProjectionDefinitionsAsync" />, for a monitoring tool that reads
+    /// them through <see cref="IEventStore.FetchRecordedProjectionDefinitionsAsync" />. It creates and migrates nothing.
+    /// </summary>
+    public async Task<IReadOnlyList<RecordedProjectionDefinition>> ReadRecordedProjectionDefinitionsAsync(
+        CancellationToken token = default)
+    {
+        var states = await ReadProjectionDefinitionsAsItIsAsync(token).ConfigureAwait(false);
+        return states.Select(x => new RecordedProjectionDefinition(x.DatabaseIdentifier, x.Name, x.Version, x.Stored,
+            x.RegisteredBy, x.CreatedAt, x.ChangedAt, x.CleanAt)).ToArray();
+    }
+
+    private async Task<IReadOnlyList<ProjectionDefinitionState>> fetchProjectionDefinitionsAsync(bool migrate,
+        CancellationToken token)
+    {
         if (Options.Projections.DefinitionTracking == null) return [];
 
         IReadOnlyList<StoredDefinitionRow> rows;
         try
         {
-            rows = await readDefinitionsAsync(null, null, token).ConfigureAwait(false);
+            rows = await readDefinitionsAsync(null, null, token, migrate).ConfigureAwait(false);
         }
         catch (ProjectionDefinitionStorageMissingException)
         {
@@ -71,9 +97,9 @@ public partial class MartenDatabase
         => readDefinitionsAsync(name, null, token);
 
     private async Task<IReadOnlyList<StoredDefinitionRow>> readDefinitionsAsync(string? name, uint? version,
-        CancellationToken token)
+        CancellationToken token, bool migrate = true)
     {
-        await EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
+        if (migrate) await EnsureStorageExistsAsync(typeof(IEvent), token).ConfigureAwait(false);
 
         var rows = new List<StoredDefinitionRow>();
 
@@ -171,8 +197,9 @@ public partial class MartenDatabase
     internal async Task<bool> TryUpdateProjectionDefinitionAsync(StoredDefinitionRow read,
         StoredProjectionDefinition stored, string? registeredBy, CancellationToken token)
     {
-        var currentChanged = !stored.Current.Equals(read.State.Stored.Current);
-        var cleanChanged = !stored.Clean.Equals(read.State.Stored.Clean);
+        // Not for a row that only gets the components it was recorded without: nothing changed at this moment
+        var currentChanged = !stored.Current.IsSameAs(read.State.Stored.Current);
+        var cleanChanged = !stored.Clean.IsSameAs(read.State.Stored.Clean);
 
         await using var conn = CreateConnection();
         try

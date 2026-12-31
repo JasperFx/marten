@@ -21,8 +21,8 @@ public class classifying_a_changed_projection_definition: DefinitionTestContext
 {
     private readonly RecordingLogger theLogger = new();
 
-    private DocumentStore theNode()
-        => StoreOptions(Node<DefTripProjectionB>(ProjectionDefinitionTracking.Warn, theLogger));
+    private DocumentStore theNode(ProjectionDefinitionTracking tracking = ProjectionDefinitionTracking.Warn)
+        => StoreOptions(Node<DefTripProjectionB>(tracking, theLogger));
 
     private static string aCodeKey(DocumentStore store)
         => RunningDefinition(store).Components.Keys.First(DefinitionKeys.IsCode);
@@ -177,6 +177,35 @@ public class classifying_a_changed_projection_definition: DefinitionTestContext
 
         DefinitionEntries(theLogger, LogLevel.Warning).ShouldBeEmpty();
         DefinitionEntries(theLogger, LogLevel.Information).Single().Message.ShouldContain("Code not compared");
+    }
+
+    // Its code may have changed with the name, and that can't be told
+    [Theory]
+    [InlineData(ProjectionDefinitionTracking.Warn)]
+    [InlineData(ProjectionDefinitionTracking.Throw)]
+    public async Task a_renamed_class_is_reported_once_and_stops_nothing(ProjectionDefinitionTracking tracking)
+    {
+        var store = theNode(tracking);
+        await SeedEarlierDefinitionAsync(store, earlier =>
+        {
+            foreach (var key in earlier.Keys.Where(DefinitionKeys.IsCode).ToArray())
+            {
+                earlier.Remove(key, out var hash);
+                earlier[key.Insert(key.IndexOf(':', DefinitionKeys.Code.Length), "BeforeTheRename")] = hash!;
+            }
+        });
+
+        await RunNodeAsync(store);
+
+        var state = await StateAsync(store);
+        state!.IsMixed.ShouldBeFalse();
+
+        // Which projection, why, and where to look
+        var said = DefinitionEntries(theLogger, LogLevel.Warning).Single().Message;
+        said.ShouldContain("couldn't fully compare the two definitions of projection " + state.Name);
+        said.ShouldContain("because a class was renamed");
+        said.ShouldContain($"projections definitions --projection \"{state.Name}\"");
+        said.ShouldContain("projections definitions --check <lock file>");
     }
 
     [Fact]

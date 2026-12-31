@@ -332,7 +332,7 @@ internal sealed class ProjectionDefinitionTracker
     }
 
     /// <summary>
-    /// Refuse, with the exception <c>projections fingerprint --accept</c> prints, on a store that does not track
+    /// Refuse, with the exception <c>projections definitions --accept</c> prints, on a store that does not track
     /// projection definitions.
     /// </summary>
     internal static void AssertTracking(StoreOptions options)
@@ -368,6 +368,14 @@ internal sealed class ProjectionDefinitionTracker
             switch (evaluation.Finding)
             {
                 case ProjectionDefinitionFinding.Unchanged:
+                    // marten#5247: recorded before all of today's components were part of a definition. Nothing to
+                    // report. When another node writes the row at the same moment, the next start does this
+                    if (evaluation.ToStore != null)
+                    {
+                        await database.TryUpdateProjectionDefinitionAsync(row!, evaluation.ToStore, null, token)
+                            .ConfigureAwait(false);
+                    }
+
                     return;
 
                 case ProjectionDefinitionFinding.FirstSeen:
@@ -416,10 +424,22 @@ internal sealed class ProjectionDefinitionTracker
                     var (comparison, note) =
                         await settleAsync(database, source, evaluation.AgainstClean!, token).ConfigureAwait(false);
 
+                    // An earlier change left the documents a mix, and one that needs nothing doesn't undo that
+                    if (row!.State.IsMixed &&
+                        comparison.Answer is ProjectionChangeAnswer.Nothing or ProjectionChangeAnswer.Unknown)
+                    {
+                        comparison = ProjectionDefinitionComparison
+                            .Compare(row.State.Stored.Clean, row.State.Stored.Current).WithStoredEvents(true);
+                        note = "This is the earlier change that the projection was not rebuilt for.";
+                    }
+
                     // Nothing is needed for the stored documents, so they are not a mix: the new definition is the
-                    // clean one
+                    // clean one. The same when it can't be told: a renamed class, or a definition that an earlier
+                    // version recorded in another way or without seeing the projection (marten#6532), is no reason to
+                    // call the documents a mix or to stop the projection. It is said once
                     var nothingNeeded = comparison.Answer == ProjectionChangeAnswer.Nothing;
-                    var toStore = nothingNeeded ? evaluation.ToStore!.Accept() : evaluation.ToStore!;
+                    var unknown = comparison.Answer == ProjectionChangeAnswer.Unknown;
+                    var toStore = nothingNeeded || unknown ? evaluation.ToStore!.Accept() : evaluation.ToStore!;
 
                     if (!await database.TryUpdateProjectionDefinitionAsync(row!, toStore, registeredBy(source), token)
                             .ConfigureAwait(false))
@@ -434,6 +454,23 @@ internal sealed class ProjectionDefinitionTracker
                         report(database, running, "Changed:Nothing", LogLevel.Information,
                             "The definition of projection {Projection} (version {Version}) changed in a way that needs nothing for the documents stored in database {Database}. The new definition was recorded.\n{Description}",
                             running.Name, running.Version, database.Identifier, description);
+                        return;
+                    }
+
+                    if (comparison.OnlyTheFormatDiffers)
+                    {
+                        report(database, running, "Changed:Format", LogLevel.Information,
+                            "The definition of projection {Projection} (version {Version}) was recorded in database {Database} by another version of Marten, which hashes code differently. Its structure is the same. Whether its code changed at the same time as Marten can't be told. The definition was recorded anew, and changes are found again from now on.",
+                            running.Name, running.Version, database.Identifier);
+                        return;
+                    }
+
+                    if (unknown)
+                    {
+                        report(database, running, "Changed:Unknown",
+                            wasNotSeenBefore(comparison) ? LogLevel.Information : levelFor(tracking),
+                            "Marten couldn't fully compare the two definitions of projection {Projection} (version {Version}) in database {Database}, so it doesn't know whether the stored documents need anything. The projection keeps running. The new definition was recorded, and this is not logged again. If the projection did change, rebuild it or bump its version. The reason:\n{Description}\n{HowToSeeMore}",
+                            running.Name, running.Version, database.Identifier, description, howToSeeMore(running.Name));
                         return;
                     }
 
@@ -473,8 +510,30 @@ internal sealed class ProjectionDefinitionTracker
     {
         return
             $"To clear it: rebuild the projection ('projections rebuild --projection {projectionName}', or IProjectionDaemon.RebuildProjectionAsync), " +
-            $"bump its version, or accept the change as it is with 'projections fingerprint --accept {projectionName}' " +
+            $"bump its version, or accept the change as it is with 'projections definitions --accept {projectionName}' " +
             $"or store.Advanced.AcceptProjectionDefinitionAsync(\"{projectionName}\", token).";
+    }
+
+    // The database holds the new definition as the clean one by now, so only a lock file still has the earlier one
+    private static string howToSeeMore(string projectionName)
+    {
+        return
+            $"To see more: 'projections definitions --projection \"{projectionName}\"' shows what the definition of this build holds, " +
+            "and 'projections definitions --check <lock file>' compares this build with the lock file of the version before.";
+    }
+
+    // Nothing hints at a change when it is only that the earlier definition, or the one of a member, has no code to compare
+    // with. A renamed class does, and so does code that was seen before and isn't now
+    private static bool wasNotSeenBefore(ProjectionDefinitionComparison comparison)
+    {
+        if (!comparison.CodeCompared)
+        {
+            return comparison is { Before: { } before, After: { HasCode: true } after } &&
+                   (!before.HasCode || before.Scheme != after.Scheme);
+        }
+
+        var unknown = comparison.Members.Where(x => x.Answer == ProjectionChangeAnswer.Unknown).ToArray();
+        return comparison.Changes.Count == 0 && unknown.Length > 0 && unknown.All(wasNotSeenBefore);
     }
 
     private static LogLevel levelFor(ProjectionDefinitionTracking tracking)
@@ -563,7 +622,7 @@ internal sealed class ProjectionDefinitionTracker
 
         // A composite takes the answer of the member that needs the most. With no stored events for that member,
         // the others still stand
-        if (comparison.Members.Any(x => !x.DependsOnStoredEvents && x.Answer != ProjectionChangeAnswer.Nothing))
+        if (comparison.Members.Any(x => !x.DependsOnStoredEvents && x.Answer is not (ProjectionChangeAnswer.Nothing or ProjectionChangeAnswer.Unknown)))
         {
             return (comparison, "The store holds no events of the added types, and another member of the composite changed as well.");
         }

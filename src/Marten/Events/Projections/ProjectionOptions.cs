@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -329,6 +330,38 @@ public class ProjectionOptions: ProjectionGraph<IProjection, IDocumentOperations
         foreach (var planner in FetchPlanners) yield return planner;
 
         foreach (var planner in _builtInPlanners) yield return planner;
+    }
+
+    private readonly ConcurrentDictionary<string, Type> _eventTypesOfCompositeMembers = new();
+    private readonly ConcurrentDictionary<string, bool> _sharedAliases = new();
+
+    // marten#6533: the event types of a composite's members aren't registered, as those of every other projection are. This
+    // finds the one with an alias, for an event whose stored class is gone. Registering them would settle their aliases, and
+    // events of another class with the same alias would be taken for theirs
+    internal Type? FindEventTypeOfCompositeMember(string eventTypeName)
+    {
+        // Asked for every such event, and a rebuild reads them all
+        if (_eventTypesOfCompositeMembers.TryGetValue(eventTypeName, out var known)) return known;
+
+        var events = _options.EventGraph;
+        var types = All.OfType<CompositeProjection>().SelectMany(x => x.AllProjections()).OfType<EventFilterable>()
+            .SelectMany(x => x.IncludedEventTypes).SelectMany(x => x.ExpandToCaseTypes()).Distinct()
+            // An alias that was set by hand is the only one the type has
+            .Where(type => (events.AllEvents().FirstOrDefault(x => x.DocumentType == type)?.EventTypeName ??
+                            type.GetEventTypeName(events.EventNamingStyle)) == eventTypeName)
+            .ToArray();
+
+        if (types.Length == 1) return _eventTypesOfCompositeMembers.GetOrAdd(eventTypeName, types[0]);
+
+        if (types.Length > 1 && _sharedAliases.TryAdd(eventTypeName, true))
+        {
+            ILogger logger = _options.DotNetLogger ?? _options.LogFactory?.CreateLogger<ProjectionOptions>() ?? NullLogger<ProjectionOptions>.Instance;
+            logger.LogWarning(
+                "The stored class of an event with the alias '{EventTypeName}' can't be loaded, and several event types of composite projections have that alias: {EventTypes}. Register the right one with Events.AddEventType()",
+                eventTypeName, types.Select(x => x.FullNameInCode()).Join(", "));
+        }
+
+        return null;
     }
 
     internal void AttachServiceProvider(IServiceProvider services)

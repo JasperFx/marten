@@ -560,6 +560,7 @@ public abstract class EventDocumentStorage: IEventStorage, ILinqDocumentStorage
         }
 
         var type = Events.ResolveEventType(dotnetTypeName)
+                   ?? Events.Options.Projections.FindEventTypeOfCompositeMember(eventTypeName)
                    ?? throw new UnknownEventTypeException(dotnetTypeName, sequence);
 
         return Events.EventMappingFor(type);

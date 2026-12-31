@@ -107,6 +107,46 @@ internal static class RebuildByIdentityStorage
     }
 
     /// <summary>
+    /// jasperfx#1569: every shard whose plans are not all completed, each as one status by the rules of
+    /// <see cref="RebuildByIdentityStatus.RollUp" />. One aggregate over the whole table, for a monitoring tool.
+    /// </summary>
+    public static async Task<IReadOnlyList<RebuildByIdentityStatus>> ReadUnfinishedAsync(EventGraph events,
+        NpgsqlConnection conn, CancellationToken token)
+    {
+        await using var command = new NpgsqlCommand(
+            "select shard_name, count(*), min(tenant_id), max(ceiling), sum(total)::bigint, sum(completed)::bigint, sum(failed)::bigint, min(started_at), max(last_page_at), " +
+            $"bool_or(status = '{Seeding}'), bool_or(status = '{Abandoned}') " +
+            $"from {PlanTable(events)} group by shard_name having not bool_and(status = '{Completed}') order by shard_name",
+            conn);
+
+        var unfinished = new List<RebuildByIdentityStatus>();
+        await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            // A key that isn't a shard name was written by something else
+            if (!ShardName.TryParse(reader.GetString(0), out var shard)) continue;
+
+            var plans = reader.GetInt64(1);
+            var state = reader.GetBoolean(9) ? RebuildByIdentityState.Seeding
+                : reader.GetBoolean(10) ? RebuildByIdentityState.Abandoned
+                : RebuildByIdentityState.Rebuilding;
+            var lastPageAt = await reader.IsDBNullAsync(8, token).ConfigureAwait(false)
+                ? (DateTimeOffset?)null
+                : await reader.GetFieldValueAsync<DateTimeOffset>(8, token).ConfigureAwait(false);
+
+            unfinished.Add(new RebuildByIdentityStatus(shard!, state, reader.GetInt64(3), reader.GetInt64(4),
+                reader.GetInt64(5), reader.GetInt64(6),
+                await reader.GetFieldValueAsync<DateTimeOffset>(7, token).ConfigureAwait(false), lastPageAt)
+            {
+                TenantId = plans == 1 ? reader.GetString(2) : null,
+                Plans = (int)plans
+            });
+        }
+
+        return unfinished;
+    }
+
+    /// <summary>
     /// The plans of a shard as one status, by the rules of <see cref="RebuildByIdentityStatus.RollUp" />, computed
     /// by one aggregate over the shard's plan rows. The daemon reads it before every start of a shard.
     /// </summary>

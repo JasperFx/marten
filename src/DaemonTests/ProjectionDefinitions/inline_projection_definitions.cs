@@ -87,7 +87,7 @@ public class inline_projection_definitions: DefinitionTestContext
             AppendTripAsync(changed, new DefTripStarted("two")));
         refusal.ProjectionName.ShouldBe(Projection);
         refusal.Message.ShouldContain("Re-fold");
-        refusal.Message.ShouldContain($"projections fingerprint --accept {Projection}");
+        refusal.Message.ShouldContain($"projections definitions --accept {Projection}");
 
         // And again: the documents must not become a mix by waiting
         await Should.ThrowAsync<ProjectionDefinitionChangedException>(() =>

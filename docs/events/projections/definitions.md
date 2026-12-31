@@ -26,7 +26,7 @@ A definition is a set of readable components for one projection name and version
 | Part | Where it comes from | What it holds |
 | --- | --- | --- |
 | Structure | Read at runtime from types and member signatures | The kind of projection and its lifecycle, the document type and its members, the identity type, the handled event types with their kinds of handler (`Create`, `Apply`, `ShouldDelete`), the kinds of identity rule of a multi-stream projection, the stream type filter |
-| Code | Hashed at compile time by the JasperFx source generator, which ships inside the Marten package | One hash for each conventional handler, and one for the rest of the projection class |
+| Code | Hashed at compile time by the JasperFx source generator, which ships inside the Marten package | One hash for each conventional handler, one for the rest of the projection class, one for the options that only decide how the projection runs, and one for the class of the document |
 
 The name and the version are the key. A version bump is a new definition, not a changed one.
 
@@ -35,11 +35,12 @@ application was compiled. See [the limits](#limits) for what it does not see.
 
 ## What a change needs
 
-Comparing two definitions of the same projection gives one of four answers and the list of components that differ:
+Comparing two definitions of the same projection gives one of five answers and the list of components that differ:
 
 | Answer | When | How far to trust it |
 | --- | --- | --- |
 | Nothing | Every component is the same, or only event types were added and the store holds no events of those types | Reliable for what a definition holds. See [the limits](#limits) for what it does not hold |
+| Unknown | Nothing that could be compared needs a rebuild, and something could not be compared: a projection class was renamed, or the earlier definition holds nothing about the projection. Also when a projection went from inline to async | You decide. If only a name changed, nothing is needed |
 | Backfill a member | Members were added to the document, handlers changed with them, and nothing was removed | Advice. The check cannot tell whether the changed handlers only set the new member. Until a member can be backfilled without a version bump, the printed advice is to re-fold or to bump the version |
 | Re-fold | A handler's code changed, a document member was removed or renamed, or event types were added that the store already holds | For a changed handler: low. A refactoring and a change in behavior look the same, and renaming a local variable trips it |
 | New version | A document member changed its type, the identity or the document type changed, a handler or an event type was removed, an identity rule changed | Exact that every stored document is affected. Whether that becomes a new version or a rebuild in place is your choice |
@@ -48,18 +49,18 @@ The answer is a worst case: the least that is certain to be enough for what was 
 
 ## The check in a pull request
 
-The `projections` command has a `fingerprint` action. It builds the application's host, never starts it, and opens
-no database.
+The `projections` command has a `definitions` action. It builds the application's host, never starts it, and opens
+no database. Its earlier name, `projections fingerprint`, still works.
 
 ```bash
 # Print the definition of every projection
-dotnet run -- projections fingerprint
+dotnet run -- projections definitions
 
 # Write the definitions to a lock file, and check that file in
-dotnet run -- projections fingerprint --write projections.lock.json
+dotnet run -- projections definitions --write projections.lock.json
 
 # Compare the build with the lock file. Fails when they differ
-dotnet run -- projections fingerprint --check projections.lock.json
+dotnet run -- projections definitions --check projections.lock.json
 ```
 
 `--check` prints, for each projection that differs, the components that changed and the answer, and exits with a
@@ -69,6 +70,16 @@ non-zero code. `--fail-on Refold` only fails for a change that needs a re-fold o
 The way to use it: a pull request that changes a projection without touching the lock file fails the build. The
 author bumps the version where the answer asks for it, then writes the lock file again. The diff of the lock file
 shows a reviewer what kind of change it is.
+
+A line that begins with `Recommendation:` says it in plain words, for example `3 of 13 members changed, 10 are rebuilt
+without a change, as far as the definition shows`. After a version bump everything else is still compared, for each
+member of a composite too, so you can see whether the bump was needed.
+
+::: tip
+Let CI publish the report where a reviewer reads it, and don't make it fail the build. A refactoring trips the code hash
+as well, and a team that has to write the lock file again for every one of them soon does it without reading. At
+runtime, start with [`ProjectionDefinitionTracking.Warn`](#tracking-definitions-in-the-database).
+:::
 
 The same check runs from a test:
 
@@ -84,7 +95,7 @@ public static void projections_match_the_lock_file(IHost host)
     host.Services.AssertProjectionDefinitionsMatch("projections.lock.json");
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L40-L51' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_projection_definitions_lock_file_test' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L41-L52' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_projection_definitions_lock_file_test' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The check has no database, so for added event types it cannot say whether the store holds events of those types.
@@ -111,7 +122,7 @@ services.AddMarten(opts =>
     opts.Projections.TrackDefinitions(ProjectionDefinitionTracking.Warn);
 });
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L22-L37' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_track_projection_definitions' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L23-L38' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_track_projection_definitions' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 With tracking on, the event store schema has one more table, `mt_projection_definitions`. It holds one row per
@@ -138,7 +149,7 @@ under another.
 | --- | --- |
 | No row yet | Stores this build's definition as `clean` and `current` |
 | The same as `current`, and not mixed | Nothing |
-| Different from `current`, same version | Compares with `clean`, stores the new definition as `current`, and reports the change according to the mode. If the answer is *Nothing*, the new definition becomes `clean` as well and nothing is reported as mixed |
+| Different from `current`, same version | Compares with `clean`, stores the new definition as `current`, and reports the change according to the mode. If the answer is *Nothing*, the new definition becomes `clean` as well and nothing is reported as mixed. If it is *Unknown*, the same, and it is reported once, in every mode without stopping the projection |
 | The same as `current`, and mixed | Reports it again. A mixed state is reported at every start until it is cleared |
 | The same as an entry in `history` | This node runs older code than another node has already run. See [rolling deployments](#rolling-deployments) |
 
@@ -148,7 +159,7 @@ The three modes differ in how a change is reported:
 | --- | --- |
 | `Record` | Logged at information level |
 | `Warn` | Logged as a warning, with the changed components, the answer and how to clear it |
-| `Throw` | The projection does not run, so no document is written under the changed definition. See below |
+| `Throw` | The projection does not run, so no document is written under the changed definition. See below. When the answer is *Unknown*, it does run: Marten logs that once and records the new definition |
 
 Under `Throw`:
 
@@ -167,9 +178,34 @@ Under `Throw`:
 
 The exception names the database, and lists the changed components, the answer, and how to clear it.
 
+`Throw` does not stop a projection when Marten can't tell whether it changed, for example after its class was renamed. A
+harmless rename would stop it as well. So a real change that is made together with the rename is only one warning in the
+log, which names the projection and the reason. Two things help against that:
+
+- Rename a projection class in a change of its own, and change what it does in another one.
+- Compare the lock file in CI. `projections definitions --check projections.lock.json` fails for *Unknown* too, unless
+  you pass `--fail-on`.
+
+An async projection that has no progress yet starts at the first event. So when a projection goes from inline to async
+and nothing else changed, call `SubscribeAsInlineToAsync()` on its options, or it applies every event again to the
+documents that are there. The comparison answers *Unknown* for that change and names the method, because a definition
+does not hold where a projection starts. See
+[migrating a projection from inline to async](/events/async-daemon/operations#migrating-a-projection-from-inline-to-async).
+
 For added event types the store asks the database whether it holds any event of those types. With
 `opts.Events.EnableEventTypeIndex` that is answered from an index. Without it the question is a scan of the events
 table, so Marten gives it five seconds and otherwise takes it that such events exist.
+
+### When Marten itself is upgraded
+
+A new version of Marten can hash code in another way. The definitions recorded before can then not be compared with the
+ones of today, and that is not a change to your projections. When a projection starts, Marten records its definition
+anew, logs that once at information level, and does not take its documents for a mix. No projection is stopped for it,
+under `Throw` either. A change to the structure is still found, and documents that were a mix before the upgrade stay
+one.
+
+A lock file from before the upgrade makes `--check` fail once, with one paragraph for all projections. Upgrade Marten
+and write the file again in a change of its own, before you change a projection.
 
 ## Clearing a changed definition
 
@@ -190,17 +226,17 @@ await store.Advanced.AcceptProjectionDefinitionAsync("DefTrip", token);
 // Or in the database of one tenant
 await store.Advanced.AcceptProjectionDefinitionAsync("DefTrip", "tenant3", token);
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L55-L63' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_accept_projection_definition' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L56-L64' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_accept_projection_definition' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 From the command line:
 
 ```bash
 # In every database of the store. Asks for confirmation; --yes skips the question
-dotnet run -- projections fingerprint DefTrip --accept
+dotnet run -- projections definitions DefTrip --accept
 
 # In one database
-dotnet run -- projections fingerprint DefTrip --accept --database tenant3
+dotnet run -- projections definitions DefTrip --accept --database tenant3
 ```
 
 Accepting takes the definition the projection has in the build that runs the command. It can run before any node
@@ -226,8 +262,102 @@ foreach (var definition in definitions.Where(x => x.IsMixed))
     Console.WriteLine(change.Describe());
 }
 ```
-<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L68-L82' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fetch_projection_definitions' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L69-L83' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fetch_projection_definitions' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+### From a tool that doesn't know Marten <Badge type="tip" text="10.8" />
+
+A monitoring tool such as CritterWatch reads the same rows through `IEventStore`, which every store of the Critter
+Stack implements. Ask `TracksProjectionDefinitions` first: it is true when `TrackDefinitions()` is on, and touches no
+database. Then `FetchRecordedProjectionDefinitionsAsync(databaseIdentifier, token)` returns, for each database, the
+recorded definitions, what changed in a mixed one as values (the components, the answer and its caveat), and the
+projections that database has no definition of yet. For a composite, each member says whether its documents were
+kept or rebuilt with the composite's version. In 10.8 Marten rebuilds every member with its composite, so every member
+says `Rebuilt`.
+
+`SupportsRebuildByIdentity` and `FetchUnfinishedRebuildsByIdentityAsync(databaseIdentifier, token)` list every rebuild
+by identity that started and didn't finish, abandoned ones included, with how it finds identities and how far it is.
+It is one query over `mt_rebuild_plan` for each database. Neither call creates or migrates anything. Both are described
+in [JasperFx's documentation](https://shared-libs.jasperfx.net/events/projection-definitions#for-a-monitoring-tool).
+
+## Which members of a composite could keep their documents
+
+A new version of a [composite projection](/events/projections/composite) rebuilds every member, also the ones that did
+not change. Marten can report which members could keep the documents they have, and the reason for each one that could
+not. You can read it before you deploy the new version:
+
+```bash
+# Compare this build with the lock file of the version that is deployed. No database is opened
+dotnet run -- projections definitions --keep-report --against projections.lock.json
+
+# Compare this build with what each database has recorded, for a store that tracks definitions
+dotnet run -- projections definitions --keep-report
+
+# Also write the report to a file
+dotnet run -- projections definitions --keep-report --json report.json
+```
+
+::: warning
+It is only a report. Marten 10.8 keeps nothing: a new version of a composite still rebuilds every member.
+:::
+
+From code:
+
+<!-- snippet: sample_composite_keep_reports -->
+<a id='snippet-sample_composite_keep_reports'></a>
+```cs
+// Compared with a lock file. No database is opened
+var recorded = ProjectionDefinitionLock.ReadFrom("projections.lock.json");
+var reports = store.Advanced.CompositeKeepReports(recorded.Entries.Select(x => x.Definition));
+
+// Or with what every database has recorded, for a store that tracks definitions
+reports = await store.Advanced.FetchCompositeKeepReportsAsync(token);
+
+foreach (var report in reports)
+{
+    Console.WriteLine($"{report.Name}: {report.CouldKeep} of {report.Members.Count} could keep their documents");
+
+    foreach (var member in report.Members.Where(x => !x.CouldKeep))
+    {
+        Console.WriteLine($"{member.Name}: {string.Join("; ", member.Reasons.Select(x => x.Text))}");
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L88-L107' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_composite_keep_reports' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Two rules decide most of it:
+
+- **Members that read each other's documents are kept together or not at all**, in both directions and whatever their
+  stages. A member can read what a later stage writes.
+- **Most reads can't be seen.** A member that overrides `EnrichEventsAsync()`, or is given a session in any other way,
+  could load any document. As long as one such member doesn't say what it reads, a change to any member means that none
+  of them could keep its documents. The report names the members that say nothing.
+
+So say what your members read, on their options:
+
+```cs
+// It loads documents that another member writes
+projection.Options.ReadsDocumentsOf<Customer>();
+
+// Whatever it loads, no member of this composite writes it
+projection.Options.ReadsNoOtherMember();
+```
+
+Adding these changes no document, and needs no new version and no rebuild. Marten does not check that they are true.
+
+A member can also be ruled out by itself: an event projection, a flat table projection, a projection that implements
+`IProjection` directly, one registered with `AddProjectionWithServices()`, and one whose documents are in the tables of
+an EF Core `DbContext`.
+
+The report does not look at the progress of a database or at its tables, and it is as blind as the definitions are. See
+[the limits](#limits).
+
+With `TrackDefinitions()`, the report from the databases reads `mt_projection_definitions` and changes nothing. It does
+not create or migrate the table either, so you can run it against a database that the deployed version is using.
+
+The [JasperFx documentation](https://shared-libs.jasperfx.net/events/projection-definitions) has an example of the
+output and every reason.
 
 ## Multi-tenancy
 
@@ -252,10 +382,18 @@ meantime are written under the old definition, which is why the state stays mixe
 
 ## Limits
 
-- **Only what the source generator sees.** It hashes the projection class and the aggregate when they are C# and in
-  the project being compiled. It does not follow calls: a helper method, an extension method or a service called
-  from `Apply` can change behavior without changing any hash. Base classes in another assembly, lambdas passed at
-  registration outside the class, serializer settings and F# code are not seen either.
+- **Only what the source generator sees.** It hashes the projection class and the class of its document, with their
+  base classes, when they are C# and in the project being compiled. It does not follow calls: a helper method in
+  another class, an extension method, a service, or a helper that several groupers share can change behavior without
+  changing any hash. The classes of a document's members, base classes in another assembly, lambdas passed at
+  registration outside the class, serializer settings and F# code are not seen either. A
+  [replay test](https://shared-libs.jasperfx.net/events/projection-definitions#a-replay-test-for-what-no-hash-can-see)
+  finds a change there: recorded streams in, whole documents compared.
+- **Side effects and runtime options need nothing.** A change to `RaiseSideEffects()`, or to an option such as
+  `Options.BatchSize` or `Options.CacheLimitPerTenant` that the constructor sets to a constant, is listed and does not
+  ask for a re-fold. Setting only the
+  `Version` there is no change to the class, because a definition holds the version by itself. Every other statement of
+  the constructor asks for a re-fold.
 - **A projection without code hashes** still has its structure. An explicit `IProjection` and a class in an
   assembly built without the generator are compared by structure, and the comparison says "code not compared".
   An explicit projection can add components of its own by implementing `IProjectionDefinitionSource`.
@@ -269,7 +407,9 @@ meantime are written under the old definition, which is why the state stays mixe
   changed components before acting on it.
 - **Backfill a member is advice.** Marten cannot backfill a member without a version bump yet.
 - **A composite projection** has one version for all of its members, so the answer is the one of the member that
-  needs the most.
+  needs the most. The members are compared one by one, also after
+  a new version, and the [report on its members](#which-members-of-a-composite-could-keep-their-documents)
+  shows which of them could keep their documents.
 - **"The store holds no events of those types"** is cheap only with `opts.Events.EnableEventTypeIndex`.
 - The table is created only for a store that tracks definitions. If the store does not create schema objects
   itself and the table is missing, the store logs one warning per database and compares nothing until the

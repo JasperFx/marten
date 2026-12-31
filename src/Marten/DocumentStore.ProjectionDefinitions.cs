@@ -5,9 +5,11 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events;
+using JasperFx.Events.Aggregation;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Projections.Definitions;
+using JasperFx.Events.Subscriptions;
 using JasperFx.MultiTenancy;
 using Marten.Events.Projections;
 using Marten.Storage;
@@ -33,11 +35,64 @@ public partial class DocumentStore
     /// <summary>
     ///     The definition of every registered projection, inline and async, as this build has it. Overrides the
     ///     default, which answers from the async shards alone and so leaves the inline projections out. It reads
-    ///     types and the assembly's attributes only: no database is opened, so <c>projections fingerprint</c> and
+    ///     types and the assembly's attributes only: no database is opened, so <c>projections definitions</c> and
     ///     <c>AssertProjectionDefinitionsMatch</c> work for a Marten application with no database to reach.
     /// </summary>
     IReadOnlyList<ProjectionDefinition> IEventStore.ProjectionDefinitions()
         => Options.Projections.ProjectionDefinitions();
+
+    /// <summary>
+    ///     marten#5247: which members of each composite projection could keep their documents under a new version of it,
+    ///     and why the others couldn't, compared with definitions from a lock file. Only a report, and no database is
+    ///     opened. Overrides the default to say which documents aren't in tables of Marten's own.
+    /// </summary>
+    IReadOnlyList<CompositeKeepReport> IEventStore.CompositeKeepReports(IEnumerable<ProjectionDefinition> earlier)
+    {
+        var store = ((IEventStore)this).Subject.ToString();
+        return CompositeKeepReport.ForAll(Options.Projections.All, earlier, whyDocumentsCantBeCopied)
+            .Select(x => x with { Store = store }).ToArray();
+    }
+
+    /// <summary>
+    ///     marten#5247: the same reports, compared with what the databases of this store have recorded. It reads
+    ///     <c>mt_projection_definitions</c> and changes nothing: no schema object is created or migrated either, because
+    ///     it is meant to be read before this build is deployed.
+    /// </summary>
+    async Task<IReadOnlyList<CompositeKeepReport>> IEventStore.CompositeKeepReportsAsync(string? databaseIdentifier,
+        CancellationToken token)
+    {
+        if (Options.Projections.DefinitionTracking == null)
+        {
+            throw new NotSupportedException(
+                $"This store does not track projection definitions, so no database has one to compare with. Compare with a lock file, or turn it on with opts.Projections.{nameof(ProjectionOptions.TrackDefinitions)}().");
+        }
+
+        var store = ((IEventStore)this).Subject.ToString();
+        var reports = new List<CompositeKeepReport>();
+        foreach (var database in await definitionDatabasesAsync(databaseIdentifier).ConfigureAwait(false))
+        {
+            var states = await database.ReadProjectionDefinitionsAsItIsAsync(token).ConfigureAwait(false);
+            foreach (var composite in Options.Projections.All.OfType<CompositeProjection>())
+            {
+                if (CompositeKeepReport.PickEarlier(states, x => x.Stored.Current, composite) is not { } state) continue;
+
+                if (CompositeKeepReport.For(composite, state.Stored.Current, state.IsMixed, whyDocumentsCantBeCopied) is
+                    { } report)
+                {
+                    reports.Add(report with { Store = store, Database = database.Identifier });
+                }
+            }
+        }
+
+        return reports;
+    }
+
+    // What a definition doesn't show. The documents of an EF Core projection are rows of its DbContext
+    private string? whyDocumentsCantBeCopied(ISubscriptionSource member)
+        => member is IAggregateProjection aggregate &&
+           Options.CustomProjectionStorageProviders.ContainsKey(aggregate.AggregateType)
+            ? "keeps its documents outside Marten's document tables"
+            : null;
 
     /// <summary>
     ///     The daemon is about to start a shard on a database: compare the projection's definition with the stored
@@ -69,9 +124,16 @@ public partial class DocumentStore
     }
 
     /// <summary>
-    ///     What <c>projections fingerprint --accept</c> calls. Refused, before anything is asked of a database,
+    ///     What <c>projections definitions --accept</c> calls. Refused, before anything is asked of a database,
     ///     by a store that does not track projection definitions.
     /// </summary>
+    /// <summary>
+    /// jasperfx#1569: true when <c>opts.Projections.TrackDefinitions()</c> is on. A monitoring tool asks this before
+    /// <see cref="IEventStore.FetchRecordedProjectionDefinitionsAsync" />. In 10.8 every member of a composite is
+    /// rebuilt with its composite, so no member is reported as having kept its documents.
+    /// </summary>
+    bool IEventStore.TracksProjectionDefinitions => Options.Projections.DefinitionTracking != null;
+
     Task IEventStore.AcceptProjectionDefinitionAsync(string projectionName, string? databaseIdentifier,
         CancellationToken token)
     {
