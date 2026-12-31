@@ -127,6 +127,13 @@ public partial class DocumentStore
     ///     What <c>projections definitions --accept</c> calls. Refused, before anything is asked of a database,
     ///     by a store that does not track projection definitions.
     /// </summary>
+    /// <summary>
+    /// jasperfx#1569: true when <c>opts.Projections.TrackDefinitions()</c> is on. A monitoring tool asks this before
+    /// <see cref="IEventStore.FetchRecordedProjectionDefinitionsAsync" />. In 10.8 every member of a composite is
+    /// rebuilt with its composite, so no member is reported as having kept its documents.
+    /// </summary>
+    bool IEventStore.TracksProjectionDefinitions => Options.Projections.DefinitionTracking != null;
+
     Task IEventStore.AcceptProjectionDefinitionAsync(string projectionName, string? databaseIdentifier,
         CancellationToken token)
     {

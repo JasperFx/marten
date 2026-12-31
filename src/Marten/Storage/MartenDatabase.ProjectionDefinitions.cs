@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Events;
@@ -45,6 +46,18 @@ public partial class MartenDatabase
     /// </summary>
     internal Task<IReadOnlyList<ProjectionDefinitionState>> ReadProjectionDefinitionsAsItIsAsync(CancellationToken token)
         => fetchProjectionDefinitionsAsync(false, token);
+
+    /// <summary>
+    /// jasperfx#1569: the same rows as <see cref="FetchProjectionDefinitionsAsync" />, for a monitoring tool that reads
+    /// them through <see cref="IEventStore.FetchRecordedProjectionDefinitionsAsync" />. It creates and migrates nothing.
+    /// </summary>
+    public async Task<IReadOnlyList<RecordedProjectionDefinition>> ReadRecordedProjectionDefinitionsAsync(
+        CancellationToken token = default)
+    {
+        var states = await ReadProjectionDefinitionsAsItIsAsync(token).ConfigureAwait(false);
+        return states.Select(x => new RecordedProjectionDefinition(x.DatabaseIdentifier, x.Name, x.Version, x.Stored,
+            x.RegisteredBy, x.CreatedAt, x.ChangedAt, x.CleanAt)).ToArray();
+    }
 
     private async Task<IReadOnlyList<ProjectionDefinitionState>> fetchProjectionDefinitionsAsync(bool migrate,
         CancellationToken token)

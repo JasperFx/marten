@@ -265,6 +265,21 @@ foreach (var definition in definitions.Where(x => x.IsMixed))
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/ProjectionDefinitions/ProjectionDefinitionSamples.cs#L69-L83' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fetch_projection_definitions' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+### From a tool that doesn't know Marten <Badge type="tip" text="10.8" />
+
+A monitoring tool such as CritterWatch reads the same rows through `IEventStore`, which every store of the Critter
+Stack implements. Ask `TracksProjectionDefinitions` first: it is true when `TrackDefinitions()` is on, and touches no
+database. Then `FetchRecordedProjectionDefinitionsAsync(databaseIdentifier, token)` returns, for each database, the
+recorded definitions, what changed in a mixed one as values (the components, the answer and its caveat), and the
+projections that database has no definition of yet. For a composite, each member says whether its documents were
+kept or rebuilt with the composite's version. In 10.8 Marten rebuilds every member with its composite, so every member
+says `Rebuilt`.
+
+`SupportsRebuildByIdentity` and `FetchUnfinishedRebuildsByIdentityAsync(databaseIdentifier, token)` list every rebuild
+by identity that started and didn't finish, abandoned ones included, with how it finds identities and how far it is.
+It is one query over `mt_rebuild_plan` for each database. Neither call creates or migrates anything. Both are described
+in [JasperFx's documentation](https://shared-libs.jasperfx.net/events/projection-definitions#for-a-monitoring-tool).
+
 ## Which members of a composite could keep their documents
 
 A new version of a [composite projection](/events/projections/composite) rebuilds every member, also the ones that did
