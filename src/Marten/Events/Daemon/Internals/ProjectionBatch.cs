@@ -28,14 +28,12 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
     private readonly DocumentSessionBase _session;
     private readonly ProjectionUpdateBatch _batch;
     private readonly ShardExecutionMode _mode;
-    private readonly IEventStorage _eventStorage;
 
     public ProjectionBatch(DocumentSessionBase session, ProjectionUpdateBatch batch, ShardExecutionMode mode)
     {
         _session = session;
         _batch = batch;
         _mode = mode;
-        _eventStorage = session.EventStorage();
     }
 
     public async ValueTask RecordProgress(EventRange range)
@@ -104,96 +102,11 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
     {
     }
 
-    // JasperFx.Events numbered the events from the count of events in the slice. But a slice leaves out the events its
-    // projection doesn't take, skipped ones and those behind the page (marten#6549), so that count is thrown away and the
-    // version comes from the stream's row.
-    public void UpdateStreamVersion(StreamAction action)
-    {
-        // marten#6395: under UseTenantPartitionedEvents mt_quick_append_events draws the seq_id from the tenant's own sequence
-        if (events.UseTenantPartitionedEvents)
-        {
-            action.ExpectedVersionOnServer = null;
-            QuickAppendEvents(action);
-            return;
-        }
+    // The events that a slice raises: ProjectionEventWriter stores them as it stores those that a projection appends
+    // through operations.Events (marten#6557)
+    public void UpdateStreamVersion(StreamAction action) => _batch.EventWriter.AppendBehindTheStream(action, _batch.Queue.Post);
 
-        appendOneByOne(action, events.UseArchivedStreamPartitioning && archives(action));
-    }
-
-    private void appendOneByOne(StreamAction action, bool archived)
-    {
-        foreach (var @event in action.Events)
-        {
-            // Not used, but the operation refuses an event without a version. JasperFx.Events only counts in a new stream.
-            if (@event.Version == 0) @event.Version = 1;
-
-            _batch.Queue.Post(((ClosedShapeEventDocumentStorage)_eventStorage).AppendRaisedEvent(action, @event));
-        }
-
-        // The insert of each event moved the stream's version already, but it doesn't write tags (marten#6553)
-        EventTagOperations.QueueTagOperationsByEventId(events, action, action.TenantId ?? _session.TenantId,
-            _batch.Queue.Post);
-
-        moveDcbTagVersions(action);
-
-        if (archived) warnOfArchivedEvents(action);
-    }
-
-    // marten#6555
-    private void moveDcbTagVersions(StreamAction action)
-        => EventTagOperations.CollectDcbVersionBumps(events, action, action.TenantId ?? _session.TenantId,
-            _batch.CollectDcbVersionBump);
-
-    private EventGraph events => ((IMartenSession)_session).Options.EventGraph;
-
-    private bool archives(StreamAction action)
-        => _batch.Archives(events.TenancyStyle == TenancyStyle.Conjoined ? action.TenantId ?? _session.TenantId : null,
-            events.StreamIdentity == StreamIdentity.AsGuid ? action.Id : action.Key!);
-
-    private int _warned;
-
-    private void warnOfArchivedEvents(StreamAction action)
-    {
-        if (Interlocked.Exchange(ref _warned, 1) == 1) return;
-
-        var options = ((IMartenSession)_session).Options;
-        var logger = options.DotNetLogger ?? options.LogFactory?.CreateLogger<ProjectionBatch>();
-        logger?.LogWarning(
-            "A projection raised {EventTypes} in a stream that the same page of events archives. With UseArchivedStreamPartitioning, such an event is stored as archived, so asynchronous projections and subscriptions don't get it. This is logged once per page",
-            string.Join(", ", action.Events.Select(x => x.EventTypeName).Distinct()));
-    }
-
-    public void QuickAppendEvents(StreamAction action)
-    {
-        // marten#6554: mt_quick_append_events refuses an archived stream. But a projection may raise a last event in the
-        // stream that its page archives, so those events go one by one, as in a stream that began in the page.
-        if (archives(action))
-        {
-            appendOneByOne(action, events.UseArchivedStreamPartitioning);
-            return;
-        }
-
-        var op = _eventStorage.QuickAppendEvents(action);
-
-        // marten#6003: the quick append writes every registered tag type's column, and reads them from the event
-        // graph, which QuickEventAppender sets and this path didn't. With any DCB tag type registered, a side
-        // effect that appended events from an async projection failed the batch with a NullReferenceException.
-        if (op is QuickAppendEventsOperationBase quickAppend)
-        {
-            quickAppend.Events ??= events;
-        }
-
-        _batch.Queue.Post(op);
-
-        // The function takes one tag of each type per event in the tag tables, see #5265
-        if (events.DcbStorageMode != DcbStorageMode.HStore)
-        {
-            EventTagOperations.QueueSurplusTagOperationsByEventId(events, action, action.TenantId ?? _session.TenantId,
-                _batch.Queue.Post);
-        }
-
-        moveDcbTagVersions(action);
-    }
+    public void QuickAppendEvents(StreamAction action) => _batch.EventWriter.QuickAppendEvents(action, _batch.Queue.Post);
 
     public async Task PublishMessageAsync(object message, string tenantId)
     {

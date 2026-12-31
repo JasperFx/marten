@@ -243,6 +243,13 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
     /// </summary>
     internal bool Archives(string? tenantId, object streamId) => _archives.ContainsKey((tenantId, streamId));
 
+    private ProjectionEventWriter? _eventWriter;
+
+    /// <summary>
+    /// Stores the events that the page appends, see <see cref="ProjectionEventWriter"/>
+    /// </summary>
+    internal ProjectionEventWriter EventWriter => _eventWriter ??= new ProjectionEventWriter(_session, this);
+
     private readonly ConcurrentDictionary<DcbTagVersionBump, bool> _dcbVersionBumps = new();
 
     /// <summary>
@@ -444,6 +451,13 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
                 // the append shape is skipped.
                 if (stream.ActionType != StreamActionType.Start && !stream.Events.Any())
                 {
+                    continue;
+                }
+
+                // marten#6557: a stream that starts gets its events too, the same way as those that a projection raises
+                if (stream.ActionType == StreamActionType.Start && stream.Events.Any())
+                {
+                    EventWriter.StartStream(stream, applyOperation);
                     continue;
                 }
 
