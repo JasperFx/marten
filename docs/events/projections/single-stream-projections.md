@@ -302,3 +302,82 @@ public partial class StartAndStopProjection: SingleStreamProjection<StartAndStop
 ```
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/EventSourcingTests/Aggregation/explicit_code_for_aggregation_logic.cs#L553-L622' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_custom_aggregate_with_start_and_stop' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+## Soft-Deleted Projected Documents <Badge type="tip" text="10.8" /> {#soft-deleted-projected-documents}
+
+::: warning
+We recommend against soft-deleting the document of a single stream projection. Use a hard delete, or keep the
+document and track its state in a property of your own.
+:::
+
+Here's why. Say a projection deletes its document with `DeleteEvent<TabClosed>()`, and later events of the same stream
+make the document again. Without soft deletes, the new document starts from nothing. If the document type is
+[soft-deleted](/documents/deletes) though, the deleted row is still there. When the async daemon handles the deletion and
+the later events in different pages, it loads the soft-deleted row and applies the new events on top of it, so the new
+document carries values from before the deletion. A tab that is opened, charged 15, closed, opened again and charged 2
+ends up with a total of 17 instead of 2. Handled in one page, the same events give 2. The document depends on where the
+pages of the daemon end, so a rebuild can give another document than the running daemon did.
+
+If a projected document really has to be soft-deleted, override `DetermineAction()` and choose explicitly what happens
+when events arrive for a deleted document. `DetermineAction()` gets the soft-deleted document, with `Deleted` set if the
+document type implements `ISoftDeleted`, so you can start a new document from nothing, or keep the old document and
+return `ActionType.UnDeleteAndStore` to bring its old state back on purpose:
+
+<!-- snippet: sample_soft_deleted_projected_document -->
+<a id='snippet-sample_soft_deleted_projected_document'></a>
+```cs
+// ISoftDeleted makes Tab a soft-deleted document type, and Marten
+// fills in Deleted when it loads a soft-deleted row
+public class Tab: ISoftDeleted
+{
+    public Guid Id { get; set; }
+    public string Guest { get; set; } = "";
+    public int Total { get; set; }
+
+    public bool Deleted { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
+}
+
+public partial class TabProjection: SingleStreamProjection<Tab, Guid>
+{
+    public override (Tab?, ActionType) DetermineAction(Tab? snapshot, Guid identity, IReadOnlyList<IEvent> events)
+    {
+        var action = ActionType.Store;
+
+        foreach (var data in events.ToQueueOfEventData())
+        {
+            switch (data)
+            {
+                case TabOpened opened when snapshot is { Deleted: true }:
+                    // The tab was closed, and soft deleted, before. Start the new
+                    // tab from nothing. To bring the old tab back with its old
+                    // state instead, keep the snapshot and just clear Deleted
+                    snapshot = new Tab { Id = identity, Guest = opened.Guest };
+                    action = ActionType.UnDeleteAndStore;
+                    break;
+
+                case TabOpened opened:
+                    snapshot = new Tab { Id = identity, Guest = opened.Guest };
+                    break;
+
+                case TabCharged charged when snapshot is { Deleted: false }:
+                    snapshot.Total += charged.Amount;
+                    break;
+
+                case TabClosed when snapshot is { Deleted: false }:
+                    snapshot.Deleted = true;
+                    action = ActionType.StoreThenSoftDelete;
+                    break;
+            }
+        }
+
+        return snapshot == null ? (null, ActionType.Nothing) : (snapshot, action);
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/marten/blob/master/src/DaemonTests/Aggregations/soft_deleted_projected_documents.cs#L24-L75' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_soft_deleted_projected_document' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+With this override, the tab opened again has a total of 2 whether or not the deletion and the later events land in the
+same page, and a rebuild gives the same tab. See [What Each ActionType Does](/events/projections/explicit#action-types)
+for the other choices.

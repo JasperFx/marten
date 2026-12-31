@@ -107,6 +107,12 @@ Deleting a document that is already soft deleted is a no-op <Badge type="tip" te
 or through `DeleteWhere()`, the soft delete only touches rows that aren't deleted yet, so `mt_deleted_at` keeps the time
 of the first deletion. Before 10.3, a repeated delete moved `mt_deleted_at` forward.
 
+::: tip
+We recommend against soft deletes for documents made by an aggregate projection. If later events can make a deleted
+document again, it can carry its old state into the new one. See
+[Soft-Deleted Projected Documents](/events/projections/single-stream-projections#soft-deleted-projected-documents).
+:::
+
 ### Configuring a Document Type as Soft Deleted
 
 You can direct Marten to make a document type soft deleted by either marking the class with an attribute:

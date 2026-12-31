@@ -281,4 +281,5 @@ public partial class HardDeletedStartAndStopProjection: SingleStreamProjection<H
 | `StoreThenSoftDelete` | Stores the document's last state, then soft deletes it |
 | `UnDeleteAndStore` | Clears the soft delete and stores the document |
 
-The last three are for soft-deleted document types.
+The last three are for soft-deleted document types. If a projected document is soft-deleted and later events can make it
+again, see [Soft-Deleted Projected Documents](/events/projections/single-stream-projections#soft-deleted-projected-documents).
