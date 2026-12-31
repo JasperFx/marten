@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using JasperFx;
 using JasperFx.Events;
+using JasperFx.Events.Projections;
 using JasperFx.MultiTenancy;
 using Marten;
 using Marten.Testing.Harness;
@@ -68,6 +69,32 @@ public class event_range_mark_storage: OneOffConfigurationsContext
 
         (await theStore.Storage.Database.SchemaTables()).Select(x => x.Name)
             .ShouldNotContain("mt_event_range_marks");
+    }
+
+    /// <summary>
+    ///     marten#6560: the marks of a slice index vouch for its rows. Deleting the event data deletes the rows, so the
+    ///     marks have to go with them, or a later rebuild by identity takes an empty index for a complete one. The marks
+    ///     of a rewrite or a backfill stay, as above.
+    /// </summary>
+    [Fact]
+    public async Task deleting_the_event_data_deletes_the_marks_of_the_slice_indexes()
+    {
+        StoreOptions(opts => opts.Events.AddEventType<MarkedEvent>());
+        var rewrite = AKey();
+        var index = SliceIndexMarks.KeyFor("Trips", 2);
+        var grouping = SliceIndexMarks.GroupingKeyFor("Trips", 2);
+        var carried = SliceIndexMarks.CarryOverKeyFor("Trips", 2);
+        await Database.SetEventRangeMarkAsync(rewrite, null, 500);
+        await Database.SetEventRangeMarkAsync(index, null, 0);
+        await Database.SetEventRangeMarkAsync(grouping, null, 12345);
+        await Database.SetEventRangeMarkAsync(carried, "red", 7);
+
+        await theStore.Advanced.Clean.DeleteAllEventDataAsync();
+
+        (await Database.FetchEventRangeMarkAsync(index, null)).ShouldBeNull();
+        (await Database.FetchEventRangeMarkAsync(grouping, null)).ShouldBeNull();
+        (await Database.FetchEventRangeMarkAsync(carried, "red")).ShouldBeNull();
+        (await Database.FetchEventRangeMarkAsync(rewrite, null)).ShouldBe(500);
     }
 
     [Fact]

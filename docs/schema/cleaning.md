@@ -49,6 +49,10 @@ tables along with everything else.
 `ProjectionLifecycle.Async`. Fetching one of those aggregates afterwards throws `SnapshotWithoutStreamException`,
 so delete its documents too, for example with `DeleteDocumentsByTypeAsync()`.
 
+It also deletes the [slice indexes](/events/projections/rebuilding-by-identity#from-a-slice-index) of projections and,
+since Marten 10.8, the marks that say where each one starts. The marks of a stored-event rewrite or a projection
+backfill stay.
+
 You can also tear down all Data from the `IHost` instance using the `IHost.CleanAllMartenDataAsync()` method.
 
 <!-- snippet: sample_clean_out_documents_ihost -->

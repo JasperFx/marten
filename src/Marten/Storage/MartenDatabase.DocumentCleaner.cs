@@ -226,6 +226,9 @@ IF EXISTS(SELECT * FROM information_schema.tables
 WHERE table_name = '{ParkedIdentitiesTable.Name}' AND table_schema = '{Options.Events.DatabaseSchemaName}')
 THEN delete from {Options.Events.DatabaseSchemaName}.{ParkedIdentitiesTable.Name}; END IF;
 IF EXISTS(SELECT * FROM information_schema.tables
+WHERE table_name = '{EventRangeMarkTable.Name}' AND table_schema = '{Options.Events.DatabaseSchemaName}')
+THEN delete from {Options.Events.DatabaseSchemaName}.{EventRangeMarkTable.Name} where name like 'slice-index%'; END IF;
+IF EXISTS(SELECT * FROM information_schema.tables
 WHERE table_name = '{RebuildPlanTable.Name}' AND table_schema = '{Options.Events.DatabaseSchemaName}')
 THEN delete from {Options.Events.DatabaseSchemaName}.{RebuildPlanTable.Name}; END IF;
 IF EXISTS(SELECT * FROM information_schema.tables
