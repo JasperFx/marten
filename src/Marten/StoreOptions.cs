@@ -2006,5 +2006,15 @@ public class AdvancedOptions: IReadOnlyAdvancedOptions
     /// </summary>
     public bool UseNGramSearchWithUnaccent { get; set; }
 
+    /// <summary>
+    ///     marten#6537: when true, <c>Patch().Set(x => x.Member, value)</c> writes the value with the JSON converter
+    ///     declared on that member (System.Text.Json's or Newtonsoft's <c>[JsonConverter]</c>), so it stores the same
+    ///     JSON as storing the whole document. Off by default: <c>Set()</c> then writes the value as the serializer
+    ///     writes any value, as it always has. Code that converts the value itself before <c>Set()</c> has to stop
+    ///     doing so when this is on, or the value is converted twice. <c>Set()</c> by member name and the other patch
+    ///     operations are not affected.
+    /// </summary>
+    public bool PatchSetUsesMemberConverters { get; set; }
+
 
 }

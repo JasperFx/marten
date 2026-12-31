@@ -81,18 +81,45 @@ public async Task set_an_immediate_property_by_id()
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L42-L62' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_patching_set_an_immediate_property_by_id' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-### A member with its own converter <Badge type="tip" text="10.9" />
+### A member with its own converter <Badge type="tip" text="10.8" />
 
-When the member you `Set()` declares a JSON converter of its own, such as `[JsonConverter(typeof(MyConverter))]` on a
-property, `Set()` writes the value with that converter, so the stored JSON is the same as storing the whole document
-writes. That works with both System.Text.Json and Newtonsoft.Json, for a member addressed by an expression like
-`Set(x => x.Total, value)` or `Set(x => x.Customer.Credit, value)`.
+By default, `Set()` writes the new value the way the serializer writes any value of that type. A JSON converter that is
+declared on the member itself, such as `[JsonConverter(typeof(MyConverter))]` on a property, is left out. The stored JSON is
+then different from what storing the whole document writes for that member, and if the converter can't read the
+unconverted value back, loading the document fails afterwards. A converter registered on the serializer for the whole
+type is a different case: it applies to `Set()` as it does to `Store()`.
 
-Before 10.9, `Set()` wrote the value as it writes any value and left the member's converter out. If your code converted the
-value itself before it called `Set()` to make up for that, stop doing so, or the value is converted twice.
+To have `Set()` use the member's converter, turn on this store setting:
 
-The other patch operations, and `Set()` with a member name rather than an expression, still write the value without the
-member's converter. To change such a member that way, load the document, change it, and store it.
+```cs
+var store = DocumentStore.For(opts =>
+{
+    opts.Connection("some connection string");
+
+    // Patch().Set(x => x.Member, value) writes the value with the member's own converter,
+    // the same JSON as storing the whole document
+    opts.Advanced.PatchSetUsesMemberConverters = true;
+});
+```
+
+It works with both System.Text.Json and Newtonsoft.Json, for a member that `Set()` addresses with an expression such as
+`Set(x => x.Total, value)` or `Set(x => x.Customer.Credit, value)`. Turn it on if your documents have members with a
+converter of their own and you change them with `Set()`.
+
+::: warning
+If your code converts the value itself before it calls `Set()`, to make up for the converter being left out, stop doing
+so when you turn the setting on. Otherwise the value is converted twice.
+:::
+
+The setting covers only `Set()` with an expression. These patch operations still write the value without the member's
+converter, with the setting on or off:
+
+- `Set()` with a member name rather than an expression
+- `Append()`, `AppendIfNotExists()`, `Insert()`, `InsertIfNotExists()` and `Remove()` of an element, when the collection
+  member declares a converter, or with Newtonsoft an item converter (`ItemConverterType`)
+- `Increment()` of a number that the member's converter stores as something else, such as text
+
+To change such a member, load the document, change it, and store it.
 
 ### Set a new Property/Field
 

@@ -15,9 +15,10 @@ using StjConverter = System.Text.Json.Serialization.JsonConverterAttribute;
 namespace PatchingTests.Patching;
 
 /// <summary>
-///     #6537: <c>Set()</c> stores a different value than <c>Store()</c> for a member with a converter. It wrote the
-///     value as it writes any value, so the converter declared on the member was left out, and loading the document
-///     could then fail. Both serializers now write the value with the member's converter.
+///     #6537: <c>Set()</c> stores a different value than <c>Store()</c> for a member with a converter. It writes the
+///     value as it writes any value, so the converter declared on the member is left out, and loading the document can
+///     then fail. With <see cref="AdvancedOptions.PatchSetUsesMemberConverters" /> both serializers write the value with
+///     the member's converter. Off by default, so <c>Set()</c> writes as it always has.
 /// </summary>
 public class Bug_6537_set_writes_a_member_with_its_own_converter: OneOffConfigurationsContext
 {
@@ -44,9 +45,11 @@ public class Bug_6537_set_writes_a_member_with_its_own_converter: OneOffConfigur
         public Customer Customer { get; set; } = new();
     }
 
-    private void useSerializer(string serializer)
+    private void useSerializer(string serializer, bool memberConverters = true)
         => StoreOptions(opts =>
         {
+            opts.Advanced.PatchSetUsesMemberConverters = memberConverters;
+
             if (serializer == "newtonsoft")
             {
                 opts.UseNewtonsoftForSerialization();
@@ -76,13 +79,9 @@ public class Bug_6537_set_writes_a_member_with_its_own_converter: OneOffConfigur
         return JsonDocument.Parse(json!).RootElement.Clone();
     }
 
-    [Theory]
-    [InlineData("system-text-json")]
-    [InlineData("newtonsoft")]
-    public async Task set_stores_the_same_value_as_store(string serializer)
+    // Stores one order with the new values, and patches another one to the same values. Returns both as stored.
+    private async Task<(JsonElement Stored, JsonElement Patched, Guid PatchedId)> storeAndPatchAsync()
     {
-        useSerializer(serializer);
-
         // What storing the whole document writes
         var stored = await storeAsync(new Order
         {
@@ -103,8 +102,38 @@ public class Bug_6537_set_writes_a_member_with_its_own_converter: OneOffConfigur
             await session.SaveChangesAsync();
         }
 
-        var expected = await storedJsonAsync(stored);
-        var actual = await storedJsonAsync(patched);
+        return (await storedJsonAsync(stored), await storedJsonAsync(patched), patched);
+    }
+
+    [Theory]
+    [InlineData("system-text-json")]
+    [InlineData("newtonsoft")]
+    public async Task by_default_set_writes_the_value_without_the_member_converter(string serializer)
+    {
+        useSerializer(serializer, memberConverters: false);
+
+        var (expected, actual, _) = await storeAndPatchAsync();
+
+        // As before 10.8: the value as the serializer writes any Money, not as the member's converter writes it
+        expected.GetProperty("Total").GetString().ShouldBe("12.5 EUR");
+        var total = actual.GetProperty("Total");
+        total.ValueKind.ShouldBe(JsonValueKind.Object);
+        total.GetProperty("Amount").GetDecimal().ShouldBe(12.5m);
+        total.GetProperty("Currency").GetString().ShouldBe("EUR");
+        actual.GetProperty("Customer").GetProperty("Credit").ValueKind.ShouldBe(JsonValueKind.Object);
+
+        // A member without a converter of its own is the same either way
+        JsonElement.DeepEquals(actual.GetProperty("Discount"), expected.GetProperty("Discount")).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("system-text-json")]
+    [InlineData("newtonsoft")]
+    public async Task with_member_converters_set_stores_the_same_value_as_store(string serializer)
+    {
+        useSerializer(serializer);
+
+        var (expected, actual, patched) = await storeAndPatchAsync();
 
         actual.GetProperty("Total").GetString().ShouldBe("12.5 EUR");
         JsonElement.DeepEquals(actual.GetProperty("Total"), expected.GetProperty("Total")).ShouldBeTrue();
@@ -122,11 +151,13 @@ public class Bug_6537_set_writes_a_member_with_its_own_converter: OneOffConfigur
     }
 
     [Theory]
-    [InlineData("system-text-json")]
-    [InlineData("newtonsoft")]
-    public async Task set_to_null_stores_null(string serializer)
+    [InlineData("system-text-json", true)]
+    [InlineData("newtonsoft", true)]
+    [InlineData("system-text-json", false)]
+    [InlineData("newtonsoft", false)]
+    public async Task set_to_null_stores_null(string serializer, bool memberConverters)
     {
-        useSerializer(serializer);
+        useSerializer(serializer, memberConverters);
 
         var id = await storeAsync(new Order { Id = Guid.NewGuid(), Total = Before });
 

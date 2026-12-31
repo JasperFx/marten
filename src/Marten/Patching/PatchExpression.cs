@@ -21,7 +21,8 @@ namespace Marten.Patching;
 
 /// <param name="Member">
 ///     marten#6537: the member a <c>Set()</c> writes, so its value is written with the converter the member declares,
-///     as storing the document writes it. Null for every other patch, and for a <c>Set()</c> by name.
+///     as storing the document writes it. Only with <see cref="AdvancedOptions.PatchSetUsesMemberConverters" />; null
+///     otherwise, for every other patch, and for a <c>Set()</c> by name.
 /// </param>
 internal record PatchData(IDictionary<string, object> Items, bool PossiblyPolymorphic, MemberInfo? Member = null);
 
@@ -78,7 +79,10 @@ internal class PatchExpression<T>: IPatchExpression<T>
     public IPatchExpression<T> Set<TValue>(Expression<Func<T, TValue>> expression, TValue value)
     {
         var members = findMembers(expression);
-        return set(toSegments(expression, members), value, members.LastOrDefault());
+
+        // marten#6537: opt-in, so a value an application converts itself before Set() isn't converted twice
+        var member = _session.Options.Advanced.PatchSetUsesMemberConverters ? members.LastOrDefault() : null;
+        return set(toSegments(expression, members), value, member);
     }
 
     public IPatchExpression<T> Duplicate<TElement>(Expression<Func<T, TElement>> expression, params Expression<Func<T, TElement>>[] destinations)
