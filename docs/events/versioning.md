@@ -122,6 +122,22 @@ which one is meant: the daemon still skips the event, and logs a warning that na
 
 After that, Marten can do automatic mapping based on the class name (as it didn't change).
 
+### Two classes with the same name <Badge type="tip" text="10.9" />
+
+The same lookup by event type name also applies when the class in `mt_dotnet_type` is not an old copy, but a different
+event that happens to have the same class name in another namespace. If only one of the two classes is registered with a
+store, that store reads the stored events of the other class as the registered one, and a projection that handles the
+registered class applies them too.
+
+Marten keeps reading these events as it always has, but when the stored class still exists in the application, it logs a
+warning, once per pair of classes, that names both. There are two ways out:
+
+- If they are different events, register the stored class as well with `opts.Events.AddEventType<T>()`. Marten then reads
+  its stored events as what they are, and a projection that doesn't handle that class leaves them alone. To keep the two
+  apart for the events appended from now on, give one of the classes its own name with `MapEventType<T>(name)`, as below.
+- If the stored class is an old copy of the same event after a move, delete it. A stored class that no longer exists is
+  how Marten tells a moved class from another one, and it writes no warning for it.
+
 ## Event Type Name Migration
 
 If you change the event type class name, Marten cannot do mapping by convention. You need to define the custom one.

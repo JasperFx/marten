@@ -875,6 +875,38 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
         return AllEvents().FirstOrDefault(x => x.DotNetTypeName == dotnetTypeName);
     }
 
+    // #6539: the stored .NET type names already checked, and the mapping each one was checked against, so the
+    // check runs once per pair and not once per event row
+    private ImHashMap<string, EventMapping> _sharedEventTypeNamesChecked = ImHashMap<string, EventMapping>.Empty;
+
+    /// <summary>
+    ///     #6539: an event row whose event type name finds <paramref name="mapping" /> but whose stored .NET type is
+    ///     another class, which this store does not know, is read as the mapping's class. That is how an event class
+    ///     that moved or was renamed keeps working, so nothing changes, but when the stored class still exists it is
+    ///     most likely another event that happens to share the name, and a warning names both. Written once per pair.
+    /// </summary>
+    internal void WarnIfAnotherClassSharesTheEventTypeName(EventMapping mapping, string dotnetTypeName)
+    {
+        if (_sharedEventTypeNamesChecked.TryFind(dotnetTypeName, out var checkedAgainst) &&
+            ReferenceEquals(checkedAgainst, mapping))
+        {
+            return;
+        }
+
+        _sharedEventTypeNamesChecked = _sharedEventTypeNamesChecked.AddOrUpdate(dotnetTypeName, mapping);
+
+        // A name that no longer loads is a class that moved or was renamed, and a name that loads to the
+        // mapping's own class is the same class written another way, such as assembly qualified
+        var storedType = ResolveEventType(dotnetTypeName);
+        if (storedType == null || storedType == mapping.DocumentType) return;
+
+        var stored = storedType.FullNameInCode();
+        var registered = mapping.DocumentType.FullNameInCode();
+
+        _logger.LogWarning("{Message}",
+            $"Events stored as {stored} are read as {registered}, because both classes have the event type name '{mapping.EventTypeName}' and only {registered} is registered with this store, so a projection that handles {registered} applies them too. If they are different events, register the stored class with opts.Events.AddEventType<{stored}>() so its events are read as what they are, and give one of the classes its own event type name with opts.Events.MapEventType<T>(name) for the events appended from now on. If {stored} is an old copy of the same event, delete it and this warning goes away (marten#6539).");
+    }
+
     // Fetch additional event aliases that map to these types
     internal IReadOnlySet<string> AliasesForEvents(IReadOnlyCollection<Type> types)
     {

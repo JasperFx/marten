@@ -367,6 +367,12 @@ public abstract class EventDocumentStorage: IEventStorage, ILinqDocumentStorage
                 {
                     mapping = altMapping;
                 }
+                else
+                {
+                    // #6539: still read as the mapping's class, which is how a moved or renamed class keeps
+                    // working, but a warning names both classes when the stored one still exists
+                    Events.WarnIfAnotherClassSharesTheEventTypeName(mapping, dotnetTypeName);
+                }
             }
         }
 
@@ -427,6 +433,12 @@ public abstract class EventDocumentStorage: IEventStorage, ILinqDocumentStorage
                 if (altMapping != null)
                 {
                     mapping = altMapping;
+                }
+                else
+                {
+                    // #6539: still read as the mapping's class, which is how a moved or renamed class keeps
+                    // working, but a warning names both classes when the stored one still exists
+                    Events.WarnIfAnotherClassSharesTheEventTypeName(mapping, dotnetTypeName);
                 }
             }
         }
