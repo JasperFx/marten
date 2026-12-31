@@ -584,6 +584,12 @@ composite batch, so any entity the upstream just produced is reachable by id reg
 * You can apply versions to the composite projection itself, and that will overwrite the version of each child projection within the composite
 * You can use as many stages as you wish, but we're not sure why you would need to use more than 2 or 3
 * Side effects will work with composite projections, but they will be executed after the entire batch of changes are made for all constituent projections
+* <Badge type="tip" text="10.8" /> A composite that starts for the first time in a store that already has events goes
+  through those events without raising side effects, and raises them for every event after. Marten stores where those
+  older events end (in `mt_event_range_marks`), so that holds when the composite pauses or stops partway, when the
+  process restarts and when another node takes the composite over. A composite that started before the store had any
+  events raises the side effects of all of them. The mark is removed once the composite has gone past it, and
+  `DeleteAllEventDataAsync()` removes it too
 * If you rebuild a composite projection, you will have to rebuild all constituent projections. From Marten 10.8, you can
   [see which members could keep their documents](/events/projections/definitions#which-members-of-a-composite-could-keep-their-documents)
   under a new version. It is only a report so far, and nothing is kept

@@ -74,7 +74,8 @@ public class event_range_mark_storage: OneOffConfigurationsContext
     /// <summary>
     ///     marten#6560: the marks of a slice index vouch for its rows. Deleting the event data deletes the rows, so the
     ///     marks have to go with them, or a later rebuild by identity takes an empty index for a complete one. The marks
-    ///     of a rewrite or a backfill stay, as above.
+    ///     of a rewrite or a backfill stay, as above. marten#6551: so do the marks up to which a projection's start is
+    ///     silent, because they name events that are gone.
     /// </summary>
     [Fact]
     public async Task deleting_the_event_data_deletes_the_marks_of_the_slice_indexes()
@@ -89,11 +90,19 @@ public class event_range_mark_storage: OneOffConfigurationsContext
         await Database.SetEventRangeMarkAsync(grouping, null, 12345);
         await Database.SetEventRangeMarkAsync(carried, "red", 7);
 
+        // EventRangeMarks.SilentReplayKey
+        const string silent = "silent-replay:FirstPages:All";
+        const string silentOfATenant = "silent-replay:FirstPages:All:red";
+        await Database.SetEventRangeMarkAsync(silent, null, 600);
+        await Database.SetEventRangeMarkAsync(silentOfATenant, "red", 0);
+
         await theStore.Advanced.Clean.DeleteAllEventDataAsync();
 
         (await Database.FetchEventRangeMarkAsync(index, null)).ShouldBeNull();
         (await Database.FetchEventRangeMarkAsync(grouping, null)).ShouldBeNull();
         (await Database.FetchEventRangeMarkAsync(carried, "red")).ShouldBeNull();
+        (await Database.FetchEventRangeMarkAsync(silent, null)).ShouldBeNull();
+        (await Database.FetchEventRangeMarkAsync(silentOfATenant, "red")).ShouldBeNull();
         (await Database.FetchEventRangeMarkAsync(rewrite, null)).ShouldBe(500);
     }
 
