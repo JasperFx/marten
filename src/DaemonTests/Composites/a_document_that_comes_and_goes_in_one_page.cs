@@ -14,57 +14,57 @@ using Xunit;
 
 namespace DaemonTests.Composites;
 
-public record ParcelRegistered(string Address);
+public record PackageRegistered(string Address);
 
-public record ParcelScanned(string Depot);
+public record PackageScanned(string Depot);
 
-public record ParcelVoided;
+public record PackageVoided;
 
-public class Parcel
+public class Package
 {
     public Guid Id { get; set; }
     public string Address { get; set; } = "";
 }
 
-public class ParcelDetails
+public class PackageDetails
 {
     public Guid Id { get; set; }
     public string Address { get; set; } = "";
     public string Depot { get; set; } = "";
 }
 
-public partial class ParcelProjection: SingleStreamProjection<Parcel, Guid>
+public partial class PackageProjection: SingleStreamProjection<Package, Guid>
 {
-    public ParcelProjection() => DeleteEvent<ParcelVoided>();
+    public PackageProjection() => DeleteEvent<PackageVoided>();
 
-    public static Parcel Create(ParcelRegistered e) => new() { Address = e.Address };
+    public static Package Create(PackageRegistered e) => new() { Address = e.Address };
 }
 
 // The shape of AppointmentDetailsProjection in the documentation: a second document per parcel, removed with the first
-public partial class ParcelDetailsProjection: MultiStreamProjection<ParcelDetails, Guid>
+public partial class PackageDetailsProjection: MultiStreamProjection<PackageDetails, Guid>
 {
-    public ParcelDetailsProjection()
+    public PackageDetailsProjection()
     {
-        Identity<IEvent<ParcelScanned>>(x => x.StreamId);
-        Identity<Updated<Parcel>>(x => x.Entity.Id);
-        Identity<ProjectionDeleted<Parcel, Guid>>(x => x.Identity);
+        Identity<IEvent<PackageScanned>>(x => x.StreamId);
+        Identity<Updated<Package>>(x => x.Entity.Id);
+        Identity<ProjectionDeleted<Package, Guid>>(x => x.Identity);
     }
 
-    public override ParcelDetails? Evolve(ParcelDetails? snapshot, Guid id, IEvent e)
+    public override PackageDetails? Evolve(PackageDetails? snapshot, Guid id, IEvent e)
     {
         switch (e.Data)
         {
-            case ParcelScanned scanned:
-                snapshot ??= new ParcelDetails { Id = id };
+            case PackageScanned scanned:
+                snapshot ??= new PackageDetails { Id = id };
                 snapshot.Depot = scanned.Depot;
                 break;
 
-            case Updated<Parcel> updated:
-                snapshot ??= new ParcelDetails { Id = id };
+            case Updated<Package> updated:
+                snapshot ??= new PackageDetails { Id = id };
                 snapshot.Address = updated.Entity.Address;
                 break;
 
-            case ProjectionDeleted<Parcel>:
+            case ProjectionDeleted<Package>:
                 return null;
         }
 
@@ -72,18 +72,18 @@ public partial class ParcelDetailsProjection: MultiStreamProjection<ParcelDetail
     }
 }
 
-public class ParcelTombstone
+public class PackageTombstone
 {
     public Guid Id { get; set; }
     public int Deletions { get; set; }
 }
 
 // jasperfx#886: a document for each parcel that was deleted
-public partial class ParcelTombstoneProjection: MultiStreamProjection<ParcelTombstone, Guid>
+public partial class PackageTombstoneProjection: MultiStreamProjection<PackageTombstone, Guid>
 {
-    public ParcelTombstoneProjection() => Identity<ProjectionDeleted<Parcel, Guid>>(x => x.Identity);
+    public PackageTombstoneProjection() => Identity<ProjectionDeleted<Package, Guid>>(x => x.Identity);
 
-    public void Apply(ProjectionDeleted<Parcel, Guid> _, ParcelTombstone tombstone) => tombstone.Deletions++;
+    public void Apply(ProjectionDeleted<Package, Guid> _, PackageTombstone tombstone) => tombstone.Deletions++;
 }
 
 /// <summary>
@@ -96,19 +96,19 @@ public class a_document_that_comes_and_goes_in_one_page: OneOffConfigurationsCon
 
     public a_document_that_comes_and_goes_in_one_page()
     {
-        StoreOptions(opts => opts.Projections.CompositeProjectionFor("Parcels", x =>
+        StoreOptions(opts => opts.Projections.CompositeProjectionFor("Packages", x =>
         {
-            x.Add<ParcelProjection>();
-            x.Add<ParcelDetailsProjection>(2);
-            x.Add<ParcelTombstoneProjection>(2);
+            x.Add<PackageProjection>();
+            x.Add<PackageDetailsProjection>(2);
+            x.Add<PackageTombstoneProjection>(2);
         }));
     }
 
     private void rebuildByIdentity()
-        => StoreOptions(opts => opts.Projections.CompositeProjectionFor("Parcels", x =>
+        => StoreOptions(opts => opts.Projections.CompositeProjectionFor("Packages", x =>
         {
-            x.Add<ParcelProjection>();
-            x.Add<ParcelDetailsProjection>(o =>
+            x.Add<PackageProjection>();
+            x.Add<PackageDetailsProjection>(o =>
             {
                 o.UseSliceIndex(SliceIndexRetention.Full);
                 o.UpstreamStateIsEnough = true;
@@ -127,8 +127,8 @@ public class a_document_that_comes_and_goes_in_one_page: OneOffConfigurationsCon
     private async Task nothingShouldBeLeftAsync(string when)
     {
         await using var session = theStore.QuerySession();
-        (await session.LoadAsync<Parcel>(_parcel, TestContext.Current.CancellationToken)).ShouldBeNull(when);
-        (await session.LoadAsync<ParcelDetails>(_parcel, TestContext.Current.CancellationToken)).ShouldBeNull(when);
+        (await session.LoadAsync<Package>(_parcel, TestContext.Current.CancellationToken)).ShouldBeNull(when);
+        (await session.LoadAsync<PackageDetails>(_parcel, TestContext.Current.CancellationToken)).ShouldBeNull(when);
     }
 
     [Fact]
@@ -137,28 +137,28 @@ public class a_document_that_comes_and_goes_in_one_page: OneOffConfigurationsCon
         using var daemon = await theStore.BuildProjectionDaemonAsync();
         await daemon.StartAllAsync();
 
-        await appendAsync(new ParcelRegistered("Main Street 1"), new ParcelScanned("Austin"));
+        await appendAsync(new PackageRegistered("Main Street 1"), new PackageScanned("Austin"));
         await daemon.WaitForNonStaleData(30.Seconds());
 
         await using (var session = theStore.QuerySession())
         {
-            var details = await session.LoadAsync<ParcelDetails>(_parcel, TestContext.Current.CancellationToken);
+            var details = await session.LoadAsync<PackageDetails>(_parcel, TestContext.Current.CancellationToken);
             details.ShouldNotBeNull().Address.ShouldBe("Main Street 1");
         }
 
-        await appendAsync(new ParcelVoided());
+        await appendAsync(new PackageVoided());
         await daemon.WaitForNonStaleData(30.Seconds());
         await nothingShouldBeLeftAsync("after the running daemon, in two pages");
 
         await daemon.StopAllAsync();
-        await daemon.RebuildProjectionAsync("Parcels", 1.Minutes(), CancellationToken.None);
+        await daemon.RebuildProjectionAsync("Packages", 1.Minutes(), CancellationToken.None);
         await nothingShouldBeLeftAsync("after a rebuild, in one page");
     }
 
     [Fact]
     public async Task the_running_daemon_leaves_nothing_when_it_was_all_in_one_page()
     {
-        await appendAsync(new ParcelRegistered("Main Street 1"), new ParcelScanned("Austin"), new ParcelVoided());
+        await appendAsync(new PackageRegistered("Main Street 1"), new PackageScanned("Austin"), new PackageVoided());
 
         using var daemon = await theStore.BuildProjectionDaemonAsync();
         await daemon.StartAllAsync();
@@ -168,10 +168,10 @@ public class a_document_that_comes_and_goes_in_one_page: OneOffConfigurationsCon
         (await tombstoneAsync()).ShouldBeNull();
     }
 
-    private async Task<ParcelTombstone?> tombstoneAsync()
+    private async Task<PackageTombstone?> tombstoneAsync()
     {
         await using var session = theStore.QuerySession();
-        return await session.LoadAsync<ParcelTombstone>(_parcel, TestContext.Current.CancellationToken);
+        return await session.LoadAsync<PackageTombstone>(_parcel, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -179,9 +179,9 @@ public class a_document_that_comes_and_goes_in_one_page: OneOffConfigurationsCon
     {
         using var daemon = await theStore.BuildProjectionDaemonAsync();
         await daemon.StartAllAsync();
-        await appendAsync(new ParcelRegistered("Main Street 1"));
+        await appendAsync(new PackageRegistered("Main Street 1"));
         await daemon.WaitForNonStaleData(30.Seconds());
-        await appendAsync(new ParcelVoided());
+        await appendAsync(new PackageVoided());
         await daemon.WaitForNonStaleData(30.Seconds());
 
         (await tombstoneAsync()).ShouldNotBeNull().Deletions.ShouldBe(1);
@@ -197,32 +197,32 @@ public class a_document_that_comes_and_goes_in_one_page: OneOffConfigurationsCon
         // The slice index has to start before the parcel does
         await using (var session = theStore.LightweightSession())
         {
-            session.Events.StartStream(Guid.NewGuid(), new ParcelScanned("Boston"));
+            session.Events.StartStream(Guid.NewGuid(), new PackageScanned("Boston"));
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
         using var daemon = await theStore.BuildProjectionDaemonAsync();
         await daemon.StartAllAsync();
         await daemon.WaitForNonStaleData(30.Seconds());
-        await appendAsync(new ParcelRegistered("Main Street 1"), new ParcelScanned("Austin"), new ParcelVoided());
+        await appendAsync(new PackageRegistered("Main Street 1"), new PackageScanned("Austin"), new PackageVoided());
         await daemon.WaitForNonStaleData(30.Seconds());
         await nothingShouldBeLeftAsync("after the running daemon");
 
         // What an earlier version of Marten left behind
         await using (var session = theStore.LightweightSession())
         {
-            session.Store(new ParcelDetails { Id = _parcel, Depot = "Austin" });
+            session.Store(new PackageDetails { Id = _parcel, Depot = "Austin" });
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
         if (onlyThisParcel)
         {
-            await daemon.RebuildIdentityAsync(new ParcelProjection().Name, null, _parcel, CancellationToken.None);
+            await daemon.RebuildIdentityAsync(new PackageProjection().Name, null, _parcel, CancellationToken.None);
         }
         else
         {
             await daemon.StopAllAsync();
-            await daemon.RebuildProjectionAsync("Parcels", 1.Minutes(), CancellationToken.None);
+            await daemon.RebuildProjectionAsync("Packages", 1.Minutes(), CancellationToken.None);
         }
 
         await nothingShouldBeLeftAsync("after the rebuild by identity");

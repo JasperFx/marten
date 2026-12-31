@@ -34,29 +34,29 @@ public class a_stored_document_deleted_later_in_a_page: OneOffConfigurationsCont
     [InlineData("voided, scan, one page", "Boston")]
     public async Task the_later_document_depends_on_the_order_of_the_events_only(string order, string? depot)
     {
-        StoreOptions(opts => opts.Projections.CompositeProjectionFor("Parcels", x =>
+        StoreOptions(opts => opts.Projections.CompositeProjectionFor("Packages", x =>
         {
-            x.Add<ParcelProjection>();
-            x.Add<ParcelDetailsProjection>(2);
+            x.Add<PackageProjection>();
+            x.Add<PackageDetailsProjection>(2);
         }));
         using var daemon = await theStore.BuildProjectionDaemonAsync();
         await daemon.StartAllAsync();
-        await appendAsync(new ParcelRegistered("Main Street 1"), new ParcelScanned("Austin"));
+        await appendAsync(new PackageRegistered("Main Street 1"), new PackageScanned("Austin"));
         await daemon.WaitForNonStaleData(30.Seconds());
 
         // One commit each, and the daemon is stopped, so it takes them as one page when it starts again
-        if (order.StartsWith("scan and")) await appendAsync(new ParcelScanned("Boston"));
+        if (order.StartsWith("scan and")) await appendAsync(new PackageScanned("Boston"));
         if (order.StartsWith("scan and")) await daemon.WaitForNonStaleData(30.Seconds());
         await daemon.StopAllAsync();
-        if (order.StartsWith("scan and")) await appendAsync(new ParcelVoided());
-        else if (order.StartsWith("scan,")) await appendAsync(new ParcelScanned("Boston"), new ParcelVoided());
-        else await appendAsync(new ParcelVoided(), new ParcelScanned("Boston"));
+        if (order.StartsWith("scan and")) await appendAsync(new PackageVoided());
+        else if (order.StartsWith("scan,")) await appendAsync(new PackageScanned("Boston"), new PackageVoided());
+        else await appendAsync(new PackageVoided(), new PackageScanned("Boston"));
         await daemon.StartAllAsync();
         await daemon.WaitForNonStaleData(30.Seconds());
 
         await using var session = theStore.QuerySession();
-        (await session.LoadAsync<Parcel>(_parcel, TestContext.Current.CancellationToken)).ShouldBeNull();
-        var details = await session.LoadAsync<ParcelDetails>(_parcel, TestContext.Current.CancellationToken);
+        (await session.LoadAsync<Package>(_parcel, TestContext.Current.CancellationToken)).ShouldBeNull();
+        var details = await session.LoadAsync<PackageDetails>(_parcel, TestContext.Current.CancellationToken);
         details?.Depot.ShouldBe(depot);
         (details == null).ShouldBe(depot == null, $"details with depot '{details?.Depot}' and address '{details?.Address}'");
     }
