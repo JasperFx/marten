@@ -1181,7 +1181,7 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
         return StreamIdentity == StreamIdentity.AsGuid ? typeof(Guid) : typeof(string);
     }
 
-    internal Type TypeForDotNetName(string assemblyQualifiedName)
+    internal Type TypeForDotNetName(string assemblyQualifiedName, string? eventTypeName = null)
     {
         if (!_nameToType.Value.TryFind(assemblyQualifiedName, out var value))
         {
@@ -1196,6 +1196,10 @@ public partial class EventGraph: EventRegistry, IEventStoreOptions, IReadOnlyEve
             else
             {
                 value = Type.GetType(assemblyQualifiedName);
+                if (value == null && eventTypeName != null)
+                {
+                    value = Options.Projections.FindEventTypeOfCompositeMember(eventTypeName);
+                }
             }
 
             if (value == null)
