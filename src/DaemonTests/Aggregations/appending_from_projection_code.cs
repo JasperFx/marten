@@ -260,12 +260,7 @@ public class appending_from_projection_code: OneOffConfigurationsContext
 
     private async Task theShardIsRefusedAsync(params string[] names)
     {
-        var failure = await Should.ThrowAsync<Exception>(() => _daemon!.WaitForNonStaleData(5.Seconds()));
-
-        // What the shard reports, for the issue
-        await System.IO.File.AppendAllTextAsync(
-            "/private/tmp/claude-501/s/641014026976/scratchpad/id1571_6557_refused.txt",
-            $"{TestContext.Current.TestCase?.TestCaseDisplayName} | {describe(failure)}\n");
+        await Should.ThrowAsync<Exception>(() => _daemon!.WaitForNonStaleData(5.Seconds()));
 
         if (names.Length == 0)
         {
@@ -276,13 +271,6 @@ public class appending_from_projection_code: OneOffConfigurationsContext
         {
             await theTargetHoldsAsync(names);
         }
-    }
-
-    private static string describe(Exception e)
-    {
-        var all = e is AggregateException a ? a.Flatten().InnerExceptions.ToArray() : [e];
-        return string.Join(" / ", all.Select(x => $"{x.GetType().Name}: {x.Message.Split('\n')[0]}"
-                                                  + (x.InnerException is { } inner ? $" <- {inner.GetType().Name}: {inner.Message.Split('\n')[0]}" : "")));
     }
 
     /// <summary>A page that failed is built again from the start, and nothing of the first attempt is stored</summary>
