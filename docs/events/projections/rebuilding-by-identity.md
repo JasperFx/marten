@@ -161,6 +161,28 @@ The rebuild goes by sequence, and writes the index again on the way, when the in
 
 So the first rebuild after you turn the index on goes by sequence, and the next one by identity.
 
+#### Taking the index along to a new version
+
+Every version of a projection has a slice index table of its own, so the first rebuild of a new version goes by sequence
+and writes the index again. A new version that changes what is in the documents, and not who gets which event, can take
+the old version's index along:
+
+<!-- snippet: sample_taking_the_slice_index_along -->
+<!-- endSnippet -->
+
+It's off by default. Marten copies the rows from the old table when the first rebuild by identity of the new version
+starts, and not when the application starts, so nobody waits for a copy at startup. The old version may go on running,
+and an interrupted copy carries on where it stopped. Keep the old version's table until that rebuild is done.
+
+The rebuild goes by sequence instead, and says why in the log, when the old index isn't complete, when anything that
+decides who gets an event is different, or when the projection class reads its own `Version`. That rebuild writes the new
+index, so the next one can go by identity.
+
+Don't turn it on for a version that changes a grouping helper in another class. Marten can't see that change, and the
+rows would still be the old helper's answers.
+
+#### What Marten can't see
+
 Marten can't see events that were rewritten in place, changed upcasters, or changed code of a grouping helper in another
 class. Rebuild by sequence after such a change.
 

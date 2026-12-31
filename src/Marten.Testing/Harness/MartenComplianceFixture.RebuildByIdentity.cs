@@ -31,6 +31,12 @@ public partial class MartenComplianceFixture
     public override bool SupportsRebuildByIdentityFromSliceIndex => true;
 
     /// <summary>
+    ///     jasperfx#1571: <c>MartenDatabase.CopySliceIndexAsync</c> copies the rows of an older version's slice index
+    ///     table.
+    /// </summary>
+    public override bool SupportsCarryingOverSliceIndexes => true;
+
+    /// <summary>
     ///     jasperfx#1573: the outputs and inputs of a composite's members are kept in <c>mt_rebuild_output</c> and
     ///     <c>mt_rebuild_input</c>, and the projection batch's sessions call <c>EventRange.ReadGuard</c>.
     /// </summary>
