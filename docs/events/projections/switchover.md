@@ -195,7 +195,7 @@ known before you try.
 | `shared-document` | Another projection writes the same document type, and its documents would be lost |
 | `not-same-position` | A live shard moved after the pause, or a member of a composite isn't where the composite is. Usually a node that didn't pause. Finish the deployment and switch again |
 | `parked-identities` | Events are [parked](/events/async-daemon/errors#parking-a-failing-identity). The copy already has them, so a replay after the switch would apply them twice. Replay or discard them first |
-| `old-snapshot` | A transaction is still open that began before the copy was finished. The message names the session. End it, or wait. A connection that ran a query in a transaction and does nothing since then counts, whatever its isolation level |
+| `old-snapshot` | A transaction is still open that began before the copy was finished. The message names the session. End it, or wait. A connection that ran a query in a transaction and does nothing since then counts, whatever its isolation level, as soon as anything was written on the server after it began. On a busy server that is almost at once, so the switch waits for such transactions to end, up to `OlderTransactionTimeout` |
 | `lock-timeout` | Somebody kept using the tables. The message names the session. Marten never ends it for you |
 | `trigger`, `rule`, `view`, `parsed-function`, `policy`, `dependent-object` | These belong to the old table itself and would keep reading it, or be missing on the new one. Drop them, switch, and create them again |
 | `publication` | Logical replication follows the old table. See [tables in a publication](#tables-in-a-publication) |

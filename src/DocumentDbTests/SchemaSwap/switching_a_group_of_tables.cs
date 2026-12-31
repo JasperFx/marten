@@ -287,6 +287,11 @@ public class switching_a_group_of_tables: SchemaSwapContext
         var readers = Enumerable.Range(0, 8).Select(x => Task.Run(() => readAsync(x))).ToArray();
         await Task.Delay(500.Milliseconds());
         _options.LockAttempts = 10;
+
+        // Every reader's transaction that began before the switch counts as older as soon as anything is written on the
+        // server (see above). They end within half a second, and the switch waits for them as it does in an application
+        await somethingIsWrittenAsync();
+        _options.OlderTransactionTimeout = 2.Seconds();
         var switching = Stopwatch.StartNew();
         var (outcome, findings, _) = await switchAsync();
         switching.Stop();
@@ -294,10 +299,37 @@ public class switching_a_group_of_tables: SchemaSwapContext
         await Task.WhenAll(readers);
 
         outcome.ShouldBe(SwitchOutcome.Refused);
-        codes(findings).ShouldBe("lock-timeout");
+        codes(findings).ShouldBe("lock-timeout", findings.Problems.Select(x => x.Message).Join("\n"));
         switching.Elapsed.ShouldBeGreaterThan(1.Seconds());
         longest.ShouldBeLessThan(600.Milliseconds());
         await nothingShouldHaveChangedAsync();
+        shouldHaveSwitched(await switchAsync());
+    }
+
+    // Any transaction on the server, in whichever database, moves the transaction ids on
+    private static async Task somethingIsWrittenAsync()
+        => await ScalarAsync<string>("select pg_catalog.pg_current_xact_id()::text");
+
+    // At read committed the next statement would see the copy. But PostgreSQL doesn't show the isolation level, so a
+    // transaction that only waits between two statements counts as well, once anything was written after it began
+    [Fact]
+    public async Task an_idle_transaction_counts_as_older_once_anything_was_written()
+    {
+        await buildAsync();
+        await using var idle = await OpenAsync();
+        await using var tx = await idle.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+        await ScalarAsync<long>(idle, "select count(*) from pg_class", tx);
+
+        await somethingIsWrittenAsync();
+        _options.OlderTransactionTimeout = TimeSpan.Zero;
+        var (outcome, findings, _) = await switchAsync();
+        outcome.ShouldBe(SwitchOutcome.Refused);
+        codes(findings).ShouldBe("old-snapshot");
+        findings.Problems[0].Message.ShouldContain($"pid {idle.ProcessID}");
+        findings.Problems[0].Message.ShouldContain("idle in transaction");
+        await nothingShouldHaveChangedAsync();
+
+        await tx.CommitAsync();
         shouldHaveSwitched(await switchAsync());
     }
 
@@ -356,7 +388,15 @@ public class switching_a_group_of_tables: SchemaSwapContext
         await using var other = await OpenAsync();
         await using var tx = await other.BeginTransactionAsync();
         await ExecuteAsync(other, $"select 1 from {Live}.mt_projection_copies for update", tx);
-        (await switchAsync()).Outcome.ShouldBe(SwitchOutcome.Busy);
+
+        // Its transaction is older than anything written from here on, which on a busy server is always the case. It is
+        // still busy, and the other process is told so at once, not after waiting for that transaction
+        await somethingIsWrittenAsync();
+        _options.OlderTransactionTimeout = 5.Seconds();
+        var asking = Stopwatch.StartNew();
+        var (outcome, findings, _) = await switchAsync();
+        outcome.ShouldBe(SwitchOutcome.Busy, findings.Problems.Select(x => x.Message).Join("\n"));
+        asking.Elapsed.ShouldBeLessThan(2.Seconds());
         await tx.RollbackAsync();
 
         (await switchAsync(revision: 4)).Outcome.ShouldBe(SwitchOutcome.NotSwitching);

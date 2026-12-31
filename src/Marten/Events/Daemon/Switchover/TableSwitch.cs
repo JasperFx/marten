@@ -91,6 +91,10 @@ internal sealed class TableSwitch
         var clock = Stopwatch.StartNew();
         var checks = new SwitchChecks(request.Group.Tables, _options, _eventSchema);
 
+        // Another process in the middle of this switch holds the record in a transaction that is open, and that would count
+        // as an older snapshot below, as soon as anything is written anywhere on the server. It is busy, and that is all
+        if (await isSwitchedByAnotherAsync(connection, request.Group, token).ConfigureAwait(false)) return (SwitchOutcome.Busy, []);
+
         await checks.LiveTablesAsync(connection, null, request.LiveGoesTo, findings, token).ConfigureAwait(false);
         await checks.CopyAsync(connection, null, request.CopyIsIn, findings, token).ConfigureAwait(false);
         if (!findings.Ok) return (SwitchOutcome.Refused, []);
@@ -109,6 +113,26 @@ internal sealed class TableSwitch
     internal const double ForLocks = 0.75;
 
     private static TimeSpan min(TimeSpan a, TimeSpan b) => a < b ? a : b;
+
+    private async Task<bool> isSwitchedByAnotherAsync(NpgsqlConnection connection, SwitchoverGroup group, CancellationToken token)
+    {
+        await using var transaction = await connection.BeginTransactionAsync(token).ConfigureAwait(false);
+        try
+        {
+            await new TableCatalog(connection, transaction, token).QueryAsync(
+                $"select revision from {copies} where projection_name = $1 and version = $2 for update nowait",
+                r => r.GetInt64(0), group.ProjectionName, (int)group.Version).ConfigureAwait(false);
+            return false;
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            return true;
+        }
+        finally
+        {
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
 
     // A copy that was filled within the last minutes may never have been analyzed, and the first queries after the switch
     // would be planned without knowing anything about it
