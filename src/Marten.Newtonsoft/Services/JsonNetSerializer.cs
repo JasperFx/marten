@@ -3,6 +3,8 @@ using System;
 using System.Buffers;
 using System.Data.Common;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +14,7 @@ using Marten.Util;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
+using Newtonsoft.Json.Serialization;
 using Npgsql;
 using NpgsqlTypes;
 using Weasel.Core;
@@ -21,7 +24,7 @@ namespace Marten.Services;
 /// <summary>
 ///     Serialization with Newtonsoft.Json
 /// </summary>
-public class JsonNetSerializer: ISerializer
+public class JsonNetSerializer: ISerializer, IMemberAwareSerializer
 {
     private readonly ArrayPool<char> _charPool = ArrayPool<char>.Create();
 
@@ -156,6 +159,56 @@ public class JsonNetSerializer: ISerializer
         _serializer.Value.Serialize(jsonWriter, value);
         jsonWriter.Flush();
         streamWriter.Flush();
+    }
+
+    /// <summary>
+    ///     marten#6537: write the value with the converter the contract of the member's type gives the member, such as
+    ///     one of a <c>[JsonConverter]</c> on it, which is how Newtonsoft writes it as part of the document.
+    /// </summary>
+    bool IMemberAwareSerializer.TryWriteAsMember(IBufferWriter<byte> writer, MemberInfo member, object? value)
+    {
+        if (writer is null) throw new ArgumentNullException(nameof(writer));
+
+        var serializer = _serializer.Value;
+        var converter = converterFor(serializer, member);
+        if (converter == null) return false;
+
+        using var stream = new BufferWriterStream(writer);
+        using var streamWriter = new StreamWriter(stream, _utf8NoBom, bufferSize: 1024, leaveOpen: true);
+        using var jsonWriter = new JsonTextWriter(streamWriter)
+        {
+            ArrayPool = _jsonArrayPool, CloseOutput = false, AutoCompleteOnClose = false
+        };
+
+        // As Newtonsoft does for a member: a null value is written as null, without the converter
+        if (value == null)
+        {
+            jsonWriter.WriteNull();
+        }
+        else
+        {
+            converter.WriteJson(jsonWriter, value, serializer);
+        }
+
+        jsonWriter.Flush();
+        streamWriter.Flush();
+        return true;
+    }
+
+    private static JsonConverter? converterFor(JsonSerializer serializer, MemberInfo member)
+    {
+        if (member is not (PropertyInfo or FieldInfo)) return null;
+
+        var owner = member.ReflectedType ?? member.DeclaringType;
+        if (owner == null) return null;
+
+        // The contract resolver caches its contracts, so this is a lookup after the first patch of the type
+        if (serializer.ContractResolver.ResolveContract(owner) is not JsonObjectContract contract) return null;
+
+        var property = contract.Properties.FirstOrDefault(x =>
+            x.UnderlyingName == member.Name && (x.DeclaringType == null || x.DeclaringType == member.DeclaringType));
+
+        return property is { Ignored: false } ? property.Converter : null;
     }
 
     public void WriteToParameter(NpgsqlParameter parameter, object? value)

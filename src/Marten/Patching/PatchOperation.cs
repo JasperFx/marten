@@ -121,13 +121,21 @@ internal class PatchFragment: IOperationFragment, ISqlFragment
         // buffer. Byte boundaries match because the sentinel splice happens at the same
         // position the string.Replace would have used.
         using var valueBuffer = new PooledByteBufferWriter(initialCapacity: 256);
-        if (patch.PossiblyPolymorphic)
+
+        // marten#6537: a Set() of a member that declares its own converter writes the value as storing the whole
+        // document writes that member
+        var writtenAsMember = patch.Member != null && _serializer is IMemberAwareSerializer memberAware &&
+                              memberAware.TryWriteAsMember(valueBuffer, patch.Member, document);
+        if (!writtenAsMember)
         {
-            _serializer.WriteToJsonWithTypes(valueBuffer, document);
-        }
-        else
-        {
-            _serializer.WriteTo(valueBuffer, document);
+            if (patch.PossiblyPolymorphic)
+            {
+                _serializer.WriteToJsonWithTypes(valueBuffer, document);
+            }
+            else
+            {
+                _serializer.WriteTo(valueBuffer, document);
+            }
         }
 
         using var wrapperBuffer = new PooledByteBufferWriter(initialCapacity: 256);

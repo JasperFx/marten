@@ -3,12 +3,14 @@ using System;
 using System.Buffers;
 using System.Data.Common;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx.Core;
+using ImTools;
 using JasperFx.Core.Reflection;
 using Marten.Services.Json;
 using Marten.Util;
@@ -22,7 +24,7 @@ namespace Marten.Services;
 /// <summary>
 ///     Serializer based on System.Text.Json
 /// </summary>
-public class SystemTextJsonSerializer: ISerializer
+public class SystemTextJsonSerializer: ISerializer, IMemberAwareSerializer
 {
     private readonly JsonSerializerOptions _clean;
     private readonly JsonSerializerOptions _options;
@@ -109,6 +111,57 @@ public class SystemTextJsonSerializer: ISerializer
         {
             JsonSerializer.Serialize(jsonWriter, value, value.GetType(), _options);
         }
+    }
+
+    // marten#6537: per member, the options that write its value with the converter it declares, or null when it
+    // declares none. Emptied whenever the options change.
+    private ImHashMap<MemberInfo, JsonSerializerOptions?> _memberOptions = ImHashMap<MemberInfo, JsonSerializerOptions?>.Empty;
+
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "As WriteTo: the member's type flows in from a document type registered with the store.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "As WriteTo: the member's type flows in from a document type registered with the store.")]
+    bool IMemberAwareSerializer.TryWriteAsMember(IBufferWriter<byte> writer, MemberInfo member, object? value)
+    {
+        if (writer is null) throw new ArgumentNullException(nameof(writer));
+
+        if (!_memberOptions.TryFind(member, out var options))
+        {
+            options = optionsForMember(member);
+            _memberOptions = _memberOptions.AddOrUpdate(member, options);
+        }
+
+        if (options == null) return false;
+
+        using var jsonWriter = new Utf8JsonWriter(writer);
+        JsonSerializer.Serialize(jsonWriter, value, member.GetMemberType()!, options);
+        return true;
+    }
+
+    // The converter of a [JsonConverter] on the member goes first in a copy of the options, which is how
+    // System.Text.Json applies it when it writes the member as part of the document
+    [UnconditionalSuppressMessage("Trimming", "IL2072",
+        Justification = "The converter type is named by an attribute on a member of a document type registered with the store.")]
+    private JsonSerializerOptions? optionsForMember(MemberInfo member)
+    {
+        if (member is not (PropertyInfo or FieldInfo)) return null;
+        if (member.GetCustomAttribute<JsonConverterAttribute>() is not { } attribute) return null;
+
+        var memberType = member.GetMemberType();
+        if (memberType == null) return null;
+
+        var converter = attribute.ConverterType == null
+            ? attribute.CreateConverter(memberType)
+            : Activator.CreateInstance(attribute.ConverterType) as JsonConverter;
+
+        if (converter == null || !converter.CanConvert(Nullable.GetUnderlyingType(memberType) ?? memberType))
+        {
+            return null;
+        }
+
+        var options = new JsonSerializerOptions(_options);
+        options.Converters.Insert(0, converter);
+        return options;
     }
 
     [UnconditionalSuppressMessage("AOT", "IL3050",
@@ -276,6 +329,7 @@ public class SystemTextJsonSerializer: ISerializer
         set
         {
             _enumStorage = value;
+            _memberOptions = ImHashMap<MemberInfo, JsonSerializerOptions?>.Empty;
 
             var jsonNamingPolicy = _casing switch
             {
@@ -333,6 +387,7 @@ public class SystemTextJsonSerializer: ISerializer
         configure(_options);
         configure(_optionsDeserialize);
         configure(_withTypes);
+        _memberOptions = ImHashMap<MemberInfo, JsonSerializerOptions?>.Empty;
 
         // #6351: a configure action that replaced the resolver would otherwise put IBinaryDocument.BinaryData
         // back into the JSON

@@ -81,11 +81,18 @@ public async Task set_an_immediate_property_by_id()
 <sup><a href='https://github.com/JasperFx/marten/blob/master/src/PatchingTests/Patching/patching_api.cs#L42-L62' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_patching_set_an_immediate_property_by_id' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-::: tip
-A patch does not apply a JSON converter that is declared on the member itself, such as `[JsonConverter(typeof(MyConverter))]`
-on a property. The stored value is then different from the one that storing the whole document writes. To change such a
-member, load the document, change it, and store it.
-:::
+### A member with its own converter <Badge type="tip" text="10.9" />
+
+When the member you `Set()` declares a JSON converter of its own, such as `[JsonConverter(typeof(MyConverter))]` on a
+property, `Set()` writes the value with that converter, so the stored JSON is the same as storing the whole document
+writes. That works with both System.Text.Json and Newtonsoft.Json, for a member addressed by an expression like
+`Set(x => x.Total, value)` or `Set(x => x.Customer.Credit, value)`.
+
+Before 10.9, `Set()` wrote the value as it writes any value and left the member's converter out. If your code converted the
+value itself before it called `Set()` to make up for that, stop doing so, or the value is converted twice.
+
+The other patch operations, and `Set()` with a member name rather than an expression, still write the value without the
+member's converter. To change such a member that way, load the document, change it, and store it.
 
 ### Set a new Property/Field
 

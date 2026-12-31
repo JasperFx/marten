@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Reflection;
 using System.Text.Json;
 using JasperFx.Core;
 using JasperFx.Events;
@@ -18,7 +19,11 @@ using Weasel.Postgresql.SqlGeneration;
 #nullable enable
 namespace Marten.Patching;
 
-internal record PatchData(IDictionary<string, object> Items, bool PossiblyPolymorphic);
+/// <param name="Member">
+///     marten#6537: the member a <c>Set()</c> writes, so its value is written with the converter the member declares,
+///     as storing the document writes it. Null for every other patch, and for a <c>Set()</c> by name.
+/// </param>
+internal record PatchData(IDictionary<string, object> Items, bool PossiblyPolymorphic, MemberInfo? Member = null);
 
 internal class PatchExpression<T>: IPatchExpression<T>
 {
@@ -72,7 +77,8 @@ internal class PatchExpression<T>: IPatchExpression<T>
 
     public IPatchExpression<T> Set<TValue>(Expression<Func<T, TValue>> expression, TValue value)
     {
-        return set(toSegments(expression), value);
+        var members = findMembers(expression);
+        return set(toSegments(expression, members), value, members.LastOrDefault());
     }
 
     public IPatchExpression<T> Duplicate<TElement>(Expression<Func<T, TElement>> expression, params Expression<Func<T, TElement>>[] destinations)
@@ -333,13 +339,15 @@ internal class PatchExpression<T>: IPatchExpression<T>
         return this;
     }
 
-    private IPatchExpression<T> set<TValue>(string[] segments, TValue value)
+    private IPatchExpression<T> set<TValue>(string[] segments, TValue value, MemberInfo? member = null)
     {
         var patch = new Dictionary<string, object>();
         patch.Add("type", "set");
         patch.Add("value", value);
         addPath(patch, segments);
-        _patchSet.Add(new PatchData(Items: patch, false));
+
+        // marten#6537: a property or field, not a dictionary key, can declare a converter of its own
+        _patchSet.Add(new PatchData(Items: patch, false, member is PropertyInfo or FieldInfo ? member : null));
         return this;
     }
 
@@ -393,14 +401,20 @@ internal class PatchExpression<T>: IPatchExpression<T>
         return segments.Join(".");
     }
 
-    private string[] toSegments(Expression expression)
+    private string[] toSegments(Expression expression) => toSegments(expression, findMembers(expression));
+
+    private static IReadOnlyList<MemberInfo> findMembers(Expression expression)
     {
         var visitor = new PatchingMemberFinder();
         visitor.Visit(expression);
+        return visitor.Members.ToArray();
+    }
 
+    private string[] toSegments(Expression expression, IReadOnlyList<MemberInfo> members)
+    {
         // #5735: a union is stored as its bare active case, so neither IUnion.Value nor a cast to a case is a
         // key in the JSON. A patch path through one would write a phantom node beside the real data.
-        if (visitor.Members.Any(x => x is UnionCaseCast ||
+        if (members.Any(x => x is UnionCaseCast ||
                                      (x.Name == "Value" && x.DeclaringType != null && x.DeclaringType.IsUnion())))
         {
             throw Marten.Exceptions.MartenErrorReference.BadLinq(
@@ -416,7 +430,7 @@ internal class PatchExpression<T>: IPatchExpression<T>
         // the LINQ provider now agree about where a member lives by construction rather than by
         // coincidence. IndexerKeyInfo (dictionary keys) declares no attributes, so it keeps the
         // casing-only behavior it had.
-        return visitor.Members.Select(x => x.ToJsonKey(_session.Serializer.Casing)).ToArray();
+        return members.Select(x => x.ToJsonKey(_session.Serializer.Casing)).ToArray();
     }
 
     private string toPathExpression(Expression expression)
