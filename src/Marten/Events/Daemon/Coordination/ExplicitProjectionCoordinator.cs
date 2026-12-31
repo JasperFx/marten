@@ -21,7 +21,7 @@ public class ExplicitProjectionCoordinator<T>: ExplicitProjectionCoordinator, IP
     }
 }
 
-public class ExplicitProjectionCoordinator: IProjectionCoordinator
+public class ExplicitProjectionCoordinator: IProjectionCoordinator, IResolvedDaemons
 {
     private readonly System.Threading.Lock _daemonLock = new();
     private readonly ILogger _logger;
@@ -50,6 +50,11 @@ public class ExplicitProjectionCoordinator: IProjectionCoordinator
     public DaemonMode Mode { get; }
 
     public DocumentStore Store { get; }
+
+    IProjectionDaemon? IResolvedDaemons.TryFindResolvedDaemon(string databaseIdentifier)
+    {
+        return _daemons.TryFind(databaseIdentifier, out var daemon) ? daemon : null;
+    }
 
     public IProjectionDaemon DaemonForMainDatabase()
     {

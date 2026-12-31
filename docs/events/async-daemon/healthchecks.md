@@ -131,7 +131,8 @@ The check is deliberately conservative to avoid false positives:
   mark normally trails the latest sequence by more than one. `minimumGap` only applies to the store-global
   `HighWaterMark` row, not to the per-tenant rows described below.
 - **Store-global reading.** It reads database state, so it is correct on any node regardless of
-  which one runs the agent; it fails only when *no* node is advancing the mark.
+  which one runs the agent; it fails only when *no* node is advancing the mark. The per-tenant marks of
+  `UseTenantPartitionedEvents` are the exception: only a node that hosts the daemon judges them (see below).
 
 ### Separate stores
 
@@ -217,22 +218,29 @@ Both overloads register the settings through a factory, so replacing
 you need to reach further into DI than the predicate allows. That applies to the default store's
 check only: a separate store's check carries its settings with its own registration.
 
-Under `UseTenantPartitionedEvents` the high-water mark is tracked **per tenant** as
-`HighWaterMark:<tenant>` progression rows rather than a single store-global `HighWaterMark`, and
-those are the rows the check evaluates. It uses a different — and better — signal there: every
-vectorized per-tenant poll re-stamps the row's `last_updated` column whether or not the mark
-advances, so its age proves the poll loop is still *cycling*, independent of whether new events
-exist. A quiet tenant never false-positives, and the sequence-gap heuristic (which is inherently
-store-global) is never applied per tenant. No extra configuration is needed —
-`EnableExtendedProgressionTracking` is not involved
-(see [marten#5174](https://github.com/JasperFx/marten/issues/5174)).
+Under `UseTenantPartitionedEvents` the high-water mark is tracked **per tenant**, in one
+`HighWaterMark:<tenant>` progression row per tenant instead of a single store-global `HighWaterMark`. The check judges
+those rows by when the daemon in this process last completed a poll cycle, `IProjectionDaemon.HighWaterLastPolledAt`.
+That time moves on every poll whether or not a mark advances, so a tenant without new events never makes the check
+fail, and a loop that stopped does. The sequence-gap heuristic is never applied per tenant, and there is nothing to
+configure.
+
+Before 10.8 the check read the row's `last_updated` instead. The daemon only writes a tenant's row when its mark
+advances, so every tenant that was idle for longer than `staleThreshold` was reported as Unhealthy, and `autoRestart`
+restarted a healthy agent once per threshold
+(see [jasperfx#1582](https://github.com/JasperFx/jasperfx/issues/1582)).
 
 ::: warning
-On the **store-global** `HighWaterMark` row `last_updated` only moves when the mark *advances*, so
-it says nothing about liveness and the sequence-gap heuristic is the only signal available from the
-database. That means a store-global poll loop that has wedged while fully caught up is not
-detectable from the progression table. For in-process detection of that case, use `IProjectionDaemon.IsHighWaterStale`
-and `HighWaterLastPolledAt` on the node hosting the daemon.
+With `UseTenantPartitionedEvents`, register the check on the nodes that host the daemon. A node that runs no
+projections of a database, such as a web-only process or a `HotCold` node waiting for its turn, can't tell whether the
+agent on another node is alive. It doesn't judge the per-tenant marks there, and its Healthy description says so. The
+store-global mark of a store without partitioning is still judged on any node.
+:::
+
+::: warning
+The **store-global** `HighWaterMark` row is judged by the sequence gap only, so the check doesn't see a store-global
+poll loop that wedged while fully caught up. For in-process detection of that case, use
+`IProjectionDaemon.IsHighWaterStale` and `HighWaterLastPolledAt` on the node hosting the daemon.
 :::
 
 ::: tip INFO

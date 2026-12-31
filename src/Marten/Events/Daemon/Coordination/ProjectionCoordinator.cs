@@ -28,7 +28,7 @@ public class ProjectionCoordinator<T>: ProjectionCoordinator, IProjectionCoordin
 // JasperFx.Events.Daemon.ProjectionCoordinatorBase. Marten supplies the distributor +
 // settings via the base ctor and implements the daemon-resolution seams, keeping its
 // own ImHashMap + double-checked-lock daemon cache.
-public class ProjectionCoordinator: ProjectionCoordinatorBase, IProjectionCoordinator, IAsyncDisposable, IDisposable
+public class ProjectionCoordinator: ProjectionCoordinatorBase, IProjectionCoordinator, IResolvedDaemons, IAsyncDisposable, IDisposable
 {
     private readonly System.Threading.Lock _daemonLock = new();
     private readonly ILogger _logger;
@@ -188,6 +188,11 @@ public class ProjectionCoordinator: ProjectionCoordinatorBase, IProjectionCoordi
         }
 
         return true;
+    }
+
+    IProjectionDaemon? IResolvedDaemons.TryFindResolvedDaemon(string databaseIdentifier)
+    {
+        return _daemons.TryFind(databaseIdentifier, out var daemon) ? daemon : null;
     }
 
     public override IProjectionDaemon DaemonForMainDatabase()

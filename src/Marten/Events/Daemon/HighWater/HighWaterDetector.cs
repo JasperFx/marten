@@ -1290,9 +1290,10 @@ select coalesce(
     //   * `where name =` and no upsert, so an idle poll before the mark has ever been written creates
     //     nothing. The row appears when the first real mark does, and a no-op UPDATE of zero rows is the
     //     correct answer until then;
-    //   * the store-global row only. The per-tenant rows under UseTenantPartitionedEvents are already
-    //     rewritten by MarkHighWaterForTenantAsync on every vectorized poll, and projection shard rows
-    //     are UpdateProjectionProgress's business, not the detector's.
+    //   * the store-global row only. A per-tenant row under UseTenantPartitionedEvents is written only when
+    //     that tenant's mark advances (jasperfx#644: thousands of flat tenants per cycle were the bulk of the
+    //     database work), so its last_updated is NOT liveness; ask the daemon's HighWaterLastPolledAt
+    //     (jasperfx#1582). Projection shard rows are UpdateProjectionProgress's business, not the detector's.
     //
     // Once per SlowPollingTime (1s by default) on an idle daemon, and cheap: it is one HOT update of a
     // single row in a cycle that already upserts the allocation fence row unconditionally.
