@@ -287,6 +287,11 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
 
     private readonly List<StreamAction> _streams = new();
 
+    /// <summary>
+    /// marten#6557: taken by EventGraph around finding or adding a stream of this batch, because slices append side by side
+    /// </summary>
+    internal object StreamLock { get; } = new();
+
     List<StreamAction> ISessionWorkTracker.Streams => _streams;
 
 

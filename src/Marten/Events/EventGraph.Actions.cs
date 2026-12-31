@@ -1,6 +1,7 @@
 ﻿using System;
 using JasperFx.Events;
 using JasperFx.MultiTenancy;
+using Marten.Events.Daemon.Internals;
 using Marten.Internal.Sessions;
 
 namespace Marten.Events;
@@ -16,6 +17,28 @@ public partial class EventGraph
     internal string? TenantToMatch(DocumentSessionBase session)
     {
         return TenancyStyle == TenancyStyle.Conjoined ? session.TenantId : null;
+    }
+
+    /// <summary>
+    ///     The slices of a daemon's page run side by side, and their projection code can append through
+    ///     <c>operations.Events</c> into one batch. Its streams are guarded then; a session's are not (marten#6557).
+    /// </summary>
+    private static object? streamLockOf(DocumentSessionBase session)
+        => session.WorkTracker is ProjectionUpdateBatch batch ? batch.StreamLock : null;
+
+    private static void addStream(DocumentSessionBase session, StreamAction stream)
+    {
+        var gate = streamLockOf(session);
+        if (gate == null)
+        {
+            session.WorkTracker.Streams.Add(stream);
+            return;
+        }
+
+        lock (gate)
+        {
+            session.WorkTracker.Streams.Add(stream);
+        }
     }
 
     internal StreamAction Append(DocumentSessionBase session, Guid stream, params object[] events)
@@ -37,6 +60,17 @@ public partial class EventGraph
             wrapped[i] = e;
         }
 
+        var gate = streamLockOf(session);
+        if (gate == null) return appendTo(session, stream, wrapped);
+
+        lock (gate)
+        {
+            return appendTo(session, stream, wrapped);
+        }
+    }
+
+    private StreamAction appendTo(DocumentSessionBase session, Guid stream, IEvent[] wrapped)
+    {
         if (session.WorkTracker.TryFindStream(stream, TenantToMatch(session), out var eventStream))
         {
             eventStream.AddEvents(wrapped);
@@ -70,6 +104,17 @@ public partial class EventGraph
             wrapped[i] = e;
         }
 
+        var gate = streamLockOf(session);
+        if (gate == null) return appendTo(session, stream, wrapped);
+
+        lock (gate)
+        {
+            return appendTo(session, stream, wrapped);
+        }
+    }
+
+    private StreamAction appendTo(DocumentSessionBase session, string stream, IEvent[] wrapped)
+    {
         if (session.WorkTracker.TryFindStream(stream, TenantToMatch(session), out var eventStream))
         {
             eventStream.AddEvents(wrapped);
@@ -97,7 +142,7 @@ public partial class EventGraph
         var stream = StreamAction.Start(this, id, events);
         stream.TenantId = session.TenantId;
         stream.AggregateType = aggregateType;
-        session.WorkTracker.Streams.Add(stream);
+        addStream(session, stream);
 
         return stream;
     }
@@ -113,7 +158,7 @@ public partial class EventGraph
 
         var stream = new StreamAction(id, StreamActionType.Start) { TenantId = session.TenantId };
 
-        session.WorkTracker.Streams.Add(stream);
+        addStream(session, stream);
 
         return stream;
     }
@@ -130,7 +175,7 @@ public partial class EventGraph
 
         var stream = new StreamAction(key, StreamActionType.Start) { TenantId = session.TenantId };
 
-        session.WorkTracker.Streams.Add(stream);
+        addStream(session, stream);
 
         return stream;
     }
@@ -150,7 +195,7 @@ public partial class EventGraph
         stream.AggregateType = aggregateType;
         stream.TenantId = session.TenantId;
 
-        session.WorkTracker.Streams.Add(stream);
+        addStream(session, stream);
 
         return stream;
     }

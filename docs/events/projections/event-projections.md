@@ -152,6 +152,8 @@ with their tags, and they count for a [consistency boundary](/events/dcb) like t
   `ExistingStreamIdCollisionException` and nothing of it is stored, so the projection doesn't get past that event
   until the projection code changes.
 * An `Append()` without events writes nothing.
+* The slices of an aggregation run side by side, and their code may append to the same stream, for example in
+  `RaiseSideEffects()`. The events all arrive, one behind the other.
 
 Before Marten 10.8, `StartStream()` here stored the stream without its events, and an `Append()` failed in a store
 with a tag type, or when it had no events.
