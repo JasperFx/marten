@@ -28,8 +28,10 @@ public class GapDetectorTest: DaemonContext
     [Fact]
     public async Task detect_first_gap()
     {
-        NumberOfStreams = 10;
+        // A trip has at least four events, so 30 trips always reach back past the gaps 101 events before the end
+        NumberOfStreams = 30;
         await PublishSingleThreaded();
+        NumberOfEvents.ShouldBeGreaterThan(101);
         await deleteEvents(NumberOfEvents - 100, NumberOfEvents - 50);
 
         var current = await _runner.Query(theGapDetector, CancellationToken.None);
@@ -40,8 +42,10 @@ public class GapDetectorTest: DaemonContext
     [Fact]
     public async Task detect_gap_if_gap_is_right_after_start()
     {
-        NumberOfStreams = 10;
+        // A trip has at least four events, so 30 trips always reach back past the gaps 101 events before the end
+        NumberOfStreams = 30;
         await PublishSingleThreaded();
+        NumberOfEvents.ShouldBeGreaterThan(101);
         await deleteEvents(NumberOfEvents - 100, NumberOfEvents - 50);
         var current = await _runner.Query(theGapDetector, CancellationToken.None).ConfigureAwait(false);
         theGapDetector.Start = current.Value;
