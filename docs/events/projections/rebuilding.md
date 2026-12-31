@@ -228,6 +228,8 @@ versioning to run old and new projection versions in parallel:
 
 The versions don't share their progress or their [parked identities](/events/async-daemon/errors#parking-a-failing-identity). Rebuilding the new version leaves what the old one has parked alone.
 
+<Badge type="tip" text="10.9" /> Nor do they share their dead letters, the `DeadLetterEvent` rows of the events a version skipped. Each dead letter records the version of its projection in `ProjectionVersion`, and rebuilding or rewinding one version deletes only its own. A dead letter written before Marten 10.9 has no version, and it's still deleted by a rebuild or a rewind of any version.
+
 The `FetchForWriting()` API handles this transparently -- it provides strong consistency
 regardless of the underlying projection lifecycle, so command handlers work correctly during
 the transition period without code changes.

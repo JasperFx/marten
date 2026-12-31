@@ -303,8 +303,10 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
             var projectionName = oneTenant.Name;
             var shardKey = oneTenant.ShardKey;
             var tenantId = oneTenant.TenantId;
+            var version = DeadLetterEvent.VersionOf(oneTenant);
             session.DeleteWhere<DeadLetterEvent>(x =>
                 x.ProjectionName == projectionName && x.ShardName == shardKey && x.TenantId == tenantId &&
+                (x.ProjectionVersion == null || x.ProjectionVersion == version) &&
                 x.EventSequence >= sequenceFloor);
         }
         else if (copyShard is { TenantId: null })
@@ -317,9 +319,19 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
         }
         else
         {
-            // Rewind previous DeadLetterEvents because you're going to replay them all anyway
-            session.DeleteWhere<DeadLetterEvent>(x =>
-                x.ProjectionName == subscriptionName && x.EventSequence >= sequenceFloor);
+            // Rewind previous DeadLetterEvents because you're going to replay them all anyway. marten#6541: only
+            // those of the shards that are rewound, so another version of the projection keeps what it skipped. A
+            // dead letter from before the version was recorded goes with any version, as it did.
+            foreach (var name in names)
+            {
+                var projectionName = name.Name;
+                var shardKey = name.ShardKey;
+                var version = DeadLetterEvent.VersionOf(name);
+                session.DeleteWhere<DeadLetterEvent>(x =>
+                    x.ProjectionName == projectionName && x.ShardName == shardKey &&
+                    (x.ProjectionVersion == null || x.ProjectionVersion == version) &&
+                    x.EventSequence >= sequenceFloor);
+            }
         }
 
         await session.SaveChangesAsync(token).ConfigureAwait(false);
@@ -718,8 +730,14 @@ public partial class DocumentStore: IEventStore<IDocumentOperations, IQuerySessi
 
         queueShardLayoutOfRebuild(session, source);
 
-        // Rewind previous DeadLetterEvents because you're going to replay them all anyway
-        session.DeleteWhere<DeadLetterEvent>(x => x.ProjectionName == source.Name);
+        // Rewind previous DeadLetterEvents because you're going to replay them all anyway. marten#6541: only this
+        // version's, so another version that runs beside it keeps the record of what it skipped. A dead letter from
+        // before the version was recorded goes with any version, as it did.
+        var projectionName = source.Name;
+        var deadLetterVersion = parkedVersionOf(source.Version);
+        session.DeleteWhere<DeadLetterEvent>(x =>
+            x.ProjectionName == projectionName &&
+            (x.ProjectionVersion == null || x.ProjectionVersion == deadLetterVersion));
 
         // marten#6003: a rebuild re-folds every identity, so nothing stays parked, and it writes the slice index
         // again from its start
