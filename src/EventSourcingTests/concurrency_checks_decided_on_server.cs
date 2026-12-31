@@ -271,6 +271,25 @@ public class concurrency_checks_decided_on_server: OneOffConfigurationsContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task a_new_stream_in_quick_mode_commits_with_its_writes_only_when_decided_on_server(bool decideOnServer)
+    {
+        configure(decideOnServer, opts => opts.Events.AppendMode = EventAppendMode.Quick);
+
+        await using var session = open();
+        var streamId = session.Events.StartStream(new TripStarted("one"), new TripMoved(1)).Id;
+        await session.SaveChangesAsync();
+
+        _recorder.LastWriteCommittedWithIt.ShouldBe(decideOnServer);
+
+        await using var query = theStore.QuerySession();
+        var events = await query.Events.FetchStreamAsync(streamId);
+        events.Count.ShouldBe(2);
+        events.All(x => x.Sequence > 0).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task a_save_of_several_pages_is_all_or_nothing(bool decideOnServer)
     {
         configure(decideOnServer, opts => opts.UpdateBatchSize = 3);
