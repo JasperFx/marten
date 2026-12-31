@@ -513,6 +513,7 @@ public partial class MartenDatabase
     /// marten#6561: under conjoined tenancy a removed tenant's slice index marks go with its slice index rows. The
     /// sequence is shared by every tenant and doesn't restart, so the tenant's other marks, those of a stored-event
     /// rewrite or a projection backfill, stay, as they do when all event data is deleted (jasperfx#1215/#1222).
+    /// marten#6551: the marks up to which the tenant's projection starts are silent go too, as their events do.
     /// </summary>
     internal async Task DeleteSliceIndexMarksForTenantsAsync(IReadOnlyCollection<string> tenantIds,
         CancellationToken token)
@@ -524,7 +525,7 @@ public partial class MartenDatabase
         {
             await using var delete = conn.CreateCommand();
             delete.CommandText =
-                $"delete from {schema}.{EventRangeMarkTable.Name} where tenant_id = any(:tenants) and name like 'slice-index%'";
+                $"delete from {schema}.{EventRangeMarkTable.Name} where tenant_id = any(:tenants) and (name like 'slice-index%' or name like 'silent-replay%')";
             delete.Parameters.AddWithValue("tenants", NpgsqlDbType.Array | NpgsqlDbType.Varchar, tenantIds.ToArray());
             await delete.ExecuteNonQueryAsync(token).ConfigureAwait(false);
         }, token).ConfigureAwait(false);

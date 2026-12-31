@@ -30,6 +30,8 @@ public class removing_a_tenant_clears_its_projection_floors: SharedPartitionedCo
     private readonly string _skipRemKept = NewTenant("sk_remk");
     private readonly string _markRem = NewTenant("mk_rem");
     private readonly string _markRemKept = NewTenant("mk_remk");
+    private readonly string _silentDel = NewTenant("sr_del");
+    private readonly string _silentDelKept = NewTenant("sr_delk");
     private readonly string _planDel = NewTenant("pl_del");
     private readonly string _planDelKept = NewTenant("pl_delk");
 
@@ -173,5 +175,23 @@ insert into {schema}.mt_rebuild_queue (shard_name, tenant_id, ordinal, stream_id
         (await Database.FetchEventRangeMarkAsync(key, _markRem)).ShouldBeNull();
         (await Database.FetchEventRangeMarkAsync(key, _markRemKept)).ShouldBe(200);
         (await Database.FetchEventRangeMarkAsync(key, null)).ShouldBe(300);
+    }
+
+    // marten#6551: the mark up to which a tenant's projection start is silent names events of the tenant's sequence,
+    // which restarts when the tenant is added again
+    [Fact]
+    public async Task DeleteAllTenantDataAsync_removes_the_tenants_silent_replay_marks()
+    {
+        await Store.Advanced.AddMartenManagedTenantsAsync(CancellationToken.None, _silentDel, _silentDelKept);
+
+        // EventRangeMarks.SilentReplayKey of a tenant's shard
+        string keyOf(string tenant) => $"silent-replay:{Projection}:All:{tenant}";
+        await Database.SetEventRangeMarkAsync(keyOf(_silentDel), _silentDel, 6);
+        await Database.SetEventRangeMarkAsync(keyOf(_silentDelKept), _silentDelKept, 0);
+
+        await Store.Advanced.DeleteAllTenantDataAsync(_silentDel, CancellationToken.None);
+
+        (await Database.FetchEventRangeMarkAsync(keyOf(_silentDel), _silentDel)).ShouldBeNull();
+        (await Database.FetchEventRangeMarkAsync(keyOf(_silentDelKept), _silentDelKept)).ShouldBe(0);
     }
 }

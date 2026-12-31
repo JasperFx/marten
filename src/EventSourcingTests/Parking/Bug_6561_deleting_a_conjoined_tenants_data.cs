@@ -31,6 +31,9 @@ public class Bug_6561_deleting_a_conjoined_tenants_data: OneOffConfigurationsCon
     private static readonly string SliceIndexMark = SliceIndexMarks.KeyFor(Projection, 1);
     private const string RewriteMark = "rewrite:RenameCustomers";
 
+    // marten#6551: EventRangeMarks.SilentReplayKey of the tenant's shard
+    private const string SilentReplayMark = "silent-replay:IndexedAccount:All";
+
     private readonly List<(string Tenant, Guid Account)> _poisoned = new();
 
     public override async ValueTask DisposeAsync()
@@ -119,6 +122,7 @@ public class Bug_6561_deleting_a_conjoined_tenants_data: OneOffConfigurationsCon
             await planARebuildAsync(tenant);
             await Database.SetEventRangeMarkAsync(SliceIndexMark, tenant, 3, TestContext.Current.CancellationToken);
             await Database.SetEventRangeMarkAsync(RewriteMark, tenant, 4, TestContext.Current.CancellationToken);
+            await Database.SetEventRangeMarkAsync(SilentReplayMark, tenant, 5, TestContext.Current.CancellationToken);
         }
 
         // The store-wide mark of the index is the one a conjoined store's shard writes
@@ -132,6 +136,8 @@ public class Bug_6561_deleting_a_conjoined_tenants_data: OneOffConfigurationsCon
         (await rowsOfAsync("red")).ShouldBe((0L, 0L, 0L, 0L));
         (await Database.FetchEventRangeMarkAsync(SliceIndexMark, "red", TestContext.Current.CancellationToken))
             .ShouldBeNull();
+        (await Database.FetchEventRangeMarkAsync(SilentReplayMark, "red", TestContext.Current.CancellationToken))
+            .ShouldBeNull();
 
         // A rewrite's mark of the tenant stays, as it does when all event data is deleted
         (await Database.FetchEventRangeMarkAsync(RewriteMark, "red", TestContext.Current.CancellationToken))
@@ -143,6 +149,8 @@ public class Bug_6561_deleting_a_conjoined_tenants_data: OneOffConfigurationsCon
             .ShouldBe(3);
         (await Database.FetchEventRangeMarkAsync(RewriteMark, "blue", TestContext.Current.CancellationToken))
             .ShouldBe(4);
+        (await Database.FetchEventRangeMarkAsync(SilentReplayMark, "blue", TestContext.Current.CancellationToken))
+            .ShouldBe(5);
         (await Database.FetchEventRangeMarkAsync(SliceIndexMark, null, TestContext.Current.CancellationToken))
             .ShouldBe(2);
     }
