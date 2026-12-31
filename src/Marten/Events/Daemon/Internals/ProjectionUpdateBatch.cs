@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.ExceptionServices;
@@ -10,6 +11,8 @@ using JasperFx.Core.Reflection;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using Marten.Events.Aggregation;
+using Marten.Events.Archiving;
+using Marten.Events.Dcb;
 using Marten.Events.Projections;
 using Marten.Internal;
 using Marten.Internal.Operations;
@@ -232,8 +235,48 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
         throw new NotSupportedException();
     }
 
+    // Slices are built side by side
+    private readonly ConcurrentDictionary<(string? TenantId, object StreamId), bool> _archives = new();
+
+    /// <summary>
+    /// marten#6554: did an earlier operation of this batch archive the stream? The tenant is null when events have none.
+    /// </summary>
+    internal bool Archives(string? tenantId, object streamId) => _archives.ContainsKey((tenantId, streamId));
+
+    private ProjectionEventWriter? _eventWriter;
+
+    /// <summary>
+    /// Stores the events that the page appends, see <see cref="ProjectionEventWriter"/>
+    /// </summary>
+    internal ProjectionEventWriter EventWriter => _eventWriter ??= new ProjectionEventWriter(_session, this);
+
+    private readonly ConcurrentDictionary<DcbTagVersionBump, bool> _dcbVersionBumps = new();
+
+    /// <summary>
+    /// marten#6555: an event that this page appends carries the tag, so a DCB boundary that read the tag before is out of date
+    /// </summary>
+    internal void CollectDcbVersionBump(DcbTagVersionBump bump) => _dcbVersionBumps.TryAdd(bump, true);
+
+    // Behind all appends and in one order for the whole page, as an ordinary save does it, so that a page and a save
+    // don't lock the rows of the same tags crosswise
+    private void moveDcbTagVersions()
+    {
+        if (_dcbVersionBumps.IsEmpty) return;
+
+        var events = ((IMartenSession)_session).Options.EventGraph;
+        foreach (var bumps in DcbTagVersionBumpOperation.Sort(_dcbVersionBumps.Keys).Chunk(MaximumBumpsPerStatement))
+        {
+            applyOperation(new DcbTagVersionBumpOperation(events, bumps));
+        }
+    }
+
+    // Each takes three parameters, and PostgreSQL allows 65,535 in a command
+    private const int MaximumBumpsPerStatement = 5000;
+
     void ISessionWorkTracker.Add(Weasel.Storage.IStorageOperation operation)
     {
+        if (operation is ArchiveStreamOperation { Archives: { } stream }) _archives[stream] = true;
+
         Queue.Post(operation);
     }
 
@@ -243,6 +286,11 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
     }
 
     private readonly List<StreamAction> _streams = new();
+
+    /// <summary>
+    /// marten#6557: taken by EventGraph around finding or adding a stream of this batch, because slices append side by side
+    /// </summary>
+    internal object StreamLock { get; } = new();
 
     List<StreamAction> ISessionWorkTracker.Streams => _streams;
 
@@ -400,21 +448,36 @@ public class ProjectionUpdateBatch: IUpdateBatch, IAsyncDisposable, IDisposable,
             var eventStorage = _session.EventStorage();
             foreach (var stream in _streams)
             {
-                stream.PrepareEvents(0, ((IMartenSession)_session).Options.EventGraph, new Queue<long>(), _session);
-
                 // #5062: an Append side effect that ended up with no events has nothing to
                 // write, and calling mt_quick_append_events with empty arrays is a wasted
-                // round trip at best. A StartStream still needs its mt_streams row, so only
-                // the append shape is skipped.
+                // round trip at best. Before PrepareEvents, which needs an event (marten#6558).
                 if (stream.ActionType != StreamActionType.Start && !stream.Events.Any())
                 {
                     continue;
                 }
 
-                var op = stream.ActionType == StreamActionType.Start ? eventStorage.InsertStream(stream) : eventStorage.QuickAppendEvents(stream);
-                applyOperation(op);
+                // A StartStream without events still needs its mt_streams row
+                if (!stream.Events.Any())
+                {
+                    applyOperation(eventStorage.InsertStream(stream));
+                    continue;
+                }
+
+                stream.PrepareEvents(0, ((IMartenSession)_session).Options.EventGraph, new Queue<long>(), _session);
+
+                // marten#6557, marten#6558: the same way as the events that a projection raises
+                if (stream.ActionType == StreamActionType.Start)
+                {
+                    EventWriter.StartStream(stream, applyOperation);
+                }
+                else
+                {
+                    EventWriter.QuickAppendEvents(stream, applyOperation);
+                }
             }
         }
+
+        moveDcbTagVersions();
     }
 
     private void startNewPage(IMartenSession session)

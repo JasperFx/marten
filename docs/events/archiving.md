@@ -52,6 +52,13 @@ public async Task SampleArchive(IDocumentSession session, string streamId)
 As in all cases with an `IDocumentSession`, you need to call `SaveChangesAsync()` to commit the
 unit of work.
 
+::: warning
+`ArchiveStream()` doesn't see the events of the same `SaveChangesAsync()` call. For a stream that starts in that call, it has no
+effect. To close a stream together with its last events, append an [`Archived` event](#archived-event) behind them. The single stream
+projection that owns the stream archives it after handling them. Any other asynchronous projection that gets to these
+events later skips them, unless it sets `IncludeArchivedEvents = true`.
+:::
+
 ::: tip
 Archiving keeps the data. To delete a stream and its events for good, see
 [Deleting a Stream Permanently](/events/deleting-streams#deleting-a-stream-permanently).

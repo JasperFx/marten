@@ -141,6 +141,23 @@ The `Project()` methods can accept these arguments:
 
 The return value must be either `void` or `Task` depending on whether or not the method needs to be asynchronous
 
+## Appending Events <Badge type="tip" text="10.8" />
+
+A `Project()` method can also append events through `operations.Events`, with `Append()` or `StartStream()`. So can a
+subscription with the operations it's given. The events are stored in the same transaction as the rest of the batch,
+with their tags, and they count for a [consistency boundary](/events/dcb) like the events of any other append.
+
+* A stream gets its events behind the ones it already has, numbered from the stream's row.
+* `StartStream()` for an id that exists is refused, as in a session. The batch fails with an
+  `ExistingStreamIdCollisionException` and nothing of it is stored, so the projection doesn't get past that event
+  until the projection code changes.
+* An `Append()` without events writes nothing.
+* The slices of an aggregation run side by side, and their code may append to the same stream, for example in
+  `RaiseSideEffects()`. The events all arrive, one behind the other.
+
+Before Marten 10.8, `StartStream()` here stored the stream without its events, and an `Append()` failed in a store
+with a tag type, or when it had no events.
+
 ## Rebuilds and Document Teardown
 
 When an `EventProjection` is rebuilt, Marten deletes the documents it wrote before projecting the events again, the same

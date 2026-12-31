@@ -193,6 +193,17 @@ A couple important facts about this functionality:
 - You _can_ alter the aggregate value or replace it yourself in this side effect method to reflect new events, but the onus
   is on you the user to apply idempotent updates to the aggregate based on these new events in the actual handlers for
   the new events when those events are handled by the daemon in a later batch
+- An emitted event goes to the end of its stream, behind any event that others have appended in the meantime. Its version
+  comes from the database when the batch is saved. Since Marten 10.8, that also works with `EventAppendMode.Rich` for a
+  stream that started before the current batch
+- An emitted event can carry tags: `slice.RaisedEvents().Last().WithTag(tag)` after `slice.AppendEvent()`. Before
+  Marten 10.8, those tags were lost when the event's stream started in the same batch. The event also moves the versions of
+  its tag values, like any other append, so a [consistency boundary](/events/dcb#how-the-boundary-check-serializes)
+  that read them before the batch committed is refused with a `DcbConcurrencyException`
+- Since Marten 10.8, you can emit an event in a stream that the same batch archives, for example a last event when a
+  process is finished. Other projections still get that event, although its stream is archived. With
+  `UseArchivedStreamPartitioning`, an archived stream can only hold archived events, so there the emitted event is archived
+  as well and no asynchronous projection or subscription gets it. Marten logs a warning in that case
 - There is a [Wolverine](https://wolverinefx.net) integration (of course) to publish the messages through Wolverine if using the `AddMarten().IntegrateWithWolverine()` option.
   Without Wolverine or an outbox of your own, published messages are discarded. See [Where Published Messages Go](#where-published-messages-go)
 

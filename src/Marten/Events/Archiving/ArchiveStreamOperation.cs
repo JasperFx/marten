@@ -62,6 +62,12 @@ internal class ArchiveStreamOperation: IStorageOperation, IExceptionTransform
 
     public string? TenantId { get; set; }
 
+    /// <summary>
+    /// The stream that this operation archives, or null when it un-archives one
+    /// </summary>
+    public (string? TenantId, object StreamId)? Archives
+        => _archived ? (_events.TenancyStyle == TenancyStyle.Conjoined ? TenantId : null, _streamId) : null;
+
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)
     {
         var tenantId = TenantId ?? session.TenantId;

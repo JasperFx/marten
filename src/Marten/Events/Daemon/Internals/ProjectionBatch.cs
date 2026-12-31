@@ -2,18 +2,22 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using JasperFx;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
+using Marten.EventStorage;
 using Marten.Events.Daemon.Parking;
 using Marten.Events.Daemon.Rebuilds;
 using Marten.Events.Operations;
 using Marten.Events.Daemon.Progress;
 using Marten.Internal.Sessions;
 using Marten.Services;
+using Marten.Storage;
+using Microsoft.Extensions.Logging;
 
 using Marten.Internal;
 
@@ -24,14 +28,12 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
     private readonly DocumentSessionBase _session;
     private readonly ProjectionUpdateBatch _batch;
     private readonly ShardExecutionMode _mode;
-    private readonly IEventStorage _eventStorage;
 
     public ProjectionBatch(DocumentSessionBase session, ProjectionUpdateBatch batch, ShardExecutionMode mode)
     {
         _session = session;
         _batch = batch;
         _mode = mode;
-        _eventStorage = session.EventStorage();
     }
 
     // jasperfx#1573: which documents the projection may read, from EventRange.ReadGuard
@@ -105,48 +107,17 @@ internal class ProjectionBatch: IProjectionBatch<IDocumentOperations, IQuerySess
         await _session.ExecuteBatchAsync(_batch, token).ConfigureAwait(true);
     }
 
-    // marten#6395: a side effect that appends to the stream its slice started comes here, one call per event and then
-    // UpdateStreamVersion. The per-event insert draws its seq_id from the global mt_events_sequence, which under
-    // UseTenantPartitionedEvents is not the tenant's sequence, so those appends never arrived. Partitioning sends every
-    // append through mt_quick_append_events (as QuickEventAppender does), so there the events wait for
-    // UpdateStreamVersion and go through the function together, which also checks the version the slice expects.
-    private bool appendsThroughTheFunction =>
-        ((IMartenSession)_session).Options.EventGraph.UseTenantPartitionedEvents;
-
+    // The events that a slice raises in a stream it started come here one by one, and UpdateStreamVersion always follows with
+    // all of them, also for a single event. They wait for it, so that they all take the same way.
     public void QuickAppendEventWithVersion(StreamAction action, IEvent @event)
     {
-        if (appendsThroughTheFunction) return;
-
-        var op = _eventStorage.QuickAppendEventWithVersion(action, @event);
-        _batch.Queue.Post(op);
     }
 
-    public void UpdateStreamVersion(StreamAction action)
-    {
-        if (appendsThroughTheFunction)
-        {
-            QuickAppendEvents(action);
-            return;
-        }
+    // The events that a slice raises: ProjectionEventWriter stores them as it stores those that a projection appends
+    // through operations.Events (marten#6557)
+    public void UpdateStreamVersion(StreamAction action) => _batch.EventWriter.AppendBehindTheStream(action, _batch.Queue.Post);
 
-        var op = _eventStorage.UpdateStreamVersion(action);
-        _batch.Queue.Post(op);
-    }
-
-    public void QuickAppendEvents(StreamAction action)
-    {
-        var op = _eventStorage.QuickAppendEvents(action);
-
-        // marten#6003: the quick append writes every registered tag type's column, and reads them from the event
-        // graph, which QuickEventAppender sets and this path didn't. With any DCB tag type registered, a side
-        // effect that appended events from an async projection failed the batch with a NullReferenceException.
-        if (op is QuickAppendEventsOperationBase quickAppend)
-        {
-            quickAppend.Events ??= ((IMartenSession)_session).Options.EventGraph;
-        }
-
-        _batch.Queue.Post(op);
-    }
+    public void QuickAppendEvents(StreamAction action) => _batch.EventWriter.QuickAppendEvents(action, _batch.Queue.Post);
 
     public async Task PublishMessageAsync(object message, string tenantId)
     {

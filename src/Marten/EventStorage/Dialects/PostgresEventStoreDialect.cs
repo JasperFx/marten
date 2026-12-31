@@ -42,6 +42,11 @@ namespace Marten.EventStorage.Dialects;
 /// </remarks>
 internal sealed class PostgresEventStoreDialect: IEventStoreSqlDialect
 {
+    // marten#6549: for the per-event insert of the events that an asynchronous projection raises. See BuildRaisedEventSql.
+    private readonly bool _forRaisedEvents;
+
+    public PostgresEventStoreDialect(bool forRaisedEvents = false) => _forRaisedEvents = forRaisedEvents;
+
     public RichEventStorageDescriptor BuildRichDescriptor(EventRegistry registry, IStorageSerializer storageSerializer)
     {
         // The neutral IEventStoreSqlDialect contract (Weasel.Storage) types these as
@@ -412,6 +417,11 @@ internal sealed class PostgresEventStoreDialect: IEventStoreSqlDialect
         var (orderedColumns, appendEventSqlPrefix) = BuildAppendEventFullColumnsAndPrefix(graph);
         var storageDialect = ResolveStorageDialect(graph);
         var quickWithVersionSuffix = BuildAppendEventQuickWithVersionReturningSequenceSuffix(graph);
+        if (_forRaisedEvents)
+        {
+            (appendEventSqlPrefix, quickWithVersionSuffix) = BuildRaisedEventSql(graph, orderedColumns);
+        }
+
         var quickMetadataBinders = SelectQuickModeMetadataBinders(orderedColumns, storageDialect);
         var fullMetadataBinders = SelectRichMetadataBinders(orderedColumns, storageDialect);
         var binarySerializerFor = BinarySerializerLookup(graph);
@@ -544,6 +554,57 @@ internal sealed class PostgresEventStoreDialect: IEventStoreSqlDialect
     /// </summary>
     private static string BuildAppendEventQuickWithVersionReturningSequenceSuffix(EventGraph graph)
         => BuildAppendEventQuickWithVersionSuffix(graph) + " returning seq_id";
+
+    /// <summary>
+    /// marten#6549: the same insert with the same parameters, but the version comes from the stream's row, which moves on
+    /// in the same statement. The version that JasperFx.Events counted for a raised event is bound and not used.
+    /// </summary>
+    /// <remarks>
+    /// Without a row for the stream the version is null and the insert fails. It must not lose the event silently.
+    /// </remarks>
+    private static (string Prefix, string Suffix) BuildRaisedEventSql(EventGraph graph,
+        IReadOnlyList<IEventTableColumn> columns)
+    {
+        var schema = graph.DatabaseSchemaName;
+        var streams = $"{schema}.{StreamsTable.TableName}";
+        var where = "s.id = e.stream_id";
+        if (graph.TenancyStyle == TenancyStyle.Conjoined) where += " and s.tenant_id = e.tenant_id";
+
+        // An archived stream and a live one can have the same identity here. The live one is meant if there is one.
+        if (graph.UseArchivedStreamPartitioning)
+        {
+            where += $" and s.is_archived = (select bool_and(a.is_archived) from {streams} a where " +
+                     where.Replace("s.", "a.") + ")";
+        }
+
+        // marten#6395: under UseTenantPartitionedEvents each tenant has its own sequence, named as in mt_quick_append_events.
+        // Without a partition for the tenant the number is null and the insert fails.
+        var next = graph.UseTenantPartitionedEvents
+            ? $"nextval(format('%I.%I', '{schema}', 'mt_events_sequence_' || (select t.partition_suffix from " +
+              $"{graph.Options.TenantPartitions!.TenantsTableName} t where t.partition_value = e.tenant_id))::regclass)"
+            : $"nextval('{schema}.mt_events_sequence')";
+
+        // The sequence number is the last column and has no parameter. It is drawn behind the update, which locks the row, so
+        // that a stream's versions and sequence numbers have the same order.
+        var names = columns.Select(x => x.Name).ToArray();
+        var bound = names[..^1];
+        var target = names.Join(", ");
+        var archived = "";
+
+        // marten#6554: here a foreign key keeps live events out of an archived stream
+        if (graph.UseArchivedStreamPartitioning)
+        {
+            target += $", {IsArchivedColumn.ColumnName}";
+            archived = $", stream.{IsArchivedColumn.ColumnName}";
+        }
+
+        var suffix = $")), stream as (update {streams} s set version = s.version + 1 from e where {where} " +
+                     $"returning s.version, s.{IsArchivedColumn.ColumnName}) insert into {schema}.mt_events ({target}) " +
+                     $"select {bound.Select(x => x == "version" ? "stream.version" : "e." + x).Join(", ")}, {next}{archived} " +
+                     "from e left join stream on true returning seq_id";
+
+        return ($"with e ({bound.Join(", ")}) as (values (", suffix);
+    }
 
     /// <summary>
     /// Picks the metadata binders for the Quick-paths' per-event

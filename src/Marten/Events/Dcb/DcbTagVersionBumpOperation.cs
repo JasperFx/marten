@@ -47,18 +47,26 @@ internal class DcbTagVersionBumpOperation: IStorageOperation, NoDataReturnedCall
 
     public DcbTagVersionBumpOperation(
         EventGraph events,
-        IReadOnlyList<DcbTagVersionBump> entries)
+        ICollection<DcbTagVersionBump> entries)
     {
         _events = events;
 
         // Deterministic order across concurrent appenders → no deadlocks when
         // two saves touch overlapping tag rows. Same rationale as
         // DcbTagVersionAssertion.
+        _orderedEntries = Sort(entries);
+    }
+
+    /// <summary>
+    /// The order in which every save takes the rows
+    /// </summary>
+    public static DcbTagVersionBump[] Sort(ICollection<DcbTagVersionBump> entries)
+    {
         var sorted = new DcbTagVersionBump[entries.Count];
-        for (var i = 0; i < entries.Count; i++) sorted[i] = entries[i];
+        entries.CopyTo(sorted, 0);
         Array.Sort(sorted, static (a, b) =>
             DcbTagVersionAssertion.CompareKeys(a.TagTable, a.TagValue, a.TenantId, b.TagTable, b.TagValue, b.TenantId));
-        _orderedEntries = sorted;
+        return sorted;
     }
 
     public void ConfigureCommand(ICommandBuilder builder, IStorageSession session)

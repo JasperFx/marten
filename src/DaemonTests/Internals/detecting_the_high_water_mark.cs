@@ -60,8 +60,10 @@ public class HighWaterDetectorTests: DaemonContext
     [Fact]
     public async Task starting_from_first_detection_some_gaps_with_zero_buffer()
     {
-        NumberOfStreams = 10;
+        // A trip has at least four events, so 30 trips always reach back past the gaps 101 events before the end
+        NumberOfStreams = 30;
         await PublishSingleThreaded();
+        NumberOfEvents.ShouldBeGreaterThan(101);
 
         var gaps = new long[] {NumberOfEvents - 100, NumberOfEvents - 95, NumberOfEvents - 88};
         await deleteEvents(gaps);
@@ -82,8 +84,10 @@ public class HighWaterDetectorTests: DaemonContext
         StoreOptions(opts => opts.Events.EnableAdvancedAsyncTracking = useAdvancedTracking);
         await theStore.EnsureStorageExistsAsync(typeof(IEvent), TestContext.Current.CancellationToken);
 
-        NumberOfStreams = 10;
+        // A trip has at least four events, so 30 trips always reach back past the gap
+        NumberOfStreams = 30;
         await PublishSingleThreaded();
+        NumberOfEvents.ShouldBeGreaterThan(101);
 
         var gaps = new long[] { NumberOfEvents - 100 };
         await deleteEvents(gaps);
@@ -107,8 +111,11 @@ public class HighWaterDetectorTests: DaemonContext
         });
         await theStore.EnsureStorageExistsAsync(typeof(IEvent), TestContext.Current.CancellationToken);
 
-        NumberOfStreams = 10;
+        // The gaps below go 101 events back. A trip has at least four events, so 30 trips always have 120 or more;
+        // 10 random trips once had only 98
+        NumberOfStreams = 30;
         await PublishSingleThreaded();
+        NumberOfEvents.ShouldBeGreaterThan(101);
 
         var gaps = new long[] {NumberOfEvents - 100, NumberOfEvents - 95, NumberOfEvents - 88, NumberOfEvents - 33};
         await deleteEvents(gaps);
