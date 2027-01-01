@@ -179,6 +179,53 @@ public class concurrency_checks_decided_on_server: OneOffConfigurationsContext
         _recorder.LastWriteCommittedWithIt.ShouldBe(decideOnServer);
     }
 
+    // The one difference: PostgreSQL stops at the first refusal, so a save with several reports only that one
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task several_lost_checks_in_one_save_report_all_of_them_only_when_decided_in_code(bool decideOnServer)
+    {
+        configure(decideOnServer);
+        var docs = new[] { new OptimisticRoundTripDoc { Id = Guid.NewGuid() }, new OptimisticRoundTripDoc { Id = Guid.NewGuid() } };
+        await using (var first = theStore.LightweightSession())
+        {
+            first.Store(docs);
+            await first.SaveChangesAsync();
+        }
+
+        await using var stale = open();
+        var staleCopies = new[]
+        {
+            (await stale.LoadAsync<OptimisticRoundTripDoc>(docs[0].Id))!,
+            (await stale.LoadAsync<OptimisticRoundTripDoc>(docs[1].Id))!
+        };
+
+        await using (var winner = theStore.LightweightSession())
+        {
+            foreach (var doc in docs)
+            {
+                var copy = await winner.LoadAsync<OptimisticRoundTripDoc>(doc.Id);
+                copy!.Name = "winner";
+                winner.Store(copy);
+            }
+
+            await winner.SaveChangesAsync();
+        }
+
+        foreach (var copy in staleCopies) copy.Name = "loser";
+        stale.Store(staleCopies);
+
+        var ex = await Should.ThrowAsync<Exception>(() => stale.SaveChangesAsync());
+        if (decideOnServer)
+        {
+            ex.ShouldBeOfType<ConcurrencyException>();
+        }
+        else
+        {
+            ex.ShouldBeOfType<AggregateException>().InnerExceptions.Count.ShouldBe(2);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

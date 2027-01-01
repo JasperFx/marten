@@ -100,7 +100,9 @@ A statement that would have been refused in .NET, because it changed no row, now
 That error stops the batch before its `COMMIT`, the whole save rolls back, and Marten throws the same exception it
 always threw: `DocumentAlreadyExistsException` for an `Insert()` of an id that is taken, `NonExistentDocumentException`
 for an `Update()` of a missing document, `ConcurrencyException` for a lost optimistic or revision check, and
-`EventStreamUnexpectedMaxEventIdException` for a Rich append whose stream moved. A save of more than one page sends its
+`EventStreamUnexpectedMaxEventIdException` for a Rich append whose stream moved. There is one difference: PostgreSQL
+stops at the first refusal, so a save that loses several checks at once throws the first one alone, where Marten used to
+throw an `AggregateException` with all of them. A save of more than one page sends its
 `COMMIT` with the last page. Nothing in the database schema changes.
 
 It is off by default because the refusals now come back as PostgreSQL errors that Marten translates. If you look at

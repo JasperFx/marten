@@ -275,7 +275,8 @@ public class commit_travels_with_the_writes: OneOffConfigurationsContext
     [Fact]
     public async Task a_document_insert_keeps_its_own_commit()
     {
-        configure();
+        // marten#6564: unless PostgreSQL makes the concurrency checks
+        configure(opts => opts.Advanced.DecideConcurrencyChecksOnServer = false);
         var id = await startTrip();
 
         await using var session = open();
