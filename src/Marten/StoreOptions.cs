@@ -2016,5 +2016,27 @@ public class AdvancedOptions: IReadOnlyAdvancedOptions
     /// </summary>
     public bool PatchSetUsesMemberConverters { get; set; }
 
+    /// <summary>
+    ///     marten#6564: when true (the default), a <c>SaveChangesAsync()</c> in which PostgreSQL makes every decision
+    ///     sends its <c>COMMIT</c> as the last statement of its batch, which saves a network round trip per save.
+    ///     That covers quick appends, DCB boundary saves, inline aggregate projections, and <c>Store()</c> and
+    ///     <c>Delete()</c> without optimistic concurrency. Set to false to send every <c>COMMIT</c> in a round trip of
+    ///     its own, as Marten did before 10.8. False also turns off <see cref="DecideConcurrencyChecksOnServer" />.
+    /// </summary>
+    public bool CommitInWriteBatch { get; set; } = true;
+
+    /// <summary>
+    ///     marten#6564: when true, the checks Marten makes in C# after reading a save's answers are raised by
+    ///     PostgreSQL instead, so those saves can send their <c>COMMIT</c> in the same batch too (see
+    ///     <see cref="CommitInWriteBatch" />). That covers <c>Insert()</c>, <c>Update()</c>, optimistic concurrency
+    ///     and numeric revisions, Rich-mode appends to an existing stream, and saves of more than one batch page.
+    ///     The exceptions are the same types as before, with one difference: PostgreSQL stops at the first refusal,
+    ///     so a save that loses several checks throws that first exception alone, not an <c>AggregateException</c>
+    ///     of all of them. Off by default. Needs no schema change. Saves with a
+    ///     transaction participant or a transaction of their own, and the async daemon's batches, keep the
+    ///     separate <c>COMMIT</c>.
+    /// </summary>
+    public bool DecideConcurrencyChecksOnServer { get; set; }
+
 
 }

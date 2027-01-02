@@ -206,9 +206,9 @@ internal class AutoClosingLifetime: ConnectionLifetimeBase, IConnectionLifetime,
                 transformAndThrow(pages, e);
             }
 
-            // The page's own COMMIT succeeded, or an error would have been thrown above. There are no participants:
-            // a save that has any never gets such a page.
-            if (pages.Count == 1 && pages[0].CommitsTransaction)
+            // The last page's own COMMIT succeeded, or an error would have been thrown above. There are no
+            // participants: a save that has any never gets such a page.
+            if (pages.Count > 0 && pages[^1].CommitsTransaction)
             {
                 // Not expected: CommitWithBatch only lets in operations that cannot refuse here
                 if (exceptions.Count > 0) throw new CommittedSaveException(exceptions[0]);

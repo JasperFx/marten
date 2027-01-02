@@ -62,7 +62,7 @@ For a tour of these options and when to reach for each one, see [Every Lever Mar
 A command handler that loads an aggregate, decides, and appends one to three events spends most of its time waiting
 on the network and on PostgreSQL's commit, so each round trip counts. Marten sends the `COMMIT` in the same batch as the
 writes when PostgreSQL alone decides whether the save succeeds. PostgreSQL skips the rest of a batch after an error, so
-the `COMMIT` only runs when every write before it succeeded. There is nothing to configure.
+the `COMMIT` only runs when every write before it succeeded. This is on by default.
 
 This covers the usual command handler:
 
@@ -73,13 +73,43 @@ This covers the usual command handler:
 Marten keeps the separate `COMMIT`, and its extra round trip, when its own code still has to accept the save after
 reading PostgreSQL's answers, or when something has to run between the writes and the commit:
 
-* `EventAppendMode.Rich`
+* `EventAppendMode.Rich` appends to an existing stream
 * `Insert()` and `Update()` of documents, and documents saved with an expected version or revision
 * a transaction participant, such as an Entity Framework Core projection
 * a session on a transaction you own
 * a save with more operations than `UpdateBatchSize`
+* the async daemon's batches
 
 The `commit` is an ordinary statement of the batch, so an `IMartenSessionLogger` sees it after the writes of such a save.
+To send every `COMMIT` in a round trip of its own, as Marten did before 10.8:
+
+```cs
+opts.Advanced.CommitInWriteBatch = false;
+```
+
+### Letting PostgreSQL make the concurrency checks <Badge type="tip" text="10.8" />
+
+With one more setting, the checks Marten makes in .NET after reading a save's answers are made by PostgreSQL instead,
+so the first four kinds of save in the list above commit in their batch too:
+
+```cs
+opts.Advanced.DecideConcurrencyChecksOnServer = true;
+```
+
+A statement that would have been refused in .NET, because it changed no row, now raises an error inside PostgreSQL.
+That error stops the batch before its `COMMIT`, the whole save rolls back, and Marten throws the same exception it
+always threw: `DocumentAlreadyExistsException` for an `Insert()` of an id that is taken, `NonExistentDocumentException`
+for an `Update()` of a missing document, `ConcurrencyException` for a lost optimistic or revision check, and
+`EventStreamUnexpectedMaxEventIdException` for a Rich append whose stream moved. There is one difference: PostgreSQL
+stops at the first refusal, so a save that loses several checks at once throws the first one alone, where Marten used to
+throw an `AggregateException` with all of them. A save of more than one page sends its
+`COMMIT` with the last page. Nothing in the database schema changes.
+
+It is off by default because the refusals now come back as PostgreSQL errors that Marten translates. If you look at
+the raw `PostgresException` in a logger or an `IExceptionTransform` of your own, you will see an
+`invalid input syntax for type integer` error that names the refused statement. Transaction participants, sessions on a
+transaction you own and the async daemon's batches keep the separate `COMMIT` either way. Rich appends still read the
+stream's version and reserve sequence numbers before the save, which is one round trip of their own.
 
 The next largest saving for this kind of handler is usually
 [`Max Auto Prepare`](/configuration/storeoptions#command-handlers-that-append-events) in the connection string.
