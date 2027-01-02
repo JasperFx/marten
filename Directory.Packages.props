@@ -1414,9 +1414,9 @@
          created without its table being there, which failed its first use with 42P01. No Marten code changes.
          weasel#956 (10.4.0): the shared binary-document binder, ChangeTracker<T> comparing an IBinaryDocument's bytes and
          Weasel.Core's BinaryDocumentTypeInfoResolver. -->
-    <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.6.4" />
-    <PackageVersion Include="Weasel.Postgresql" Version="10.6.4" />
-    <PackageVersion Include="Weasel.Storage" Version="10.6.4" />
+    <PackageVersion Include="Weasel.EntityFrameworkCore" Version="10.7.1" />
+    <PackageVersion Include="Weasel.Postgresql" Version="10.7.1" />
+    <PackageVersion Include="Weasel.Storage" Version="10.7.1" />
     <PackageVersion Include="WolverineFx.Marten" Version="4.2.0" />
     <!-- The whole test suite is on xunit v3. VSTest stays the execution mode, so the
          Nuke targets and the GitHub workflows are unaffected. -->
